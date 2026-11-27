@@ -84,6 +84,12 @@ try {
         check(g.outside.length === 0, `места вне ёлки: ${g.outside.join(',')}`);
         for (let i = 0; i < g.plates.length; i++) for (let j = i + 1; j < g.plates.length; j++) check(!hit(g.plates[i], g.plates[j]), `таблички ${g.plates[i].g} и ${g.plates[j].g} налезают`);
         for (const p of g.plates) for (const d of g.dom) check(!hit(p, d), `табличка ${p.g} под «${d.g}»`);
+        if (demo === 'full') {
+          const things = await page.evaluate(() => Object.values(window.__square.kit.houses).flatMap((h) => h.thingBounds().map((b) => ({ g: h.group, ...b }))));
+          check(things.length === 60, `вещей на домиках ${things.length} из 60`);
+          const W = 3344, H = 1882;
+          for (const t of things) check(t.x >= 0 && t.y >= 0 && t.x + t.w <= W && t.y + t.h <= H, `${t.g} ${t.place} выходит за сцену`);
+        }
         if (OUT) await page.screenshot({ path: `${OUT}/${demo}-${viewport.width}.png` });
       });
     }

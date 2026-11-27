@@ -99,6 +99,25 @@ export function makeTextures(scene: Phaser.Scene): void {
     c.fillStyle = '#fff'; c.strokeStyle = '#33200f'; c.lineWidth = 2; c.beginPath(); c.ellipse(13, 18, 9, 12, 0, 0, 7); c.fill(); c.stroke();
     c.fillStyle = '#4a3320'; c.fillRect(8, 1, 10, 7);
   });
+  // снежинка и ключик: валюты домика в сцене «итоги утра»
+  canvas('snowflake', 48, 48, (c) => {
+    c.translate(24, 24); c.strokeStyle = '#3d5fa8'; c.lineCap = 'round';
+    for (const [w, col] of [[7, '#3d5fa8'], [3.5, '#ffffff']] as const) {
+      c.lineWidth = w; c.strokeStyle = col;
+      for (let i = 0; i < 6; i++) {
+        c.save(); c.rotate((i * Math.PI) / 3);
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -19); c.moveTo(0, -11); c.lineTo(-6, -16); c.moveTo(0, -11); c.lineTo(6, -16); c.stroke();
+        c.restore();
+      }
+    }
+  });
+  canvas('key', 56, 28, (c) => {
+    c.fillStyle = '#f5c451'; c.strokeStyle = '#7d4f14'; c.lineWidth = 3;
+    c.beginPath(); c.arc(13, 14, 9, 0, 7); c.fill(); c.stroke();
+    c.fillRect(21, 11, 28, 6); c.strokeRect(21, 11, 28, 6);
+    c.fillRect(40, 17, 5, 7); c.strokeRect(40, 17, 5, 7); c.fillRect(32, 17, 5, 5); c.strokeRect(32, 17, 5, 5);
+    c.fillStyle = '#7d4f14'; c.beginPath(); c.arc(13, 14, 3.5, 0, 7); c.fill();
+  });
   canvas('coin', 48, 48, (c) => {
     c.fillStyle = '#f5c451'; c.strokeStyle = '#7d4f14'; c.lineWidth = 3; c.beginPath(); c.arc(24, 24, 20, 0, 7); c.fill(); c.stroke();
     c.strokeStyle = '#c98f2a'; c.beginPath(); c.arc(24, 24, 14, 0, 7); c.stroke();

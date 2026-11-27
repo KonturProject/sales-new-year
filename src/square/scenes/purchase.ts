@@ -1,13 +1,14 @@
 import * as Phaser from 'phaser';
-import { itemByCode, type HousePlace } from '@/engine/catalog';
+import { itemByCode } from '@/engine/catalog';
 import type { Purchase } from '@/engine/purchase';
 import type { Hung } from '@/engine/tree';
 import { POSE } from '../art';
 import { giftSpots, GIFTS_SHOWN, HEAP_SPOT } from '../gifts';
-import { DEPTH, HOUSE_ANCHORS, P, pts, SHOP, TO_HOME, TO_SHOP, TO_TREE, TOY_SIZE, type Pt } from '../layout';
+import { DEPTH, P, pts, SHOP, TO_HOME, TO_SHOP, TO_TREE, TOY_SIZE, type Pt } from '../layout';
 import type { Mascot, Token } from '../Mascot';
 import type { Planned } from '../queue';
 import { hasFrame, TEX } from '../textures';
+import { houseScene } from './house';
 import { namePlate, tween, wait, type SceneKit } from './kit';
 
 type Mode = Planned['mode'];
@@ -24,7 +25,7 @@ export async function purchaseScene(kit: SceneKit, purchase: Purchase, slot: num
     return fullToy(kit, h, item.price);
   }
   if (purchase.shop === 'tree' || purchase.shop === 'gift') return giftScene(kit, purchase, item.price, mode);
-  return thingScene(kit, purchase, item.place!, mode);
+  return houseScene(kit, purchase, item.place!, mode);
 }
 
 const employeeName = (kit: SceneKit, id: string | null) => (id ? kit.latest().snapshot.staff.find((e) => e.id === id)?.shortName ?? null : null);
@@ -210,28 +211,4 @@ async function giftScene(kit: SceneKit, p: Purchase, price: number, mode: Mode):
   rig.wide();
   goHome(m, t, [...pts(TO_HOME[p.group]), m.home]);
   await wait(scene, 1200);
-}
-
-/** Вещь домика: маскот радуется, вещь появляется на своём месте (полные сцены чердака и подвала — задача 16). */
-async function thingScene(kit: SceneKit, p: Purchase, place: HousePlace, mode: Mode): Promise<void> {
-  const { scene, rig, weather } = kit;
-  const house = kit.houses[p.group];
-  const a = HOUSE_ANCHORS[p.group][place];
-  if (mode === 'instant') { house.put(place, p.id, p.item); return; }
-  const m = kit.mascots[p.group];
-  const t = m.own();
-  rig.look(a.x, a.y - 120, 1.8, 2.6);
-  await wait(scene, 800);
-  const img = house.put(place, p.id, p.item);
-  if (img) {
-    const k = img.scaleY;
-    img.setScale(k * 0.2);
-    weather.puff(a.x, a.y - 30, 18, 120, 70);
-    await tween(scene, { targets: img, scale: k, duration: 520, ease: 'Back.out' });
-    weather.puff(a.x, a.y - 40, 9, 80, 70, 'spark', [0.3, 0.7]);
-  }
-  await m.hop(46, t, 2);
-  m.idle();
-  await wait(scene, 900);
-  rig.wide();
 }

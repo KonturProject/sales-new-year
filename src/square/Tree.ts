@@ -3,13 +3,16 @@ import { itemByCode, slotsOfTier, TIER_SIZES, TIERS } from '@/engine/catalog';
 import type { GrinchState } from '@/engine/grinch';
 import type { Hung, TreeState } from '@/engine/tree';
 import type { GroupCode } from '@/engine/types';
+
+/** Горящая гирлянда недели: ярус = номер недели, цвет — победителей. */
+export interface Garland { tier: number; winners: readonly GroupCode[] }
+import { garlandColors } from './garland';
 import { giftSpots, HEAP_SPOT } from './gifts';
 import { DEPTH, GROUP_STYLE, K, LIFT, P, TOY_SIZE, TREE, type Pt } from './layout';
 import { treeSlots } from './slots';
 import { hasFrame, TEX } from './textures';
 
 const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
-const GARLAND = [0xffd35c, 0xff6a5a, 0x6ecbff, 0x8fe07a, 0xd79bff];
 
 interface Shown { purchaseId: number; toy: Phaser.GameObjects.Image; bow: Phaser.GameObjects.Image; sock: Phaser.GameObjects.Image | null }
 
@@ -24,6 +27,7 @@ export class Tree {
   private giftSig = '';
   private readonly star: Phaser.GameObjects.Image | null;
   private readonly post: Phaser.GameObjects.Image | null;
+  private readonly lever: Phaser.GameObjects.Image | null;
   private starStep = -1;
   private readonly scale: number;
 
@@ -53,6 +57,10 @@ export class Tree {
     this.post = hasFrame(scene, TEX.things, 'post')
       ? scene.add.image(lift.x, lift.y, TEX.things, 'post').setOrigin(0.5, 1).setDepth(lift.y).setScale((LIFT.height * K) / 398)
       : null;
+    // рубильник гирлянд недели — у подъёмника, слева
+    this.lever = hasFrame(scene, TEX.things, 'lever')
+      ? scene.add.image(lift.x - 92, lift.y + 14, TEX.things, 'lever').setOrigin(0.5, 0.95).setDepth(lift.y + 14).setScale(110 / 170)
+      : null;
     this.star = hasFrame(scene, TEX.things, 'star') ? scene.add.image(lift.x, lift.y, TEX.things, 'star').setDepth(lift.y + 1).setScale(0.5) : null;
   }
 
@@ -68,7 +76,7 @@ export class Tree {
   }
 
   /** Состояние ёлки по фактам; `pending` — покупки, чья сцена ещё не сыграна (их игрушек пока нет). */
-  sync(t: TreeState, grinch: GrinchState, litTiers: readonly number[], pending: ReadonlySet<number>): void {
+  sync(t: TreeState, grinch: GrinchState, garlands: readonly Garland[], pending: ReadonlySet<number>): void {
     const keep = new Set<number>();
     for (const h of t.hung) {
       if (pending.has(h.purchaseId)) continue;
@@ -81,7 +89,7 @@ export class Tree {
       this.shown.delete(id);
     }
     for (const [id, s] of this.shown) this.setStolen(s, grinch.stolen.includes(id));
-    this.syncGarlands(litTiers, grinch.garlandOff);
+    this.syncGarlands(garlands, grinch.garlandOff);
     this.syncGifts(t.gifts.filter((g) => !pending.has(g.purchaseId)));
     this.syncStar(this.fullTiers(t));
   }
@@ -109,6 +117,21 @@ export class Tree {
 
   isShown(purchaseId: number): boolean { return this.shown.has(purchaseId); }
 
+  /** Где встать маскоту, чтобы дёрнуть рубильник. */
+  get leverStand(): Pt { return { x: (this.lever?.x ?? 0) - 64, y: (this.lever?.y ?? 0) + 6 }; }
+
+  /** Дёрнуть рубильник: ручка уходит вниз и возвращается. */
+  pullLever(): Promise<void> {
+    if (!this.lever) return Promise.resolve();
+    return new Promise((resolve) => this.scene.tweens.add({ targets: this.lever, angle: 28, duration: 260, yoyo: true, hold: 600, ease: 'Back.in', onComplete: () => resolve() }));
+  }
+
+  /** Сцена недели: гирлянда яруса загорается бегущими огнями. */
+  lightGarland(tier: number, winners: readonly GroupCode[]): void {
+    for (const o of this.garlands.get(tier) ?? []) o.destroy();
+    this.garlands.set(tier, this.drawGarland(tier, winners, true));
+  }
+
   /** Сколько подарков сейчас под ёлкой (по одному и в горке). */
   get giftCount(): number { return this.giftSig ? this.giftSig.split(',').length : 0; }
 
@@ -122,10 +145,11 @@ export class Tree {
     s.sock?.setVisible(stolen);
   }
 
-  private syncGarlands(lit: readonly number[], off: number | null): void {
+  private syncGarlands(lit: readonly Garland[], off: number | null): void {
     for (const tier of TIERS) {
-      const on = lit.includes(tier);
-      if (on && !this.garlands.has(tier)) this.garlands.set(tier, this.drawGarland(tier));
+      const g = lit.find((x) => x.tier === tier);
+      const on = g !== undefined;
+      if (g && !this.garlands.has(tier)) this.garlands.set(tier, this.drawGarland(tier, g.winners));
       if (!on && this.garlands.has(tier)) { for (const o of this.garlands.get(tier)!) o.destroy(); this.garlands.delete(tier); }
       const dark = off === tier;
       for (const o of this.garlands.get(tier) ?? []) {
@@ -138,7 +162,7 @@ export class Tree {
   /**
    * Гирлянда яруса: провод с провисом над верхним рядом яруса (между ярусами, поверх игрушек), лампочки и свет вокруг.
    */
-  drawGarland(tier: number, colors: readonly number[] = GARLAND): Phaser.GameObjects.GameObject[] {
+  drawGarland(tier: number, winners: readonly GroupCode[], lightUp = false): Phaser.GameObjects.GameObject[] {
     const pts = slotsOfTier(tier as 1).map((n) => this.slot(n));
     const y = Math.min(...pts.map((p) => p.y)) - 16;
     const a = { x: Math.min(...pts.map((p) => p.x)) - 18, y: y - 8 };
@@ -151,13 +175,21 @@ export class Tree {
     wire.strokePath();
     const out: Phaser.GameObjects.GameObject[] = [wire];
     const n = Math.max(4, Math.round((b.x - a.x) / 52));
+    const colors = garlandColors(winners, n + 1);
     for (let i = 0; i <= n; i++) {
       const p = at(i / n);
-      const col = colors[i % colors.length]!;
-      out.push(this.scene.add.image(p.x, p.y + 14, 'bulb').setDepth(this.depth + 2.1).setTint(col).setScale(1.35));
+      const col = colors[i]!;
+      const bulb = this.scene.add.image(p.x, p.y + 14, 'bulb').setDepth(this.depth + 2.1).setTint(col).setScale(1.35);
       const h = this.scene.add.image(p.x, p.y + 14, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(col).setDepth(DEPTH.halo).setScale(0.42).setAlpha(0.55);
-      this.scene.tweens.add({ targets: h, alpha: 0.25, duration: 1500, yoyo: true, repeat: -1, delay: (i % 3) * 500 });
-      out.push(h);
+      const glow = () => this.scene.tweens.add({ targets: h, alpha: 0.25, duration: 1500, yoyo: true, repeat: -1, delay: (i % 3) * 500 });
+      if (lightUp) {
+        // лампочки бегут слева направо
+        bulb.setScale(0);
+        h.setAlpha(0);
+        this.scene.tweens.add({ targets: bulb, scale: 1.35, delay: i * 90, duration: 240, ease: 'Back.out' });
+        this.scene.tweens.add({ targets: h, alpha: 0.8, delay: i * 90, duration: 240, onComplete: glow });
+      } else glow();
+      out.push(bulb, h);
     }
     return out;
   }

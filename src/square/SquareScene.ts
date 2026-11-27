@@ -15,9 +15,11 @@ import { Mascot } from './Mascot';
 import { plan, type Planned } from './queue';
 import { Rig } from './rig';
 import { Lead, type SceneKit } from './scenes/kit';
+import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
 import { tierScene } from './scenes/tier';
+import { weekScene } from './scenes/week';
 import { loadArt, makeTextures, mascotKey, reloadLost, TEX } from './textures';
 import { Tree } from './Tree';
 import { Weather } from './Weather';
@@ -115,7 +117,10 @@ export class SquareScene extends Phaser.Scene {
     if (!v) return;
     const pending = this.director.pending();
     if (played !== null) pending.delete(played);
-    this.kit.tree.sync(v.facts.tree, v.grinch, v.facts.litTiers, pending);
+    // гирлянда недели, чья сцена впереди, загорится в сцене
+    const waiting = new Set(this.director.upcoming().flatMap((e) => (e.kind === 'week' ? [e.n] : [])));
+    const garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
+    this.kit.tree.sync(v.facts.tree, v.grinch, garlands, pending);
     for (const g of GROUPS) this.kit.houses[g].syncThings(v.facts.groups[g].house, pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
@@ -136,6 +141,8 @@ export class SquareScene extends Phaser.Scene {
     if (e.kind === 'purchase') await purchaseScene(this.kit, e.purchase, e.slot, p.mode);
     else if (e.kind === 'payment') await paymentScene(this.kit, e.group);
     else if (e.kind === 'tier') await tierScene(this.kit, e.tier);
+    else if (e.kind === 'week') await weekScene(this.kit, e.n, e.winners);
+    else if (e.kind === 'morning') await morningScene(this.kit, e.flakes, e.keys);
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }
 

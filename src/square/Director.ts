@@ -1,3 +1,4 @@
+import type { SceneEvent } from './events';
 import { plan, type Planned } from './queue';
 
 /**
@@ -25,6 +26,11 @@ export class Director {
     const ids = new Set<number>();
     for (const p of [this.current, ...this.queue]) if (p?.event.kind === 'purchase') ids.add(p.event.purchase.id);
     return ids;
+  }
+
+  /** События, чья сцена ещё впереди (идущая — не в счёте). */
+  upcoming(): SceneEvent[] {
+    return this.queue.map((p) => p.event);
   }
 
   /** Сброс (смена дня, базовая линия): ожидающие сцены выброшены, идущая доигрывает. */

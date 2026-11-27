@@ -19,17 +19,18 @@ export interface GroupStyle {
   name: string;
   /** цвет группы на сцене (табличка, бант, гирлянда) */
   color: string;
+  /** где маскот стоит в покое: сбоку от двери, не закрывая её */
   home: XY;
   door: XY;
 }
 
 export const GROUP_STYLE: Record<GroupCode, GroupStyle> = {
-  СР1: { name: 'Лев', color: '#c8473b', home: [345, 312], door: [318, 262] },
-  СР2: { name: 'Скрудж', color: '#4f9a52', home: [268, 530], door: [238, 470] },
-  СР3: { name: 'Гринч', color: '#e0a82e', home: [1142, 292], door: [1164, 250] },
-  СР5: { name: 'Йода', color: '#454b66', home: [1432, 462], door: [1452, 415] },
-  СР6: { name: 'Знайка', color: '#8a5cb0', home: [330, 892], door: [302, 840] },
-  СР9: { name: 'Смурфетта', color: '#3f7fc4', home: [1472, 762], door: [1492, 705] },
+  СР1: { name: 'Лев', color: '#c8473b', home: [372, 302], door: [318, 262] },
+  СР2: { name: 'Скрудж', color: '#4f9a52', home: [196, 516], door: [238, 470] },
+  СР3: { name: 'Гринч', color: '#e0a82e', home: [1212, 290], door: [1164, 250] },
+  СР5: { name: 'Йода', color: '#454b66', home: [1398, 458], door: [1452, 415] },
+  СР6: { name: 'Знайка', color: '#8a5cb0', home: [384, 884], door: [302, 840] },
+  СР9: { name: 'Смурфетта', color: '#3f7fc4', home: [1418, 740], door: [1492, 705] },
 };
 
 /** От домика до прилавка: по дорожкам, мимо фонарей и скамеек. */
@@ -73,37 +74,46 @@ export const CHIMNEYS: Record<GroupCode, XY> = {
 export const SMOKE: readonly XY[] = [[253, 72], [122, 560], [1342, 48], [1578, 190], [1564, 476]];
 
 /**
- * Места вещей домика (чердак: дверь, окно, карниз, крыша, крыльцо; подвал: слева, справа, дорожка, большое, живое).
- * Предварительно — из точек макета; задача 16 выверяет их по снимкам каждого домика.
+ * Места вещей домика (спека 4.7): чердак — дверь, окно, карниз, крыша, крыльцо; подвал — слева, справа, дорожка,
+ * большое, живое. Точка — низ вещи по центру, `h` — высота вещи; всё в пикселях кадра. Выверено по снимкам каждого
+ * домика (`tools/shot-houses.mjs`): вещь не закрывает дверь, табличку и маскота. Карниз — ломаная по краю крыши,
+ * лампочки и сосульки на ней рисует код.
  */
-type Anchor = { x: number; y: number; scale: number };
-const YARD: Record<GroupCode, { attic: XY; wall: readonly XY[]; yard: readonly XY[] }> = {
-  СР1: { attic: [313, 150], wall: [[319, 236], [375, 240], [262, 246]], yard: [[255, 312], [432, 300]] },
-  СР2: { attic: [262, 372], wall: [[239, 428], [316, 460], [196, 470]], yard: [[352, 512], [160, 540]] },
-  СР3: { attic: [1150, 132], wall: [[1164, 218], [1216, 232], [1082, 232]], yard: [[1056, 300], [1232, 292]] },
-  СР5: { attic: [1455, 310], wall: [[1452, 380], [1505, 400], [1402, 402]], yard: [[1352, 462], [1530, 470]] },
-  СР6: { attic: [300, 690], wall: [[302, 762], [352, 800], [242, 800]], yard: [[205, 918], [428, 884]] },
-  СР9: { attic: [1488, 540], wall: [[1492, 650], [1545, 690], [1440, 690]], yard: [[1385, 752], [1590, 776]] },
+export type ThingAnchor = { x: number; y: number; h: number };
+type HouseAnchors = Record<Exclude<HousePlace, 'eave'>, ThingAnchor> & { eave: readonly XY[] };
+const a = (x: number, y: number, h: number): ThingAnchor => ({ x, y, h });
+export const HOUSE_ANCHORS: Record<GroupCode, HouseAnchors> = {
+  СР1: {
+    door: a(318, 234, 28), window: a(160, 212, 26), roof: a(307, 94, 36), porch: a(284, 284, 36),
+    eave: [[252, 152], [307, 99], [400, 176]],
+    left: a(270, 298, 54), right: a(398, 300, 54), path: a(300, 330, 34), big: a(470, 318, 76), live: a(446, 262, 48),
+  },
+  СР2: {
+    door: a(240, 430, 28), window: a(152, 486, 26), roof: a(206, 300, 36), porch: a(326, 500, 36),
+    eave: [[30, 388], [160, 390], [240, 330], [303, 355], [348, 368]],
+    left: a(168, 528, 54), right: a(374, 490, 54), path: a(300, 532, 34), big: a(110, 540, 72), live: a(395, 530, 48),
+  },
+  СР3: {
+    door: a(1160, 212, 32), window: a(1258, 224, 26), roof: a(1272, 104, 36), porch: a(1110, 262, 36),
+    eave: [[1214, 166], [1270, 173], [1334, 186]],
+    left: a(1066, 286, 54), right: a(1318, 270, 54), path: a(1100, 308, 34), big: a(1046, 330, 76), live: a(1300, 326, 48),
+  },
+  СР5: {
+    door: a(1452, 382, 32), window: a(1545, 398, 26), roof: a(1532, 228, 36), porch: a(1500, 440, 36),
+    eave: [[1338, 300], [1405, 315], [1452, 302], [1505, 315], [1612, 300]],
+    left: a(1322, 452, 54), right: a(1566, 442, 54), path: a(1440, 482, 34), big: a(1628, 472, 76), live: a(1350, 482, 48),
+  },
+  СР6: {
+    door: a(296, 778, 32), window: a(178, 850, 26), roof: a(400, 624, 36), porch: a(232, 866, 36),
+    eave: [[222, 702], [298, 592], [380, 688]],
+    left: a(196, 922, 54), right: a(446, 904, 54), path: a(262, 914, 34), big: a(515, 924, 76), live: a(146, 916, 48),
+  },
+  СР9: {
+    door: a(1494, 662, 32), window: a(1490, 558, 22), roof: a(1405, 536, 36), porch: a(1542, 722, 36),
+    eave: [[1345, 592], [1400, 608], [1432, 622], [1495, 632], [1558, 622], [1600, 608], [1655, 592]],
+    left: a(1318, 744, 54), right: a(1604, 754, 54), path: a(1466, 784, 34), big: a(1606, 808, 72), live: a(1560, 784, 48),
+  },
 };
-const anchor = ([x, y]: XY, scale: number, dx = 0, dy = 0): Anchor => ({ ...P(x + dx, y + dy), scale });
-export const HOUSE_ANCHORS: Record<GroupCode, Record<HousePlace, Anchor>> = Object.fromEntries(
-  (Object.keys(YARD) as GroupCode[]).map((g) => {
-    const y = YARD[g];
-    const door = GROUP_STYLE[g].door;
-    return [g, {
-      door: anchor(door, 0.42, 0, -14),
-      window: anchor(y.wall[1]!, 0.36),
-      eave: anchor(y.attic, 0.5, 0, 34),
-      roof: anchor(y.attic, 0.4, 0, -26),
-      porch: anchor(y.wall[2]!, 0.36),
-      left: anchor(y.yard[0]!, 0.5),
-      right: anchor(y.yard[1]!, 0.5),
-      path: anchor([(door[0] + GROUP_STYLE[g].home[0]) / 2 + 30, GROUP_STYLE[g].home[1] + 18], 0.42),
-      big: anchor(y.yard[1]!, 0.62, 40, 30),
-      live: anchor(y.yard[0]!, 0.5, -40, 30),
-    } satisfies Record<HousePlace, Anchor>];
-  }),
-) as Record<GroupCode, Record<HousePlace, Anchor>>;
 
 /** Глубины слоёв: всё, что стоит на земле, рисуется по y; эти — поверх. */
 export const DEPTH = { bg: 0, prints: 5, pool: 6, tint: 90000, plates: 90002, halo: 90010, snow: 90020, fx: 90030, top: 90040 } as const;
