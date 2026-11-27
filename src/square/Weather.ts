@@ -60,6 +60,14 @@ export class Weather {
     this.scene.tweens.add({ targets: s, alpha: { from: 0.6, to: 0 }, scale: 1.2, y: p.y - 200, x: p.x + rnd(18, 62), duration: 4200, ease: 'Sine.out', onComplete: () => s.destroy() });
   }
 
+  /** Сцена открытия: свет окон и фонарей гаснет и загорается по одному. */
+  async lightUp(): Promise<void> {
+    for (const h of this.halos) { this.scene.tweens.killTweensOf(h); h.setAlpha(0); }
+    const order = [...this.halos].sort((a, b) => a.x - b.x);
+    order.forEach((h, i) => this.scene.tweens.add({ targets: h, alpha: (h.getData('k') as number) * this.haloK, delay: 300 + i * 110, duration: 400 }));
+    await new Promise<void>((r) => this.scene.time.delayedCall(500 + order.length * 110, () => r()));
+  }
+
   footprint(x: number, y: number, dx: number, dy: number): void {
     const f = this.scene.add.image(x, y, 'print').setDepth(DEPTH.prints).setAlpha(0.42).setScale(1.16).setRotation(Math.atan2(dy * 0.5, dx));
     this.scene.tweens.add({ targets: f, alpha: 0, delay: 9000, duration: 5000, onComplete: () => f.destroy() });

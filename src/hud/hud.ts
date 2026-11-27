@@ -1,4 +1,5 @@
 import type { DateStr } from '@/engine/types';
+import { createScroll } from './scroll';
 import { signLines, type ScreenKind } from './state';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '') => {
@@ -23,6 +24,7 @@ export interface Hud {
   sign(today: DateStr, tiers: readonly number[]): void;
   fresh(text: string): void;
   state(kind: ScreenKind, offline: boolean): void;
+  scroll: ReturnType<typeof createScroll>;
 }
 
 /** Слой поверх площади: вывеска с ярусами, строка свежести, надпись состояния, пометка «нет связи». */
@@ -48,8 +50,10 @@ export function createHud(root: HTMLElement): Hud {
   const offline = el('div', 'offline', 'нет связи · площадь на последних данных');
   offline.hidden = true;
   root.append(sign, fresh, banner, offline);
+  const scroll = createScroll(root);
 
   return {
+    scroll,
     sign(today, fill) {
       const s = signLines(today);
       title.textContent = s.title;

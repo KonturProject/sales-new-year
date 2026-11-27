@@ -3,18 +3,24 @@ import type { Snapshot } from '@/data/api';
 import { freshLine } from '@/data/metrics';
 import type { LinkStatus } from '@/data/store';
 import { TIER_SIZES } from '@/engine/catalog';
+import type { GrinchState } from '@/engine/grinch';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import type { Hud } from '@/hud/hud';
+import { scrollPage } from '@/hud/scroll';
 import { screenState, type ScreenKind } from '@/hud/state';
 import { SKY, skyAt } from './daytime';
 import { Director } from './Director';
-import { diff, viewOf, type View } from './events';
+import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
 import { DEPTH, H, W } from './layout';
+import { Life } from './life';
 import { Mascot } from './Mascot';
+import { openingDue } from './opening';
 import { plan, type Planned } from './queue';
 import { Rig } from './rig';
 import { Lead, type SceneKit } from './scenes/kit';
+import { openingScene, replayScene, saluteScene } from './scenes/commands';
+import { garlandOffScene, returnScene, snowballScene, stealScene } from './scenes/grinch';
 import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
@@ -38,6 +44,11 @@ export interface Feed {
 /** Вид пересчитывается и без нового снимка: Гринч, сутки и 18:00 идут по часам. */
 const TICK_MS = 30_000;
 const FPS = { scene: 60, sceneLow: 30, calm: 20 };
+/** Свиток: раз в 90 с на 15 с, только в покое. */
+const SCROLL_EVERY_MS = 90_000;
+const SCROLL_SHOW_MS = 15_000;
+const OPENING_KEY = 'squareOpeningShown';
+const GRINCH_KINDS: readonly SceneEvent['kind'][] = ['grinchSteal', 'grinchGarland', 'grinchReturn'];
 
 /** Общий экран площади: снимок → вид → разница → очередь сцен; состояние всегда сходится к фактам. */
 export class SquareScene extends Phaser.Scene {
@@ -48,6 +59,10 @@ export class SquareScene extends Phaser.Scene {
   private snapshot: Snapshot | null = null;
   private link: LinkStatus | null = null;
   private kind: ScreenKind = 'loading';
+  /** Гринч на экране: сцены меняют его в момент действия; когда очередь пуста — ровно по фактам */
+  private grinchShown: GrinchState | null = null;
+  private scrollN = 0;
+  private scrollTimer: Phaser.Time.TimerEvent | null = null;
 
   constructor(private readonly feed: Feed, private readonly hud: Hud) {
     super('square');
@@ -71,7 +86,12 @@ export class SquareScene extends Phaser.Scene {
       scene: this, rig: this.rig, tree, weather, lead: new Lead(this), mascots, houses,
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
+      showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
+      shownGrinch: () => this.grinchShown ?? this.prev!.grinch,
+      now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
     };
+    new Life(this.kit, () => !this.director.busy && this.prev !== null);
+    this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
     this.director = new Director((p) => this.play(p), () => this.settle());
     reloadLost(this, (keys) => {
       for (const g of GROUPS) if (keys.includes(mascotKey(g))) mascots[g].attach();
@@ -101,6 +121,13 @@ export class SquareScene extends Phaser.Scene {
     const first = this.prev === null;
     // до открытия и в смену дня — базовая линия, сцен нет
     const events = this.kind === 'before' ? [] : diff(dayChanged ? null : this.prev, view, { purchaseId: dayChanged ? null : this.feed.seen.get() });
+    if (this.kind === 'game' && openingDue(now, view.facts.rank.cfg.startDate, this.openingShown())) {
+      this.markOpening(view.today);
+      events.push({ kind: 'command', command: 'opening', group: null });
+    }
+    // Гринч на экране: пока его сцены впереди — прежний, иначе — по фактам
+    if (!this.director.busy) this.grinchShown = events.some((e) => GRINCH_KINDS.includes(e.kind)) ? this.prev?.grinch ?? view.grinch : view.grinch;
+    if (events.length) this.hideScroll();
     this.prev = view;
     if (first && this.feed.seen.get() === null) {
       const last = Math.max(0, ...this.snapshot.purchases.map((p) => p.id));
@@ -120,7 +147,7 @@ export class SquareScene extends Phaser.Scene {
     // гирлянда недели, чья сцена впереди, загорится в сцене
     const waiting = new Set(this.director.upcoming().flatMap((e) => (e.kind === 'week' ? [e.n] : [])));
     const garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
-    this.kit.tree.sync(v.facts.tree, v.grinch, garlands, pending);
+    this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending);
     for (const g of GROUPS) this.kit.houses[g].syncThings(v.facts.groups[g].house, pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
@@ -132,7 +159,16 @@ export class SquareScene extends Phaser.Scene {
   private settle(): void {
     const v = this.prev;
     if (!v) return;
+    this.grinchShown = v.grinch;
     this.syncWorld(null);
+    // страховка: очередь пуста, а кто-то не дома (его сцену прервали) — идёт домой сам
+    for (const m of Object.values(this.kit.mascots)) {
+      if (m.atHome) continue;
+      const t = m.own();
+      m.depthOverride = null;
+      m.lift = 0;
+      void m.go([m.home], 420, t).then(() => { if (m.owns(t)) m.idle(); });
+    }
     for (const g of GROUPS) this.kit.houses[g].syncPlate(v.facts.groups[g].balance.coins, v.facts.groups[g].wallet.percent);
   }
 
@@ -143,10 +179,43 @@ export class SquareScene extends Phaser.Scene {
     else if (e.kind === 'tier') await tierScene(this.kit, e.tier);
     else if (e.kind === 'week') await weekScene(this.kit, e.n, e.winners);
     else if (e.kind === 'morning') await morningScene(this.kit, e.flakes, e.keys);
+    else if (e.kind === 'grinchSteal') await stealScene(this.kit, e.purchaseId);
+    else if (e.kind === 'grinchGarland') await garlandOffScene(this.kit, e.tier);
+    else if (e.kind === 'grinchReturn') await returnScene(this.kit, e.hero);
+    else if (e.kind === 'command') {
+      if (e.command === 'replay') await replayScene(this.kit);
+      else if (e.command === 'salute') await saluteScene(this.kit);
+      else if (e.command === 'snowball') await snowballScene(this.kit, e.group);
+      else if (e.command === 'opening') await openingScene(this.kit);
+    }
+    // финал и церемония — отдельный план после старта: сейчас состояние «финал» без сцены
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }
 
   get busy(): boolean { return this.director.busy; }
+
+  /** Свиток на 15 с: в покое и когда есть данные; событие его убирает. */
+  showScroll(): void {
+    const v = this.prev;
+    if (!v || this.director.busy || this.kind === 'loading' || this.kind === 'key') return;
+    this.hud.scroll.show(scrollPage(this.scrollN++, v.snapshot, v.facts));
+    this.scrollTimer?.remove();
+    this.scrollTimer = this.time.delayedCall(SCROLL_SHOW_MS, () => this.hideScroll());
+  }
+
+  private hideScroll(): void {
+    this.scrollTimer?.remove();
+    this.scrollTimer = null;
+    if (this.hud.scroll.open) this.hud.scroll.hide();
+  }
+
+  private openingShown(): string | null {
+    try { return localStorage.getItem(OPENING_KEY); } catch { return null; }
+  }
+
+  private markOpening(day: string): void {
+    try { localStorage.setItem(OPENING_KEY, day); } catch { /* приватное окно: покажет ещё раз после перезагрузки */ }
+  }
 
   update(_: number, dt: number): void {
     this.rig.update(dt);

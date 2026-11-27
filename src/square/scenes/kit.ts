@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
+import type { GrinchState } from '@/engine/grinch';
 import type { GroupCode } from '@/engine/types';
 import { LEAD_POSE } from '../art';
 import type { House } from '../House';
@@ -24,6 +25,11 @@ export interface SceneKit {
   latest(): { snapshot: Snapshot; facts: Facts };
   /** покупка начала показываться: экран запоминает её номер (после перезагрузки не повторит) */
   markSeen(purchaseId: number): void;
+  /** что Гринч натворил на экране сейчас: сцены меняют это в момент действия, без сцен — по фактам */
+  showGrinch(g: GrinchState): void;
+  shownGrinch(): GrinchState;
+  /** часы сервера, ISO +03:00 */
+  now(): string;
 }
 
 export const wait = (scene: Phaser.Scene, ms: number) => new Promise<void>((r) => scene.time.delayedCall(ms, () => r()));
@@ -50,6 +56,16 @@ export class Lead {
     await tween(this.scene, { targets: this.sprite, y: this.sprite.y - 26, duration: 200, yoyo: true, ease: 'Quad.out' });
     this.pose('stand');
   }
+}
+
+/** Надпись над сценой на `ms` миллисекунд («Подозрительная тишина…», «Платёжка СР6 спасла праздник!»). */
+export function say(scene: Phaser.Scene, x: number, y: number, text: string, ms = 3000): void {
+  const t = scene.add.text(x, y, text, {
+    fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '34px', fontStyle: '900', color: '#fff3dc',
+    backgroundColor: '#4a2c1cee', padding: { x: 18, y: 8 }, resolution: 2,
+  }).setOrigin(0.5, 1).setDepth(DEPTH.top).setAlpha(0);
+  scene.tweens.add({ targets: t, alpha: 1, y: y - 14, duration: 320, ease: 'Back.out' });
+  scene.tweens.add({ targets: t, alpha: 0, delay: ms, duration: 400, onComplete: () => t.destroy() });
 }
 
 /** Плашка над игрушкой: «Фамилия И.» на 3 секунды. */

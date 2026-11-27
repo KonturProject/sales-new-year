@@ -73,7 +73,7 @@ export class Mascot {
   }
 
   /** Бег по точкам мира; длина шага задаёт кадр, чтобы ноги не скользили. Чужой жетон — остановка на месте. */
-  async go(points: readonly Pt[], speed: number, t: Token): Promise<void> {
+  async go(points: readonly Pt[], speed: number, t: Token, frames: readonly number[] = POSE.run): Promise<void> {
     for (const target of points) {
       if (!this.owns(t)) return;
       const dx = target.x - this.x;
@@ -93,7 +93,7 @@ export class Mascot {
           this.x = nx;
           this.y = ny;
           const f = Math.floor(this.run / 50) % 4;
-          this.pose(this.carry ? POSE.box : POSE.run[f]!);
+          this.pose(this.carry ? POSE.box : frames[f % frames.length]!);
           this.lift = f % 2 === 1 ? 10 : 0;
           const s = Math.floor(this.run / 54);
           if (s !== this.step) { this.step = s; this.onStep?.(this.x + (s % 2 ? 9 : -9), this.y - 2, dx, dy); }

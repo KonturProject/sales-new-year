@@ -120,6 +120,50 @@ try {
     check(!(await page.evaluate(() => window.__square.busy)), 'повторный снимок запустил сцену');
   });
 
+  await scenario('жизнь в покое: за 60 с нет окна в 3 с без движения маскотов', SIZES[1], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    const still = await page.evaluate(async () => {
+      const sig = () => Object.values(window.__square.kit.mascots).map((m) => [Math.round(m.x), Math.round(m.y), Math.round(m.lift), m.sprite.frame.name, m.sprite.scaleX.toFixed(3), m.sprite.scaleY.toFixed(3), m.sprite.flipX, m.sprite.angle.toFixed(1)].join(',')).join('|');
+      let last = sig(); let since = performance.now(); let worst = 0;
+      const end = performance.now() + 60_000;
+      while (performance.now() < end) {
+        await new Promise((r) => setTimeout(r, 100));
+        const now = sig();
+        if (now !== last) { worst = Math.max(worst, performance.now() - since); since = performance.now(); last = now; }
+      }
+      return Math.max(worst, performance.now() - since);
+    });
+    check(still < 3000, `окно без движения ${Math.round(still)} мс`);
+  });
+
+  await scenario('свиток: выезжает, ёлку и таблички не закрывает', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await page.evaluate(() => window.__square.showScroll());
+    await page.waitForTimeout(900);
+    const r = await page.evaluate(() => {
+      const sq = window.__square;
+      const el = document.querySelector('.scroll');
+      if (!el || el.hidden) return null;
+      const cam = sq.cameras.main;
+      const dpr = sq.game.config.width / innerWidth;
+      const b = el.getBoundingClientRect();
+      const box = { x: cam.worldView.x + (b.left * dpr) / cam.zoom, y: cam.worldView.y + (b.top * dpr) / cam.zoom, w: (b.width * dpr) / cam.zoom, h: (b.height * dpr) / cam.zoom };
+      const t = sq.kit.tree.image.getBounds();
+      const plates = Object.values(sq.kit.houses).map((h) => { const p = h.plate.getBounds(); return { g: h.group, x: p.x, y: p.y, w: p.width, h: p.height }; });
+      return { box, tree: { x: t.x, y: t.y, w: t.width, h: t.height }, plates, rows: el.querySelectorAll('li').length, title: el.querySelector('.scroll-title')?.textContent };
+    });
+    check(r !== null, 'свиток не появился');
+    if (!r) return;
+    check(r.rows > 0, 'свиток пустой');
+    check(!hit(r.box, r.tree), 'свиток закрывает ёлку');
+    for (const p of r.plates) check(!hit(r.box, p), `свиток закрывает табличку ${p.g}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/scroll-1920.png` });
+  });
+
   await scenario('перезагрузка посреди сцены (мок, настоящий Code.gs): игрушка на месте, сцена не повторяется', SIZES[1], async ({ page, check }) => {
     const mock = await startMockBackend({ port: 0, demo: 'middle' });
     try {

@@ -23,8 +23,11 @@ export async function paymentScene(kit: SceneKit, group: GroupCode): Promise<voi
   weather.puff(chimney.x, chimney.y - 10, 8, 50, 60, 'spark', [0.3, 0.7]);
   const facts = kit.latest().facts.groups[group];
   kit.houses[group].syncPlate(facts.balance.coins, facts.wallet.percent, true);
-  const t = m.own();
-  void m.hop(46, t, 2).then(() => { if (m.owns(t)) m.idle(); });
+  // радуется дома; если маскот в пути (другая сцена ведёт его), не перехватываем
+  if (m.atHome) {
+    const t = m.own();
+    void m.hop(46, t, 2).then(() => { if (m.owns(t)) m.idle(); });
+  }
   if (bird) {
     flapper.remove();
     flapper.destroy();
