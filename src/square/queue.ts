@@ -1,0 +1,28 @@
+import type { SceneEvent } from './events';
+
+/** Как показать: полностью, коротко (только прыжок, 5 с) или сразу на месте (общий залп искр). */
+export interface Planned {
+  event: SceneEvent;
+  mode: 'full' | 'short' | 'instant';
+}
+
+/** Порядок очереди: финал → возврат Гринча → покупки → платёжки → остальное. */
+const RANK: Partial<Record<SceneEvent['kind'], number>> = { finale: 0, grinchReturn: 1, purchase: 2, payment: 3 };
+const rank = (e: SceneEvent) => RANK[e.kind] ?? 4;
+
+/** Сколько покупок показываем полностью и сколько коротко, когда их накопилось больше `CROWD`. */
+const FULL = 2;
+const SHORT_UNTIL = 10;
+const CROWD = 4;
+
+/** Очередь сцен по спеке 6.2: порядок по видам (внутри — как пришли), много покупок — короче. */
+export function plan(events: readonly SceneEvent[]): Planned[] {
+  const ordered = events.map((event, i) => ({ event, i })).sort((x, y) => rank(x.event) - rank(y.event) || x.i - y.i);
+  const crowd = events.filter((e) => e.kind === 'purchase').length > CROWD;
+  let n = 0;
+  return ordered.map(({ event }) => {
+    if (event.kind !== 'purchase' || !crowd) return { event, mode: 'full' };
+    n++;
+    return { event, mode: n <= FULL ? 'full' : n <= SHORT_UNTIL ? 'short' : 'instant' };
+  });
+}
