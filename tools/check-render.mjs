@@ -164,6 +164,16 @@ try {
     if (OUT) await page.screenshot({ path: `${OUT}/scroll-1920.png` });
   });
 
+  await scenario('Canvas без WebGL (?renderer=canvas): площадь без ошибок, таблички с подложкой', SIZES[1], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle&renderer=canvas`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    const r = await page.evaluate(() => ({ type: window.__square.game.renderer.type, plates: ['СР1', 'СР2', 'СР3', 'СР5', 'СР6', 'СР9'].every((g) => window.__square.textures.exists(`plate-${g}`)) }));
+    check(r.type === 1, `рендер не Canvas (${r.type})`);
+    check(r.plates, 'у табличек нет подложки');
+    if (OUT) await page.screenshot({ path: `${OUT}/canvas-1366.png` });
+  });
+
   await scenario('перезагрузка посреди сцены (мок, настоящий Code.gs): игрушка на месте, сцена не повторяется', SIZES[1], async ({ page, check }) => {
     const mock = await startMockBackend({ port: 0, demo: 'middle' });
     try {

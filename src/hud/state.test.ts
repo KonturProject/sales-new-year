@@ -24,6 +24,11 @@ describe('screenState: состояния экрана (спека 6.4)', () => 
     expect(screenState({ snapshot: s, link: 'ok', nowIso: at('2026-12-31', '10:00') }).kind).toBe('after');
   });
 
+  test('сборка без адреса сервера — «Игра ещё не запущена» (демо работает)', () => {
+    expect(screenState({ snapshot: null, link: null, nowIso: null, unset: true }).kind).toBe('unset');
+    expect(screenState({ snapshot: emptySnapshot(), link: 'ok', nowIso: at('2026-12-10', '12:00'), unset: false }).kind).toBe('game');
+  });
+
   test('нет связи — площадь живёт на последнем снимке, с пометкой', () => {
     expect(screenState({ snapshot: emptySnapshot(), link: 'offline', nowIso: at('2026-12-10', '12:00') })).toEqual({ kind: 'game', offline: true });
   });

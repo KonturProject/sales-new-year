@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { Sky } from './daytime';
 import { DEPTH, H, LAMPS, P, SMOKE, W, WINDOWS } from './layout';
+import { TEXEL } from './textures';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 type Flake = Phaser.GameObjects.Image & { v: number; w: number; p: number; sw: number };
@@ -14,8 +15,8 @@ export class Weather {
   private sky: Sky | null = null;
 
   constructor(private readonly scene: Phaser.Scene, low: boolean) {
-    for (const [x, y] of LAMPS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(1.35).setData('k', 0.5)); }
-    for (const [x, y] of WINDOWS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(0.72).setData('k', 0.34)); }
+    for (const [x, y] of LAMPS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(1.35 * TEXEL.halo).setData('k', 0.5)); }
+    for (const [x, y] of WINDOWS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(0.72 * TEXEL.halo).setData('k', 0.34)); }
     for (const h of this.halos) h.setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.halo);
     this.tint = scene.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 1).setDepth(DEPTH.tint).setBlendMode(Phaser.BlendModes.MULTIPLY);
     for (let i = 0; i < (low ? 160 : 480); i++) {

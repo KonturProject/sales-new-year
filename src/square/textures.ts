@@ -52,11 +52,23 @@ export function reloadLost(scene: Phaser.Scene, onLoaded: (keys: string[]) => vo
   });
 }
 
+/** Отрезок линии из белого пикселя: поворот и растяжение (дешевле, чем Graphics). */
+export function segment(scene: Phaser.Scene, a: { x: number; y: number }, b: { x: number; y: number }, width: number, color: number): Phaser.GameObjects.Image {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  return scene.add.image((a.x + b.x) / 2, (a.y + b.y) / 2, 'px').setDisplaySize(len + width * 0.6, width).setRotation(Math.atan2(b.y - a.y, b.x - a.x)).setTint(color);
+}
+
 /** Есть ли кадр (атласа или листа): без него объект не создаём — квадрата «нет текстуры» на экране не бывает. */
 export function hasFrame(scene: Phaser.Scene, key: string, frame?: string | number): boolean {
   if (!scene.textures.exists(key)) return false;
   return frame === undefined || scene.textures.get(key).has(String(frame));
 }
+
+/**
+ * Мягкие градиенты рисуются в уменьшенном размере (бюджет текстур 64 МБ): свет — 128 вместо 256, тень — 96 вместо 160,
+ * сугроб — 256×96 вместо 640×240. Масштаб на сцене умножается на эти множители, видимый размер прежний.
+ */
+export const TEXEL = { halo: 2, shadow: 160 / 96, mound: 2.5 } as const;
 
 /** Текстуры, которые рисует код: снег, свет, дым, тень-овал, следы, искры, бант, лампочка, монета. */
 export function makeTextures(scene: Phaser.Scene): void {
@@ -73,13 +85,13 @@ export function makeTextures(scene: Phaser.Scene): void {
     c.fillRect(0, 0, size, size);
   });
   radial('flake', 32, [[0, 'rgba(255,255,255,1)'], [0.45, 'rgba(255,255,255,.95)'], [1, 'rgba(255,255,255,0)']]);
-  radial('halo', 256, [[0, 'rgba(255,214,130,1)'], [0.25, 'rgba(255,190,90,.55)'], [1, 'rgba(255,170,60,0)']]);
+  radial('halo', 128, [[0, 'rgba(255,214,130,1)'], [0.25, 'rgba(255,190,90,.55)'], [1, 'rgba(255,170,60,0)']]);
   radial('smoke', 96, [[0, 'rgba(226,226,250,.75)'], [0.6, 'rgba(216,214,245,.4)'], [1, 'rgba(210,210,245,0)']]);
-  radial('shadow', 160, [[0, 'rgba(38,30,92,.95)'], [0.6, 'rgba(38,30,92,.55)'], [1, 'rgba(38,30,92,0)']]);
-  canvas('mound', 640, 240, (c) => {
+  radial('shadow', 96, [[0, 'rgba(38,30,92,.95)'], [0.6, 'rgba(38,30,92,.55)'], [1, 'rgba(38,30,92,0)']]);
+  canvas('mound', 256, 96, (c) => {
     const g = c.createRadialGradient(320, 100, 20, 320, 120, 320);
     g.addColorStop(0, '#f1eeff'); g.addColorStop(0.62, '#d9d4fb'); g.addColorStop(0.86, 'rgba(196,188,246,.9)'); g.addColorStop(1, 'rgba(190,182,242,0)');
-    c.setTransform(1, 0, 0, 0.375, 0, 0); c.fillStyle = g; c.beginPath(); c.arc(320, 320, 318, 0, 7); c.fill();
+    c.setTransform(0.4, 0, 0, 0.15, 0, 0); c.fillStyle = g; c.beginPath(); c.arc(320, 320, 318, 0, 7); c.fill();
   });
   canvas('print', 18, 12, (c) => { c.fillStyle = '#6f68b4'; c.beginPath(); c.ellipse(9, 6, 8, 5, 0, 0, 7); c.fill(); });
   canvas('spark', 40, 40, (c) => {
@@ -117,6 +129,18 @@ export function makeTextures(scene: Phaser.Scene): void {
     c.fillRect(21, 11, 28, 6); c.strokeRect(21, 11, 28, 6);
     c.fillRect(40, 17, 5, 7); c.strokeRect(40, 17, 5, 7); c.fillRect(32, 17, 5, 5); c.strokeRect(32, 17, 5, 5);
     c.fillStyle = '#7d4f14'; c.beginPath(); c.arc(13, 14, 3.5, 0, 7); c.fill();
+  });
+  // Статичные формы — картинками, а не Graphics (Graphics пересчитывается каждый кадр, на слабом ноутбуке это 14 % кадра)
+  canvas('px', 4, 4, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 4, 4); });
+  canvas('plate', 120, 64, (c) => {
+    c.fillStyle = 'rgba(36,20,11,.35)'; c.beginPath(); c.roundRect(4, 5, 114, 57, 13); c.fill();
+    c.fillStyle = '#4a2c1c'; c.strokeStyle = '#e9c27a'; c.lineWidth = 3; c.beginPath(); c.roundRect(2, 2, 114, 57, 13); c.fill(); c.stroke();
+  });
+  canvas('pill', 24, 10, (c) => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(0, 0, 24, 10, 5); c.fill(); });
+  canvas('strip', 10, 26, (c) => { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(0, 0, 10, 26, 4); c.fill(); });
+  canvas('icicle', 16, 34, (c) => {
+    c.fillStyle = '#eaf6ff'; c.strokeStyle = '#6f8fc8'; c.lineWidth = 2; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(1, 1); c.lineTo(15, 1); c.lineTo(8, 33); c.closePath(); c.fill(); c.stroke();
   });
   canvas('coin', 48, 48, (c) => {
     c.fillStyle = '#f5c451'; c.strokeStyle = '#7d4f14'; c.lineWidth = 3; c.beginPath(); c.arc(24, 24, 20, 0, 7); c.fill(); c.stroke();

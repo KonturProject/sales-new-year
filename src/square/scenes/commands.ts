@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
 import { DEPTH, GROUP_STYLE, P, W } from '../layout';
+import { TEXEL } from '../textures';
 import { purchaseScene } from './purchase';
 import { say, wait, type SceneKit } from './kit';
 
@@ -31,7 +32,7 @@ function burst(scene: Phaser.Scene, x: number, y: number, color: number): void {
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2;
     const s = scene.add.image(x, y, 'spark').setDepth(DEPTH.fx).setTint(color).setScale(rnd(0.5, 0.9));
-    const glow = scene.add.image(x, y, 'halo').setDepth(DEPTH.halo).setTint(color).setScale(0.2).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6);
+    const glow = scene.add.image(x, y, 'halo').setDepth(DEPTH.halo).setTint(color).setScale(0.2 * TEXEL.halo).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6);
     const r = rnd(150, 230);
     scene.tweens.add({ targets: [s, glow], x: x + Math.cos(a) * r, y: { value: y + Math.sin(a) * r + 70, ease: 'Sine.in' }, alpha: 0, duration: rnd(1000, 1400), ease: 'Cubic.out', onComplete: () => { s.destroy(); glow.destroy(); } });
   }

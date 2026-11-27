@@ -9,7 +9,8 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
-import { MOCK_ADMIN_PIN, startMockBackend } from './mock-backend.mjs';
+import { gzipSync } from 'node:zlib';
+import { MOCK_ADMIN_PIN, MOCK_SCREEN_KEY, startMockBackend } from './mock-backend.mjs';
 
 const browserPath = [
   process.env.CHROME_PATH,
@@ -23,7 +24,9 @@ if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PREFIX = '/sales-new-year/';
 /** Chrome считает *.localhost безопасным контекстом (как https на github.io) и сам ведёт его на loopback; от `localhost` хост отличается, как и github.io. */
-const SITE_HOST = 'pets.localhost';
+const SITE_HOST = 'square.localhost';
+/** Бюджет первого JS экрана (то, что грузит index.html): спека 18. */
+const FIRST_JS_KB = 600;
 const GROUP_CODES = ['СР1', 'СР2', 'СР3', 'СР5', 'СР6', 'СР9'];
 const EVIL = 'https://evil.example/exec';
 const MIME = {
@@ -104,9 +107,19 @@ async function open(name, context) {
   return { page, requests, fail, check: (ok, message) => { if (!ok) fail(message); } };
 }
 
-const groupsOf = (page) => page.$$eval('[data-group]', (els) => els.map((e) => ({ group: e.dataset.group, phase: e.dataset.phase })));
-const brokenImages = (page) => page.$$eval('img', (imgs) => imgs.filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.getAttribute('src')));
-const waitGroups = (page) => page.waitForSelector('[data-group]', { timeout: 8_000 }).catch(() => {});
+/** Экран площади готов: снимок пришёл (или демо), сцена посчитала вид. */
+const squareReady = (page) => page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 }).then(() => true, () => false);
+/** Картинки площади на месте: фон, ёлка, атласы, Круэлла и шесть маскотов. */
+const missingArt = (page) => page.evaluate(() => ['plaza', 'tree', 'toys', 'things', 'lead', 'mascot-СР1', 'mascot-СР2', 'mascot-СР3', 'mascot-СР5', 'mascot-СР6', 'mascot-СР9']
+  .filter((k) => !window.__square.textures.exists(k)));
+const stateText = (page) => page.$eval('.state', (e) => (e.hidden ? '' : e.textContent ?? '')).catch(() => '');
+
+/** Первый JS экрана: скрипт-модуль index.html и его modulepreload, в gzip. */
+function firstJsKb(dir) {
+  const html = readFileSync(join(dir, 'index.html'), 'utf8');
+  const files = [...html.matchAll(/(?:src|href)="\.\/(assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+  return files.reduce((sum, f) => sum + gzipSync(readFileSync(join(dir, f))).length, 0) / 1024;
+}
 const mockGets = (requests) => requests.filter((u) => u.startsWith(mock.url)).length;
 /** Адрес evil.example сидит и в самой ссылке страницы (?backend=…), поэтому смотрим на хост запроса, а не на подстроку. */
 const toEvil = (requests) => requests.some((u) => new URL(u).hostname === new URL(EVIL).hostname);
@@ -117,28 +130,29 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 
   {
+    const kb = firstJsKb(withBackend);
+    if (kb > FIRST_JS_KB) failures.push(`первый JS экрана ${kb.toFixed(0)} КБ gzip (бюджет ${FIRST_JS_KB})`);
+    console.log(`первый JS экрана: ${kb.toFixed(0)} КБ gzip`);
+  }
+
+  {
     const { page, check } = await open('общий экран', context);
-    await page.goto(`${site.origin}?asOf=2026-11-12`, { waitUntil: 'networkidle' });
-    await waitGroups(page);
-    const groups = await groupsOf(page);
-    check(groups.length === 6, `ожидалось 6 [data-group], найдено ${groups.length}`);
+    await page.goto(`${site.origin}#k=${MOCK_SCREEN_KEY}`, { waitUntil: 'load' });
+    check(await squareReady(page), 'площадь не получила снимок');
     check(await page.evaluate(() => window.isSecureContext), 'страница не в безопасном контексте: проверка не похожа на https');
-    const broken = await brokenImages(page);
-    check(broken.length === 0, `не загрузились картинки: ${broken.join(', ')}`);
-    check((await page.$eval('[role="status"]', (e) => e.hidden).catch(() => null)) === true, 'нет скрытого [role="status"] или показано «Нет связи»');
-    const rows = await page.$$eval('[data-block="group"] tbody tr[data-employee]', (trs) => trs.length).catch(() => 0);
-    check(rows >= 1, 'панель рейтинга «Группа» пуста');
+    const missing = await missingArt(page);
+    check(missing.length === 0, `не загрузились картинки: ${missing.join(', ')}`);
+    check(await page.evaluate(() => !location.hash.includes('k=')), 'ключ остался в адресе');
+    check(await page.evaluate(() => Object.keys(window.__square.kit.houses).length === 6 && window.__square.prev.facts.tree.hung.length > 0), 'нет домиков или игрушек на ёлке');
+    check((await page.$eval('.offline', (e) => e.hidden).catch(() => null)) === true, 'показано «нет связи»');
     await page.close();
   }
 
   {
-    // сегодня (до старта игры) все яйца; дата задана явно, чтобы проверка не зависела от календаря
     const { page, check } = await open('до старта', context);
-    await page.goto(`${site.origin}?asOf=2026-10-28`, { waitUntil: 'networkidle' });
-    await waitGroups(page);
-    const groups = await groupsOf(page);
-    check(groups.length === 6, `ожидалось 6 [data-group], найдено ${groups.length}`);
-    check(groups.every((g) => g.phase?.startsWith('egg')), `до старта не все яйца: ${JSON.stringify(groups.map((g) => g.phase))}`);
+    await page.goto(`${bare.origin}?demo=start`, { waitUntil: 'load' });
+    check(await squareReady(page), 'демо «до старта» не открылось');
+    check((await stateText(page)).includes('Лавка открывается 1 декабря'), 'нет надписи «Лавка открывается 1 декабря»');
     await page.close();
   }
 
@@ -148,14 +162,14 @@ try {
     await page.fill('form[data-login] input[type="password"]', MOCK_ADMIN_PIN);
     await page.click('form[data-login] button[type="submit"]');
     await page.waitForSelector('[role="tab"][data-tab="import"]', { timeout: 8_000 }).catch(() => {});
-    check(await page.locator('[role="tab"]').count() >= 5, 'после входа нет вкладок админки');
+    check(await page.locator('[role="tab"]').count() >= 10, 'после входа нет вкладок админки');
     check(!requests.some((u) => /\/assets\/xlsx-/.test(u)), 'чанк xlsx загружен до выбора файла');
     // чанк xlsx подгружается динамическим import() по относительному пути: выбор файла должен его получить
     await page.click('[role="tab"][data-tab="import"]');
     const chunk = page.waitForResponse((r) => /\/assets\/xlsx-.*\.js$/.test(r.url()), { timeout: 8_000 }).catch(() => null);
     const file = { name: 'pay.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(fx.paymentsXlsx([
-      { date: '2026-11-11', group: 'СР1', author: 'Тест Один', invoice: 'DIST-1' },
-      { date: '2026-11-11', group: 'СР1', author: 'Тест Один', invoice: 'DIST-2' },
+      { date: '2026-12-09', group: 'СР1', author: 'Тест Один', invoice: 'DIST-1' },
+      { date: '2026-12-09', group: 'СР1', author: 'Тест Один', invoice: 'DIST-2' },
     ])) };
     await page.setInputFiles('[data-file="payments"]', file);
     const response = await chunk;
@@ -163,15 +177,15 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-report="payments"]')?.textContent?.includes('Оплат к загрузке: 2'), null, { timeout: 8_000 }).catch(() => {});
     check((await page.$eval('[data-report="payments"]', (e) => e.textContent ?? '').catch(() => '')).includes('Оплат к загрузке: 2'), 'превью оплат не появилось после выбора файла');
     await page.click('[role="tab"][data-tab="norms"]');
-    check(await page.waitForSelector('[data-field="norm-experienced-quality"]', { timeout: 8_000 }).then(() => true, () => false), 'вкладка «Нормы и пороги» не отрисована');
+    check(await page.waitForSelector('[data-field="norm-experienced-quality"]', { timeout: 8_000 }).then(() => true, () => false), 'вкладка «Нормы и календарь» не отрисована');
     await page.close();
   }
 
   {
     const { page, check } = await open('страница РГ', context);
     await page.goto(`${site.origin}rg.html`, { waitUntil: 'networkidle' });
-    check(await page.locator('form[data-login]').count() === 1, 'нет формы входа');
-    const options = await page.$$eval('select[data-field="group"] option', (os) => os.map((o) => o.value));
+    check(await page.locator('form.login').count() === 1, 'нет формы входа');
+    const options = await page.$$eval('form.login select option', (os) => os.map((o) => o.value));
     check(JSON.stringify(options) === JSON.stringify(GROUP_CODES), `группы в списке: ${JSON.stringify(options)}`);
     await page.close();
   }
@@ -179,10 +193,9 @@ try {
   {
     // ?backend= не уводит боевую сборку на чужой адрес (иначе по ссылке ушёл бы PIN), ?pollMs= не ускоряет опрос на чужом хосте
     const screen = await open('чужой backend на экране', context);
-    await screen.page.goto(`${site.origin}?asOf=2026-11-12&backend=${encodeURIComponent(EVIL)}&pollMs=500`, { waitUntil: 'networkidle' });
-    await waitGroups(screen.page);
+    await screen.page.goto(`${site.origin}?backend=${encodeURIComponent(EVIL)}&pollMs=500#k=${MOCK_SCREEN_KEY}`, { waitUntil: 'load' });
+    screen.check(await squareReady(screen.page), 'с чужим ?backend= снимок не пришёл с вшитого адреса');
     await screen.page.waitForTimeout(2_500);
-    screen.check((await groupsOf(screen.page)).length === 6, 'с чужим ?backend= питомцы не пришли с вшитого адреса');
     screen.check(!toEvil(screen.requests), 'запрос ушёл на evil.example');
     screen.check(mockGets(screen.requests) <= 2, `?pollMs= ускорил опрос на чужом хосте: запросов к бэкенду ${mockGets(screen.requests)} за 2,5 с`);
     await screen.page.close();
@@ -192,7 +205,7 @@ try {
     await admin.page.fill('form[data-login] input[type="password"]', MOCK_ADMIN_PIN);
     await admin.page.click('form[data-login] button[type="submit"]');
     await admin.page.waitForSelector('[role="tab"][data-tab="import"]', { timeout: 8_000 }).catch(() => {});
-    admin.check(await admin.page.locator('[role="tab"]').count() >= 5, 'вход в админку с чужим ?backend= не дошёл до вкладок');
+    admin.check(await admin.page.locator('[role="tab"]').count() >= 10, 'вход в админку с чужим ?backend= не дошёл до вкладок');
     admin.check(!toEvil(admin.requests), 'PIN ушёл бы на evil.example');
     await admin.page.close();
   }
@@ -200,13 +213,13 @@ try {
   {
     // сборка без адреса бэкенда: понятное сообщение, а не белый экран; демонстрация работает
     const noBackend = await open('без бэкенда', context);
-    await noBackend.page.goto(bare.origin, { waitUntil: 'networkidle' });
-    noBackend.check((await noBackend.page.evaluate(() => document.body.innerText)).includes('Игра ещё не запущена'), 'нет сообщения «Игра ещё не запущена»');
-    await noBackend.page.goto(`${bare.origin}?demo=1`, { waitUntil: 'networkidle' });
-    await waitGroups(noBackend.page);
-    noBackend.check((await groupsOf(noBackend.page)).length === 6, '?demo=1: ожидалось 6 групп');
-    const broken = await brokenImages(noBackend.page);
-    noBackend.check(broken.length === 0, `?demo=1: не загрузились картинки: ${broken.join(', ')}`);
+    await noBackend.page.goto(bare.origin, { waitUntil: 'load' });
+    await noBackend.page.waitForFunction(() => document.querySelector('.state')?.textContent?.includes('Игра ещё не запущена'), null, { timeout: 15_000 }).catch(() => {});
+    noBackend.check((await stateText(noBackend.page)).includes('Игра ещё не запущена'), 'нет сообщения «Игра ещё не запущена»');
+    await noBackend.page.goto(`${bare.origin}?demo=middle`, { waitUntil: 'load' });
+    noBackend.check(await squareReady(noBackend.page), '?demo=middle: площадь не открылась');
+    const missing = await missingArt(noBackend.page);
+    noBackend.check(missing.length === 0, `?demo=middle: не загрузились картинки: ${missing.join(', ')}`);
     await noBackend.page.close();
   }
 
@@ -225,4 +238,4 @@ if (failures.length) {
   console.error(`FAIL (${failures.length}):\n- ${failures.join('\n- ')}`);
   process.exit(1);
 }
-console.log('OK: собранный сайт под /sales-new-year/ — номер сборки, экран, до старта, админка (чанк xlsx), РГ, чужой ?backend=, сборка без бэкенда');
+console.log('OK: собранный сайт под /sales-new-year/ — номер сборки, первый JS, площадь с ключом, до старта, админка (чанк xlsx), РГ, чужой ?backend=, сборка без бэкенда');

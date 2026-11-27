@@ -74,7 +74,8 @@ export function createScroll(root: HTMLElement): { show(p: ScrollPage): void; hi
     hide() {
       box.classList.remove('in');
       box.classList.add('out');
-      setTimeout(() => { if (box.classList.contains('out')) box.hidden = true; }, 600);
+      // спрятанный свиток не держит строки в DOM: за день узлов не прибавляется
+      setTimeout(() => { if (box.classList.contains('out')) { box.hidden = true; box.replaceChildren(); } }, 600);
     },
     get open() { return !box.hidden && box.classList.contains('in'); },
   };

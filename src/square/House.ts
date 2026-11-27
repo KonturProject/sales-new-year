@@ -3,17 +3,45 @@ import { itemByCode, type HousePlace } from '@/engine/catalog';
 import type { HouseState } from '@/engine/house';
 import type { GroupCode } from '@/engine/types';
 import { DEPTH, GROUP_STYLE, HOUSE_ANCHORS, K, P } from './layout';
-import { hasFrame, TEX } from './textures';
+import { hasFrame, segment, TEX, TEXEL } from './textures';
 
 const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
-const FONT = { fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '29px', fontStyle: '900', resolution: 2 } as const;
+const FONT = { fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '29px', fontStyle: '900', resolution: 1.5 } as const;
 const ON_WALL: readonly HousePlace[] = ['door', 'window', 'eave', 'roof', 'porch'];
+
+const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+
+/** Подложка таблички под Canvas: полоска процента фоном и цветная метка группы — одной картинкой. */
+function canvasPlate(scene: Phaser.Scene, group: GroupCode, w: number): string {
+  const key = `plate-${group}`;
+  if (scene.textures.exists(key)) return key;
+  const t = scene.textures.createCanvas(key, w + 8, 64)!;
+  const c = t.getContext();
+  c.fillStyle = 'rgba(36,20,11,.35)'; c.beginPath(); c.roundRect(4, 5, w, 57, 13); c.fill();
+  c.fillStyle = '#4a2c1c'; c.strokeStyle = '#e9c27a'; c.lineWidth = 3; c.beginPath(); c.roundRect(2, 2, w, 57, 13); c.fill(); c.stroke();
+  c.fillStyle = GROUP_STYLE[group].color; c.beginPath(); c.roundRect(10, 12, 9, 26, 4); c.fill();
+  c.fillStyle = '#23140a'; c.beginPath(); c.roundRect(20, 44, w - 36, 9, 4); c.fill();
+  t.refresh();
+  return key;
+}
+
+/** Полоска процента под Canvas: в цвете, обрезается по проценту. */
+function canvasPill(scene: Phaser.Scene, color: number, w: number): string {
+  const key = `pill-${color.toString(16)}-${Math.round(w)}`;
+  if (scene.textures.exists(key)) return key;
+  const t = scene.textures.createCanvas(key, Math.ceil(w), 9)!;
+  const c = t.getContext();
+  c.fillStyle = css(color); c.beginPath(); c.roundRect(0, 0, w, 9, 4); c.fill();
+  t.refresh();
+  return key;
+}
 
 /** Домик группы: табличка (название, монеты, полоска процента плана) и вещи чердака и подвала. */
 export class House {
   readonly plate: Phaser.GameObjects.Container;
   private readonly coinsText: Phaser.GameObjects.Text;
-  private readonly bar: Phaser.GameObjects.Graphics;
+  private readonly barFill: Phaser.GameObjects.NineSlice | Phaser.GameObjects.Image;
+  private readonly canvasMode: boolean;
   private readonly barW: number;
   private coinsShown = 0;
   private percent = 0;
@@ -25,16 +53,25 @@ export class House {
     const box = scene.add.container(home.x + (group === 'СР1' ? -40 : 0), home.y + 44).setDepth(DEPTH.plates);
     const label = scene.add.text(0, -6, `${group} · ${st.name}`, { ...FONT, color: '#fff3dc' }).setOrigin(0, 0.5);
     const w = label.width + 130;
-    const g = scene.add.graphics();
-    g.fillStyle(0x24140b, 0.35).fillRoundedRect(-w / 2 + 3, -25, w, 58, 13);
-    g.fillStyle(0x4a2c1c, 1).fillRoundedRect(-w / 2, -28, w, 58, 13).lineStyle(3, 0xe9c27a, 1).strokeRoundedRect(-w / 2, -28, w, 58, 13);
-    g.fillStyle(hex(st.color), 1).fillRoundedRect(-w / 2 + 8, -18, 9, 26, 4);
+    this.barW = w - 36;
+    // Canvas (без WebGL): NineSlice и тонировка там не рисуются — подложка и полоски готовыми картинками в цвете
+    this.canvasMode = scene.game.renderer.type === Phaser.CANVAS;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    if (this.canvasMode) {
+      parts.push(scene.add.image(-w / 2 - 2, -30, canvasPlate(scene, group, w)).setOrigin(0, 0));
+      this.barFill = scene.add.image(-this.barW / 2, 14, canvasPill(scene, 0xf3b64b, this.barW)).setOrigin(0, 0).setVisible(false);
+    } else {
+      parts.push(
+        scene.add.nineslice(-w / 2 - 2, -30, 'plate', undefined, w + 6, 64, 18, 18, 20, 20).setOrigin(0, 0),
+        scene.add.image(-w / 2 + 8, -18, 'strip').setOrigin(0, 0).setTint(hex(st.color)),
+        scene.add.nineslice(-this.barW / 2, 14, 'pill', undefined, this.barW, 9, 5, 5, 0, 0).setOrigin(0, 0).setTint(0x23140a),
+      );
+      this.barFill = scene.add.nineslice(-this.barW / 2, 14, 'pill', undefined, 10, 9, 5, 5, 0, 0).setOrigin(0, 0).setVisible(false);
+    }
     label.setX(-w / 2 + 26);
     const coin = scene.add.image(w / 2 - 70, -6, 'coin').setScale(0.66);
     this.coinsText = scene.add.text(w / 2 - 48, -6, '0', { ...FONT, color: '#ffe2a0' }).setOrigin(0, 0.5);
-    this.barW = w - 36;
-    this.bar = scene.add.graphics();
-    box.add([g, label, coin, this.coinsText, this.bar]);
+    box.add([...parts, label, coin, this.coinsText, this.barFill]);
     this.plate = box;
   }
 
@@ -47,11 +84,16 @@ export class House {
     } else this.coinsText.setText(String(target));
     this.coinsShown = target;
     this.percent = percent;
-    const x = -this.barW / 2;
     const fill = Math.min(1, percent / 100);
-    this.bar.clear();
-    this.bar.fillStyle(0x23140a, 1).fillRoundedRect(x, 14, this.barW, 9, 4);
-    if (fill > 0) this.bar.fillStyle(percent >= 100 ? 0xffd35c : 0xf3b64b, 1).fillRoundedRect(x, 14, Math.max(9, this.barW * fill), 9, 4);
+    const color = percent >= 100 ? 0xffd35c : 0xf3b64b;
+    const width = Math.max(10, this.barW * fill);
+    this.barFill.setVisible(fill > 0);
+    if (this.barFill instanceof Phaser.GameObjects.NineSlice) {
+      this.barFill.setTint(color);
+      if (fill > 0) this.barFill.setSize(width, 9);
+    } else {
+      this.barFill.setTexture(canvasPill(this.scene, color, this.barW)).setCrop(0, 0, width, 9);
+    }
   }
 
   get coins(): number { return this.coinsShown; }
@@ -96,7 +138,7 @@ export class House {
     const box = this.scene.add.container(at.x, at.y).setDepth(wall ? at.y - 120 : at.y);
     const img = this.scene.add.image(0, 0, TEX.things, art).setOrigin(0.5, 0.95);
     img.setScale((a.h * K) / img.frame.height);
-    if (!wall) box.add(this.scene.add.image(0, -4, 'mound').setScale((img.displayWidth * 1.25) / 640, 0.26).setAlpha(0.95));
+    if (!wall) box.add(this.scene.add.image(0, -4, 'mound').setScale(((img.displayWidth * 1.25) / 640) * TEXEL.mound, 0.26 * TEXEL.mound).setAlpha(0.95));
     box.add(img);
     return box;
   }
@@ -105,8 +147,6 @@ export class House {
   private eave(item: number): Phaser.GameObjects.Container {
     const line = HOUSE_ANCHORS[this.group].eave.map(([x, y]) => P(x, y));
     const box = this.scene.add.container(0, 0).setDepth(Math.max(...line.map((p) => p.y)) - 100);
-    const g = this.scene.add.graphics();
-    box.add(g);
     const points: { x: number; y: number }[] = [];
     for (let i = 1; i < line.length; i++) {
       const p0 = line[i - 1]!;
@@ -117,19 +157,16 @@ export class House {
     if (item === 209) {
       points.forEach((p, i) => {
         const len = 16 + ((i * 7) % 3) * 8;
-        g.fillStyle(0xeaf6ff, 1).lineStyle(2, 0x6f8fc8, 1);
-        g.beginPath(); g.moveTo(p.x - 7, p.y); g.lineTo(p.x + 7, p.y); g.lineTo(p.x, p.y + len); g.closePath(); g.fillPath(); g.strokePath();
+        box.add(this.scene.add.image(p.x, p.y, 'icicle').setOrigin(0.5, 0).setScale(0.95, len / 34));
       });
       return box;
     }
-    g.lineStyle(4, 0x2a1d12, 1).beginPath();
-    points.forEach((p, i) => (i ? g.lineTo(p.x, p.y + 4) : g.moveTo(p.x, p.y + 4)));
-    g.strokePath();
+    for (let i = 1; i < line.length; i++) box.add(segment(this.scene, { x: line[i - 1]!.x, y: line[i - 1]!.y + 4 }, { x: line[i]!.x, y: line[i]!.y + 4 }, 4, 0x2a1d12));
     const colors = item === 207 ? [0xffd35c, 0xffb347] : [0xffd35c, 0xff6a5a, 0x6ecbff, 0x8fe07a, 0xd79bff];
     points.forEach((p, i) => {
       const col = colors[i % colors.length]!;
       box.add(this.scene.add.image(p.x, p.y + 14, 'bulb').setTint(col).setScale(0.9));
-      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setTint(col).setScale(0.26).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
+      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setTint(col).setScale(0.26 * TEXEL.halo).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
       box.add(h);
     });
     return box;

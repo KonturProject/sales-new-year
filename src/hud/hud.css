@@ -53,7 +53,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .state-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(24px, 2.4vw, 44px); line-height: 1.15; }
 .state-sub { font-size: clamp(14px, 1.1vw, 20px); font-weight: 700; color: #f0d9b0; margin-top: 4px; }
 .state-sub:empty { display: none; }
-.state[data-kind='key'], .state[data-kind='loading'] { top: 40%; }
+.state[data-kind='key'], .state[data-kind='loading'], .state[data-kind='unset'] { top: 40%; }
 
 .offline {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 3; pointer-events: none;

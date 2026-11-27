@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import type { GroupCode } from '@/engine/types';
 import { CELL, POSE } from './art';
 import { DEPTH, GROUP_STYLE, MASCOT_SCALE, P, type Pt } from './layout';
-import { hasFrame, mascotKey } from './textures';
+import { hasFrame, mascotKey, TEXEL } from './textures';
 
 /** Право на движение маскота: новое движение берёт новый жетон, прежнее с чужим жетоном останавливается. */
 export interface Token { readonly id: number }
@@ -32,7 +32,7 @@ export class Mascot {
     this.x = this.home.x;
     this.y = this.home.y;
     const ready = hasFrame(scene, mascotKey(group));
-    this.shadow = scene.add.image(this.x, this.y, 'shadow').setDepth(DEPTH.pool).setAlpha(0.34).setScale(1.05, 0.68).setVisible(ready);
+    this.shadow = scene.add.image(this.x, this.y, 'shadow').setDepth(DEPTH.pool).setAlpha(0.34).setScale(1.05 * TEXEL.shadow, 0.68 * TEXEL.shadow).setVisible(ready);
     this.sprite = scene.add.sprite(this.x, this.y, ready ? mascotKey(group) : '__DEFAULT', ready ? POSE.stand : undefined)
       .setOrigin(0.5, CELL.foot / CELL.h).setScale(MASCOT_SCALE).setVisible(ready);
     this.sync();
@@ -61,7 +61,7 @@ export class Mascot {
   sync(): void {
     this.sprite.setPosition(this.x, this.y - this.lift).setDepth(this.depthOverride ?? this.y);
     const k = 1 - Math.min(0.5, this.lift / 900);
-    this.shadow.setPosition(this.x, this.y - 3).setScale(1.05 * k, 0.68 * k);
+    this.shadow.setPosition(this.x, this.y - 3).setScale(1.05 * k * TEXEL.shadow, 0.68 * k * TEXEL.shadow);
     if (this.carry) this.carry.setPosition(this.x + (this.sprite.flipX ? -40 : 40), this.y - this.lift - 80).setDepth(this.y + 1);
   }
 

@@ -39,11 +39,14 @@ export interface Feed {
   /** когда пришёл последний ответ сервера */
   receivedAt(): Date;
   low: boolean;
+  /** сборка без адреса сервера и не демо */
+  unset: boolean;
 }
 
 /** Вид пересчитывается и без нового снимка: Гринч, сутки и 18:00 идут по часам. */
 const TICK_MS = 30_000;
-const FPS = { scene: 60, sceneLow: 30, calm: 20 };
+/** Частота: в сцене без ограничения (до 60), в покое 20. Скрытая вкладка — 0 (rAF останавливает браузер). */
+const FPS = { scene: 60, calm: 20 };
 /** Свиток: раз в 90 с на 15 с, только в покое. */
 const SCROLL_EVERY_MS = 90_000;
 const SCROLL_SHOW_MS = 15_000;
@@ -108,7 +111,7 @@ export class SquareScene extends Phaser.Scene {
   /** Новый снимок, связь или тик часов: пересчитать вид и поставить сцены разницы в очередь. */
   private refresh(): void {
     const now = this.feed.now() ?? this.snapshot?.serverNow ?? null;
-    const st = screenState({ snapshot: this.snapshot, link: this.link, nowIso: now });
+    const st = screenState({ snapshot: this.snapshot, link: this.link, nowIso: now, unset: this.feed.unset });
     this.kind = st.kind;
     this.hud.state(st.kind, st.offline);
     if (!this.snapshot || !now) return;
@@ -194,6 +197,9 @@ export class SquareScene extends Phaser.Scene {
 
   get busy(): boolean { return this.director.busy; }
 
+  /** Сколько раз сцена обновилась (замер частоты в tools/perf.mjs). */
+  ticks = 0;
+
   /** Свиток на 15 с: в покое и когда есть данные; событие его убирает. */
   showScroll(): void {
     const v = this.prev;
@@ -218,10 +224,11 @@ export class SquareScene extends Phaser.Scene {
   }
 
   update(_: number, dt: number): void {
+    this.ticks++;
     this.rig.update(dt);
     this.kit.weather.update(dt);
     const loop = this.game.loop as unknown as { fpsLimit: number; _limitRate: number };
-    const fps = this.director.busy ? (this.feed.low ? FPS.sceneLow : FPS.scene) : FPS.calm;
+    const fps = this.director.busy ? FPS.scene : FPS.calm;
     if (loop.fpsLimit !== fps) { loop.fpsLimit = fps; loop._limitRate = 1000 / fps; }
   }
 }

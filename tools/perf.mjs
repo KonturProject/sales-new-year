@@ -1,0 +1,135 @@
+// Нагрузка экрана площади на продакшен-сборке, 1366×768 (офисный ноутбук): частота в событии ≥ 25 к/с при процессоре
+// ×4 и ×6 и в ?quality=low, в покое ≤ 20 к/с, скрытая вкладка — 0; текстуры ≤ 64 МБ; за SOAK_MIN минут (по умолчанию 10)
+// демо с событиями число объектов сцены и узлов DOM не растёт больше чем на 5 %. Запуск: node tools/perf.mjs (SOAK_MIN=0 — без прогона).
+import { spawnSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome']
+  .find((p) => p && existsSync(p));
+if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
+const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
+const BUDGET = { sceneFps: 25, calmFps: 20, textureMB: 64, growth: 0.05 };
+const root = fileURLToPath(new URL('..', import.meta.url));
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
+const failures = [];
+const check = (ok, m) => { if (!ok) failures.push(m); };
+
+const out = mkdtempSync(join(tmpdir(), 'perf-'));
+const r = spawnSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], { cwd: root, encoding: 'utf8' });
+if (r.status !== 0) throw new Error(`vite build упал:\n${(r.stdout + r.stderr).slice(-1500)}`);
+const server = http.createServer((req, res) => {
+  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1)) || 'index.html';
+  const file = resolve(out, rel);
+  if (!file.startsWith(resolve(out) + sep) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+  createReadStream(file).pipe(res);
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const base = `http://127.0.0.1:${server.address().port}/`;
+const browser = await chromium.launch({ executablePath: browserPath, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+
+/** Сколько раз сцена обновилась за `ms`, в секунду (rAF с ограничителем идёт чаще, чем сцена рисуется). */
+const steps = (page, ms) => page.evaluate((t) => new Promise((done) => {
+  const sq = window.__square;
+  const f0 = sq.ticks;
+  setTimeout(() => done(((sq.ticks - f0) * 1000) / t), t);
+}), ms);
+const settled = (page) => page.waitForFunction(() => !window.__square.busy && Object.values(window.__square.kit.mascots).every((m) => m.atHome), null, { timeout: 60_000 });
+const replay = (page) => page.evaluate(() => {
+  const s = window.__square.prev.snapshot;
+  const now = window.__square.kit.now();
+  const id = Math.max(0, ...s.commands.map((c) => c.id)) + 1;
+  window.__push({ ...s, serverNow: now, version: s.version + 1, commands: [...s.commands, { id, at: now, kind: 'replay', group: null }] });
+});
+
+try {
+  for (const quality of (process.env.ORDER === 'low' ? ['&quality=low', ''] : ['', '&quality=low'])) {
+    const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${base}?demo=full${quality}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
+    await settled(page);
+    const cdp = await page.context().newCDPSession(page);
+    for (const rate of [1, 4, 6]) {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      await page.waitForTimeout(1500);
+      const calm = await steps(page, 4000);
+      await replay(page);
+      await page.waitForTimeout(1200);
+      const scene = await steps(page, 5000);
+      const label = `${quality ? 'quality=low' : 'обычное'}, процессор ×${rate}`;
+      console.log(`${label}: покой ${calm.toFixed(1)} к/с, сцена ${scene.toFixed(1)} к/с`);
+      check(calm <= BUDGET.calmFps + 1, `${label}: в покое ${calm.toFixed(1)} к/с (> ${BUDGET.calmFps})`);
+      if (rate > 1) check(scene >= BUDGET.sceneFps, `${label}: в сцене ${scene.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      await settled(page);
+    }
+    if (!quality) {
+      const mb = await page.evaluate(() => Object.values(window.__square.textures.list).reduce((s, t) => s + t.source.reduce((a, src) => a + src.width * src.height * 4, 0), 0) / 1048576);
+      console.log(`текстуры ${mb.toFixed(2)} МБ`);
+      check(mb <= BUDGET.textureMB, `текстуры ${mb.toFixed(2)} МБ (> ${BUDGET.textureMB})`);
+      // вкладка в фоне: браузер не даёт ей кадров, сцена стоит (Phaser сам цикл не останавливает)
+      const other = await page.context().newPage();
+      await other.bringToFront();
+      await page.waitForTimeout(1000);
+      const hidden = await steps(page, 3000);
+      await other.close();
+      console.log(`вкладка в фоне: ${hidden.toFixed(1)} к/с`);
+      check(hidden <= 1, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
+    }
+    check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+    await page.close();
+  }
+
+  if (SOAK_MIN > 0) {
+    const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
+    await settled(page);
+    const count = () => page.evaluate(() => ({ objects: window.__square.children.list.length, dom: document.getElementsByTagName('*').length, tweens: window.__square.tweens.getTweens().length }));
+    const start = await count();
+    const end = Date.now() + SOAK_MIN * 60_000;
+    let k = 0;
+    while (Date.now() < end) {
+      await page.evaluate((n) => {
+        const s = window.__square.prev.snapshot;
+        const now = window.__square.kit.now();
+        const today = now.slice(0, 10);
+        const groups = ['СР1', 'СР2', 'СР3', 'СР5', 'СР6', 'СР9'];
+        const id = Math.max(0, ...s.commands.map((c) => c.id)) + 1;
+        const g = groups[n % 6];
+        const kind = ['payment', 'salute', 'replay', 'snowball'][n % 4];
+        if (kind === 'payment') {
+          const cur = s.provisional.find((x) => x.group === g && x.date === today)?.count ?? 0;
+          window.__push({ ...s, serverNow: now, version: s.version + 1, lastPaymentAt: now, provisional: [...s.provisional.filter((x) => !(x.group === g && x.date === today)), { date: today, group: g, count: cur + 1 }] });
+        } else {
+          window.__push({ ...s, serverNow: now, version: s.version + 1, commands: [...s.commands, { id, at: now, kind, group: kind === 'snowball' ? g : null }] });
+        }
+      }, k++);
+      await page.waitForTimeout(20_000);
+    }
+    await settled(page);
+    await page.waitForTimeout(16_000);
+    const fin = await count();
+    console.log(`прогон ${SOAK_MIN} мин, событий ${k}: объекты ${start.objects} → ${fin.objects}, узлы DOM ${start.dom} → ${fin.dom}, твины ${start.tweens} → ${fin.tweens}`);
+    check(fin.objects <= start.objects * (1 + BUDGET.growth), `объекты сцены растут: ${start.objects} → ${fin.objects}`);
+    check(fin.dom <= start.dom * (1 + BUDGET.growth), `узлы DOM растут: ${start.dom} → ${fin.dom}`);
+    await page.close();
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+if (failures.length) {
+  console.error(`\nПровалов: ${failures.length}`);
+  for (const f of failures) console.error(`  ${f}`);
+  process.exit(1);
+}
+console.log('\nperf — всё в бюджете');

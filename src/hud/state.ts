@@ -5,12 +5,14 @@ import { isWorkingDay } from '@/engine/calendar';
 import type { DateStr } from '@/engine/types';
 
 /** Состояние экрана (спека 6.4): что показывать поверх площади. */
-export type ScreenKind = 'loading' | 'key' | 'before' | 'game' | 'rest' | 'finale' | 'after';
+export type ScreenKind = 'loading' | 'unset' | 'key' | 'before' | 'game' | 'rest' | 'finale' | 'after';
 
 /** Лавка открывается в 10:00 первого дня (сцена открытия). */
 const OPENING = '10:00';
 
-export function screenState(o: { snapshot: Snapshot | null; link: LinkStatus | null; nowIso: string | null }): { kind: ScreenKind; offline: boolean } {
+export function screenState(o: { snapshot: Snapshot | null; link: LinkStatus | null; nowIso: string | null; unset?: boolean }): { kind: ScreenKind; offline: boolean } {
+  // сборка без адреса сервера (переменная BACKEND_URL не задана): понятная надпись вместо вечного «просыпается»
+  if (o.unset) return { kind: 'unset', offline: false };
   const offline = o.link === 'offline';
   if (o.link === 'key') return { kind: 'key', offline: false };
   if (!o.snapshot || !o.nowIso) return { kind: 'loading', offline };

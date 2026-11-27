@@ -10,7 +10,7 @@ import { garlandColors } from './garland';
 import { giftSpots, HEAP_SPOT } from './gifts';
 import { DEPTH, GROUP_STYLE, K, LIFT, P, TOY_SIZE, TREE, type Pt } from './layout';
 import { treeSlots } from './slots';
-import { hasFrame, TEX } from './textures';
+import { hasFrame, segment, TEX, TEXEL } from './textures';
 
 const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
 
@@ -33,8 +33,8 @@ export class Tree {
 
   constructor(private readonly scene: Phaser.Scene) {
     const base = P(TREE.cx, TREE.baseY);
-    scene.add.image(base.x, base.y - 120, 'shadow').setScale(7.6, 2.2).setAlpha(0.5).setDepth(DEPTH.pool - 1);
-    scene.add.image(base.x, base.y - 84, 'mound').setDepth(DEPTH.pool - 2).setScale(1.22, 1.06);
+    scene.add.image(base.x, base.y - 120, 'shadow').setScale(7.6 * TEXEL.shadow, 2.2 * TEXEL.shadow).setAlpha(0.5).setDepth(DEPTH.pool - 1);
+    scene.add.image(base.x, base.y - 84, 'mound').setDepth(DEPTH.pool - 2).setScale(1.22 * TEXEL.mound, 1.06 * TEXEL.mound);
     const src = scene.textures.get(TEX.tree).getSourceImage() as HTMLImageElement;
     const c = document.createElement('canvas');
     c.width = src.width;
@@ -169,18 +169,16 @@ export class Tree {
     const b = { x: Math.max(...pts.map((p) => p.x)) + 18, y: y - 8 };
     const sag = 30;
     const at = (u: number) => ({ x: a.x + (b.x - a.x) * u, y: a.y + Math.sin(u * Math.PI) * sag });
-    const wire = this.scene.add.graphics().setDepth(this.depth + 2).lineStyle(5, 0x1f3b22, 1);
-    wire.beginPath();
-    for (let i = 0; i <= 40; i++) { const p = at(i / 40); if (i) wire.lineTo(p.x, p.y); else wire.moveTo(p.x, p.y); }
-    wire.strokePath();
-    const out: Phaser.GameObjects.GameObject[] = [wire];
+    // провод — отрезками-картинками (Graphics пересчитывался бы каждый кадр)
+    const out: Phaser.GameObjects.GameObject[] = [];
+    for (let i = 1; i <= 16; i++) out.push(segment(this.scene, at((i - 1) / 16), at(i / 16), 5, 0x1f3b22).setDepth(this.depth + 2));
     const n = Math.max(4, Math.round((b.x - a.x) / 52));
     const colors = garlandColors(winners, n + 1);
     for (let i = 0; i <= n; i++) {
       const p = at(i / n);
       const col = colors[i]!;
       const bulb = this.scene.add.image(p.x, p.y + 14, 'bulb').setDepth(this.depth + 2.1).setTint(col).setScale(1.35);
-      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(col).setDepth(DEPTH.halo).setScale(0.42).setAlpha(0.55);
+      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(col).setDepth(DEPTH.halo).setScale(0.42 * TEXEL.halo).setAlpha(0.55);
       const glow = () => this.scene.tweens.add({ targets: h, alpha: 0.25, duration: 1500, yoyo: true, repeat: -1, delay: (i % 3) * 500 });
       if (lightUp) {
         // лампочки бегут слева направо

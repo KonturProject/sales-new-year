@@ -12,6 +12,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = '
 /** Что говорит экран в каждом состоянии (спека 6.4); `null` — площадь без надписи. */
 const STATE_TEXT: Record<ScreenKind, { title: string; sub: string } | null> = {
   loading: { title: 'Площадь просыпается…', sub: '' },
+  unset: { title: 'Игра ещё не запущена', sub: 'площадь откроется, когда подключат сервер' },
   key: { title: 'Нужна ссылка с ключом', sub: 'Откройте ссылку экрана из админки (вкладка «Экран»)' },
   before: { title: 'Лавка открывается 1 декабря', sub: 'в 10:00 зажгутся фонари' },
   game: null,
@@ -66,7 +67,7 @@ export function createHud(root: HTMLElement): Hud {
       banner.hidden = !t;
       banner.dataset.kind = kind;
       if (t) { bannerTitle.textContent = t.title; bannerSub.textContent = t.sub; }
-      sign.hidden = kind === 'key' || kind === 'loading';
+      sign.hidden = kind === 'key' || kind === 'loading' || kind === 'unset';
       offline.hidden = !isOffline;
     },
   };

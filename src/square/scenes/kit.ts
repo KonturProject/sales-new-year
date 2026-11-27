@@ -9,7 +9,7 @@ import { CELL } from '../art';
 import { DEPTH, P, SHOP } from '../layout';
 import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
-import { hasFrame, TEX } from '../textures';
+import { hasFrame, TEX, TEXEL } from '../textures';
 import type { Tree } from '../Tree';
 import type { Weather } from '../Weather';
 
@@ -45,7 +45,7 @@ export class Lead {
     this.sprite = hasFrame(scene, TEX.lead, LEAD_POSE.stand)
       ? scene.add.sprite(p.x, p.y, TEX.lead, LEAD_POSE.stand).setOrigin(0.5, CELL.foot / CELL.h).setScale(0.7).setDepth(p.y)
       : null;
-    if (this.sprite) scene.add.image(p.x, p.y - 3, 'shadow').setDepth(DEPTH.pool).setAlpha(0.3).setScale(0.95, 0.6);
+    if (this.sprite) scene.add.image(p.x, p.y - 3, 'shadow').setDepth(DEPTH.pool).setAlpha(0.3).setScale(0.95 * TEXEL.shadow, 0.6 * TEXEL.shadow);
   }
 
   pose(name: keyof typeof LEAD_POSE): void { this.sprite?.setFrame(LEAD_POSE[name]); }
@@ -62,7 +62,7 @@ export class Lead {
 export function say(scene: Phaser.Scene, x: number, y: number, text: string, ms = 3000): void {
   const t = scene.add.text(x, y, text, {
     fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '34px', fontStyle: '900', color: '#fff3dc',
-    backgroundColor: '#4a2c1cee', padding: { x: 18, y: 8 }, resolution: 2,
+    backgroundColor: '#4a2c1cee', padding: { x: 18, y: 8 }, resolution: 1.5,
   }).setOrigin(0.5, 1).setDepth(DEPTH.top).setAlpha(0);
   scene.tweens.add({ targets: t, alpha: 1, y: y - 14, duration: 320, ease: 'Back.out' });
   scene.tweens.add({ targets: t, alpha: 0, delay: ms, duration: 400, onComplete: () => t.destroy() });
@@ -72,7 +72,7 @@ export function say(scene: Phaser.Scene, x: number, y: number, text: string, ms 
 export function namePlate(scene: Phaser.Scene, x: number, y: number, text: string): void {
   const t = scene.add.text(x, y - 34, text, {
     fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '26px', fontStyle: '900', color: '#fff3dc', backgroundColor: '#4a2c1cdd',
-    padding: { x: 12, y: 5 }, resolution: 2,
+    padding: { x: 12, y: 5 }, resolution: 1.5,
   }).setOrigin(0.5, 1).setDepth(DEPTH.top).setAlpha(0);
   scene.tweens.add({ targets: t, alpha: 1, y: y - 46, duration: 300, ease: 'Back.out' });
   scene.tweens.add({ targets: t, alpha: 0, delay: 3000, duration: 400, onComplete: () => t.destroy() });

@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito';
 import '@fontsource/marmelad';
 import './hud/hud.css';
 import * as Phaser from 'phaser';
-import { api, resolvePollMs, screenKey, type Snapshot } from '@/data/api';
+import { api, backendUrl, resolvePollMs, screenKey, type Snapshot } from '@/data/api';
 import { reloadForBuild, watchBuild } from '@/data/build';
 import { createClock } from '@/data/clock';
 import { createStore, type LinkStatus } from '@/data/store';
@@ -47,6 +47,7 @@ function feedFor(): Feed {
     now: () => clock.nowIso(),
     receivedAt: () => receivedAt,
     low,
+    unset: false,
   };
   if (demo) {
     const s = demoSnapshot(demo);
@@ -57,6 +58,7 @@ function feedFor(): Feed {
     (window as unknown as { __push: (n: Snapshot) => void }).__push = (n) => { clock.sync(n.serverNow); receivedAt = new Date(); emitSnapshot(n); };
     return { ...base, seen: seenStore(false) };
   }
+  if (!backendUrl()) return { ...base, unset: true, seen: seenStore(false) };
   if (!screenKey.get()) {
     emitLink('key');
     return { ...base, seen: seenStore(true) };
