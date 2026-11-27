@@ -21,9 +21,16 @@
 | Админка: сцены на экранах, ссылка и смена ключа экрана | `src/admin/{screenTab,screen}.ts` |
 | Админка: финал (отсечка, предпросмотр, провести, отменить) | `src/admin/{finaleTab,finale}.ts`, `src/data/finale.ts` |
 | Админка: PIN групп | `src/admin/{pins,pinForm}.ts` |
+| Экран площади: вход, лента данных, демо `?demo=…` | `src/main.ts`, `src/square/SquareScene.ts` |
+| Площадь: разметка кадра, места вещей домиков, пути маскотов | `src/square/layout.ts` |
+| Площадь: события между снимками, очередь, сутки, открытие | `src/square/{events,queue,daytime,opening}.ts` |
+| Площадь: ёлка, домики, маскоты, погода, камера, режиссёр | `src/square/{Tree,House,Mascot,Weather,rig,Director,life}.ts` |
+| Сцены: покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды | `src/square/scenes/*.ts` |
+| Картинки площади, догрузка при сбое, бюджет текстур | `src/square/{art,textures}.ts` |
+| HUD: вывеска, свежесть, состояния, свиток, `?stats=1` | `src/hud/*` |
 | Сервер (Apps Script) и его тесты | `apps-script/Code.gs`, `apps-script/test` |
 | Мок сервера на настоящем `Code.gs` | `tools/mock-backend.mjs` |
-| Проверки в браузере на моке | `tools/check-rg.mjs`, `tools/check-admin.mjs` |
+| Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs`, `tools/shot-houses.mjs` |
 | Пробная площадь (автопоказ, `?stats=1`) | `public/trial` |
 | Сборка графики из листов | `tools/pack.py` |
 | Проверка перед коммитом и публикацией | `tools/audit-publish.mjs`, `tools/deploy-guard.mjs` |
