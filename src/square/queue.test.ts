@@ -31,4 +31,10 @@ describe('plan: очередь сцен', () => {
     expect(plan(events).map((p) => p.event.kind)).toEqual(['finale', 'grinchReturn', 'purchase', 'purchase', 'payment', 'tier', 'command']);
     expect(plan(events).every((p) => p.mode === 'full')).toBe(true);
   });
+
+  test('уже показанные полностью покупки этой очереди входят в счёт', () => {
+    expect(modes(purchases(4))).toEqual(['full', 'full', 'full', 'full']);
+    expect(plan(purchases(4), 1).map((p) => p.mode)).toEqual(['full', 'short', 'short', 'short']);
+    expect(plan(purchases(3), 2).map((p) => p.mode)).toEqual(['short', 'short', 'short']);
+  });
 });

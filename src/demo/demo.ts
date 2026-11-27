@@ -83,11 +83,33 @@ export function demoSnapshot(name: DemoName): Snapshot {
     ...base, staff, payments, provisional, funnel,
     funnelThrough: official.at(-1) ?? null, paymentsImportedThrough: official.at(-1) ?? null,
   };
-  snap.purchases = shop(snap, days, rnd);
+  snap.purchases = retime(shop(snap, days, rnd), now);
   if (name === 'grinch') snap.lastPaymentAt = iso(today, '10:30');
   else if (provisional.length) snap.lastPaymentAt = iso(today, '15:10');
   if (name === 'finale') snap.finale = { cutoff: '2026-12-29', at: now };
   return snap;
+}
+
+/**
+ * Время покупок: внутри дня — по порядку номеров, с 10:05 до 17:50; сегодня — не позже «сейчас» (позже ещё не купили:
+ * такие покупки убираются, они последние по номерам).
+ */
+function retime(list: Purchase[], now: string): Purchase[] {
+  const today = now.slice(0, 10);
+  const minutes = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+  const out: Purchase[] = [];
+  const byDay = new Map<DateStr, Purchase[]>();
+  for (const p of [...list].sort((a, b) => a.id - b.id)) byDay.set(p.date, [...(byDay.get(p.date) ?? []), p]);
+  for (const [d, day] of byDay) {
+    const from = 10 * 60 + 5;
+    const to = d === today ? Math.min(17 * 60 + 50, minutes(now) - 3) : 17 * 60 + 50;
+    if (to <= from) continue;
+    day.forEach((p, i) => {
+      const m = Math.round(from + ((to - from) * (i + 1)) / (day.length + 1));
+      out.push({ ...p, at: iso(d, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`) });
+    });
+  }
+  return out;
 }
 
 /** Покупки «как вели бы себя РГ»: каждый рабочий день группа тратит, что накопила, на ёлку, чердак и подвал. */

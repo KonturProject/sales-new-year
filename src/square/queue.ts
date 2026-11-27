@@ -15,11 +15,14 @@ const FULL = 2;
 const SHORT_UNTIL = 10;
 const CROWD = 4;
 
-/** Очередь сцен по спеке 6.2: порядок по видам (внутри — как пришли), много покупок — короче. */
-export function plan(events: readonly SceneEvent[]): Planned[] {
+/**
+ * Очередь сцен по спеке 6.2: порядок по видам (внутри — как пришли), много покупок — короче. `alreadyFull` — сколько
+ * покупок этой очереди уже показано полностью (идущая сцена тоже в счёте «накопилось»).
+ */
+export function plan(events: readonly SceneEvent[], alreadyFull = 0): Planned[] {
   const ordered = events.map((event, i) => ({ event, i })).sort((x, y) => rank(x.event) - rank(y.event) || x.i - y.i);
-  const crowd = events.filter((e) => e.kind === 'purchase').length > CROWD;
-  let n = 0;
+  const crowd = events.filter((e) => e.kind === 'purchase').length + alreadyFull > CROWD;
+  let n = alreadyFull;
   return ordered.map(({ event }) => {
     if (event.kind !== 'purchase' || !crowd) return { event, mode: 'full' };
     n++;

@@ -1,0 +1,129 @@
+import * as Phaser from 'phaser';
+import type { GroupCode } from '@/engine/types';
+import { CELL, POSE } from './art';
+import { DEPTH, GROUP_STYLE, MASCOT_SCALE, P, type Pt } from './layout';
+import { hasFrame, mascotKey } from './textures';
+
+/** Право на движение маскота: новое движение берёт новый жетон, прежнее с чужим жетоном останавливается. */
+export interface Token { readonly id: number }
+
+const tween = (scene: Phaser.Scene, cfg: Phaser.Types.Tweens.TweenBuilderConfig) =>
+  new Promise<void>((resolve) => { scene.tweens.add({ ...cfg, onComplete: () => resolve(), onStop: () => resolve() }); });
+
+/** Маскот группы: лист из 8 поз, овал-тень на земле (свечения на персонажах нет). */
+export class Mascot {
+  x: number;
+  y: number;
+  lift = 0;
+  readonly home: Pt;
+  readonly sprite: Phaser.GameObjects.Sprite;
+  private readonly shadow: Phaser.GameObjects.Image;
+  private token: Token = { id: 0 };
+  private run = 0;
+  private step = 0;
+  /** глубина поверх ёлки на время прыжка к ветке */
+  depthOverride: number | null = null;
+  /** что маскот держит (коробка), едет вместе с ним */
+  carry: Phaser.GameObjects.Image | null = null;
+  onStep: ((x: number, y: number, dx: number, dy: number) => void) | null = null;
+
+  constructor(private readonly scene: Phaser.Scene, readonly group: GroupCode) {
+    this.home = P(...GROUP_STYLE[group].home);
+    this.x = this.home.x;
+    this.y = this.home.y;
+    const ready = hasFrame(scene, mascotKey(group));
+    this.shadow = scene.add.image(this.x, this.y, 'shadow').setDepth(DEPTH.pool).setAlpha(0.34).setScale(1.05, 0.68).setVisible(ready);
+    this.sprite = scene.add.sprite(this.x, this.y, ready ? mascotKey(group) : '__DEFAULT', ready ? POSE.stand : undefined)
+      .setOrigin(0.5, CELL.foot / CELL.h).setScale(MASCOT_SCALE).setVisible(ready);
+    this.sync();
+  }
+
+  /** Лист догрузился позже: маскот появляется на месте. */
+  attach(): void {
+    if (this.sprite.visible || !hasFrame(this.scene, mascotKey(this.group))) return;
+    this.sprite.setTexture(mascotKey(this.group), POSE.stand).setVisible(true);
+    this.shadow.setVisible(true);
+  }
+
+  get ready(): boolean { return this.sprite.visible; }
+
+  /** Новый хозяин движения: прежние твины маскота останавливаются. */
+  own(): Token {
+    this.scene.tweens.killTweensOf(this);
+    this.scene.tweens.killTweensOf(this.sprite);
+    this.sprite.setScale(MASCOT_SCALE).setRotation(0);
+    this.token = { id: this.token.id + 1 };
+    return this.token;
+  }
+
+  owns(t: Token): boolean { return t === this.token; }
+
+  sync(): void {
+    this.sprite.setPosition(this.x, this.y - this.lift).setDepth(this.depthOverride ?? this.y);
+    const k = 1 - Math.min(0.5, this.lift / 900);
+    this.shadow.setPosition(this.x, this.y - 3).setScale(1.05 * k, 0.68 * k);
+    if (this.carry) this.carry.setPosition(this.x + (this.sprite.flipX ? -40 : 40), this.y - this.lift - 80).setDepth(this.y + 1);
+  }
+
+  pose(frame: number): void { if (this.ready) this.sprite.setFrame(frame); }
+  face(dir: number): void { this.sprite.setFlipX(dir < 0); }
+  idle(): void {
+    this.pose(POSE.stand);
+    this.sprite.setFlipX(false).setRotation(0).setScale(MASCOT_SCALE);
+  }
+
+  /** Бег по точкам мира; длина шага задаёт кадр, чтобы ноги не скользили. Чужой жетон — остановка на месте. */
+  async go(points: readonly Pt[], speed: number, t: Token): Promise<void> {
+    for (const target of points) {
+      if (!this.owns(t)) return;
+      const dx = target.x - this.x;
+      const dy = target.y - this.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) continue;
+      if (Math.abs(dx) > 6) this.face(dx);
+      const from = { x: this.x, y: this.y };
+      const o = { t: 0 };
+      await tween(this.scene, {
+        targets: o, t: 1, duration: (dist / speed) * 1000, ease: 'Linear',
+        onUpdate: (tw) => {
+          if (!this.owns(t)) { tw.stop(); return; }
+          const nx = from.x + dx * o.t;
+          const ny = from.y + dy * o.t;
+          this.run += Math.hypot(nx - this.x, ny - this.y);
+          this.x = nx;
+          this.y = ny;
+          const f = Math.floor(this.run / 50) % 4;
+          this.pose(this.carry ? POSE.box : POSE.run[f]!);
+          this.lift = f % 2 === 1 ? 10 : 0;
+          const s = Math.floor(this.run / 54);
+          if (s !== this.step) { this.step = s; this.onStep?.(this.x + (s % 2 ? 9 : -9), this.y - 2, dx, dy); }
+          this.sync();
+        },
+      });
+    }
+    if (this.owns(t)) { this.lift = 0; this.sync(); }
+  }
+
+  /** Подпрыгнуть от радости (высота в мире). */
+  async hop(height: number, t: Token, times = 1): Promise<void> {
+    if (!this.owns(t)) return;
+    this.pose(POSE.joy);
+    await tween(this.scene, { targets: this, lift: height, duration: 210, yoyo: true, repeat: times - 1, ease: 'Quad.out', onUpdate: () => this.sync() });
+    if (this.owns(t)) { this.lift = 0; this.sync(); }
+  }
+
+  /** Сразу дома, в покое (базовая линия, отмена сцены). */
+  reset(): void {
+    this.own();
+    this.carry?.destroy();
+    this.carry = null;
+    this.x = this.home.x;
+    this.y = this.home.y;
+    this.lift = 0;
+    this.depthOverride = null;
+    this.idle();
+    this.sync();
+  }
+
+  get atHome(): boolean { return Math.hypot(this.x - this.home.x, this.y - this.home.y) < 2 && this.lift === 0; }
+}

@@ -1,0 +1,66 @@
+:root {
+  --wood-1: #4a2c1c;
+  --wood-2: #35200f;
+  --gold: #e9c27a;
+  --cream: #fff3dc;
+  --snow: #eef3ff;
+  --night: #141a3a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); font-family: 'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif; color: var(--cream); }
+#game, #game canvas { position: fixed; inset: 0; display: block; }
+[hidden] { display: none !important; }
+
+/* Резная вывеска: дерево, тонкое золото, шапка снега */
+.sign {
+  position: fixed; top: 24px; right: 20px; z-index: 2;
+  padding: 10px 22px 13px; text-align: center; pointer-events: none;
+  background: linear-gradient(#5a3723, var(--wood-2)); border: 2px solid var(--gold); border-radius: 14px;
+  box-shadow: 0 6px 0 #1c1009;
+}
+/* шапка снега: неровные сугробы из эллипсов и голубая тень снизу */
+.sign::before {
+  content: ''; position: absolute; left: 4px; right: 4px; top: -13px; height: 22px;
+  background:
+    radial-gradient(ellipse 26px 11px at 7% 78%, #eef1ff 94%, transparent 100%),
+    radial-gradient(ellipse 40px 15px at 24% 62%, #f7f8ff 94%, transparent 100%),
+    radial-gradient(ellipse 30px 12px at 43% 72%, #eef1ff 94%, transparent 100%),
+    radial-gradient(ellipse 46px 16px at 62% 56%, #ffffff 94%, transparent 100%),
+    radial-gradient(ellipse 34px 13px at 83% 68%, #f4f6ff 94%, transparent 100%),
+    radial-gradient(ellipse 20px 10px at 96% 84%, #e8ecff 94%, transparent 100%);
+  filter: drop-shadow(0 2px 0 rgb(132 140 214 / 70%)) drop-shadow(0 1px 2px rgb(20 26 58 / 45%));
+}
+.sign-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(20px, 1.6vw, 30px); line-height: 1.15; color: var(--cream); }
+.sign-sub { font-size: clamp(13px, 0.95vw, 18px); font-weight: 700; color: #f0d9b0; }
+.sign-sub b { color: #fff; font-weight: 900; }
+.tiers { display: flex; gap: 6px; margin-top: 8px; justify-content: center; }
+.tier { width: clamp(36px, 2.8vw, 54px); height: 12px; border-radius: 8px; background: #23140a; overflow: hidden; border: 1px solid #7d5a38; }
+.tier i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f3b64b, #ffe08a); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+
+/* Строка свежести внизу, мелко */
+.fresh {
+  position: fixed; right: 16px; bottom: 10px; z-index: 2; pointer-events: none; text-align: right;
+  font-size: clamp(12px, 0.8vw, 15px); font-weight: 700; color: #fff3dccc;
+  text-shadow: 0 1px 3px #141a3a, 0 0 6px #141a3a;
+}
+
+/* Надпись состояния: до старта, выходной, после игры, ключ */
+.state {
+  position: fixed; left: 50%; top: 9%; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  padding: 14px 30px 16px; text-align: center; max-width: min(92vw, 760px);
+  background: linear-gradient(#5a3723, var(--wood-2)); border: 2px solid var(--gold); border-radius: 16px; box-shadow: 0 6px 0 #1c1009;
+}
+.state-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(24px, 2.4vw, 44px); line-height: 1.15; }
+.state-sub { font-size: clamp(14px, 1.1vw, 20px); font-weight: 700; color: #f0d9b0; margin-top: 4px; }
+.state-sub:empty { display: none; }
+.state[data-kind='key'], .state[data-kind='loading'] { top: 40%; }
+
+.offline {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 3; pointer-events: none;
+  padding: 4px 12px; border-radius: 10px; background: #8a2c22e6; color: #fff3dc; font-size: clamp(12px, 0.8vw, 15px); font-weight: 800;
+}
+
+.stats {
+  position: fixed; left: 12px; bottom: 34px; z-index: 4; pointer-events: none;
+  padding: 4px 10px; border-radius: 8px; background: #000a; color: #fff; font: 700 13px/1.4 ui-monospace, monospace;
+}

@@ -1,0 +1,215 @@
+import * as Phaser from 'phaser';
+import { itemByCode, slotsOfTier, TIER_SIZES, TIERS } from '@/engine/catalog';
+import type { GrinchState } from '@/engine/grinch';
+import type { Hung, TreeState } from '@/engine/tree';
+import type { GroupCode } from '@/engine/types';
+import { giftSpots, HEAP_SPOT } from './gifts';
+import { DEPTH, GROUP_STYLE, K, LIFT, P, TOY_SIZE, TREE, type Pt } from './layout';
+import { treeSlots } from './slots';
+import { hasFrame, TEX } from './textures';
+
+const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
+const GARLAND = [0xffd35c, 0xff6a5a, 0x6ecbff, 0x8fe07a, 0xd79bff];
+
+interface Shown { purchaseId: number; toy: Phaser.GameObjects.Image; bow: Phaser.GameObjects.Image; sock: Phaser.GameObjects.Image | null }
+
+/** Ёлка: 66 мест (те же, что на странице РГ), игрушки с бантом группы, носки на месте украденных, гирлянды, звезда, подарки. */
+export class Tree {
+  readonly image: Phaser.GameObjects.Image;
+  private readonly slots: Pt[] = [];
+  private readonly shown = new Map<number, Shown>();
+  private readonly garlands = new Map<number, Phaser.GameObjects.GameObject[]>();
+  private gifts: Phaser.GameObjects.Image[] = [];
+  private heapLabel: Phaser.GameObjects.Text | null = null;
+  private giftSig = '';
+  private readonly star: Phaser.GameObjects.Image | null;
+  private readonly post: Phaser.GameObjects.Image | null;
+  private starStep = -1;
+  private readonly scale: number;
+
+  constructor(private readonly scene: Phaser.Scene) {
+    const base = P(TREE.cx, TREE.baseY);
+    scene.add.image(base.x, base.y - 120, 'shadow').setScale(7.6, 2.2).setAlpha(0.5).setDepth(DEPTH.pool - 1);
+    scene.add.image(base.x, base.y - 84, 'mound').setDepth(DEPTH.pool - 2).setScale(1.22, 1.06);
+    const src = scene.textures.get(TEX.tree).getSourceImage() as HTMLImageElement;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(src, 0, 0);
+    const px = ctx.getImageData(0, 0, c.width, c.height).data;
+    const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < c.width && y < c.height && px[(y * c.width + x) * 4 + 3]! > 200;
+    const rowHas = (y: number) => { for (let x = 0; x < c.width; x += 2) if (solid(x, y)) return true; return false; };
+    let top = 0;
+    let bottom = c.height - 1;
+    while (top < bottom && !rowHas(top)) top++;
+    while (bottom > top && !rowHas(bottom)) bottom--;
+    this.scale = (TREE.height * K) / (bottom - top);
+    this.image = scene.add.image(base.x, base.y, TEX.tree).setOrigin(0.5, bottom / c.height).setScale(this.scale).setDepth(TREE.footY * K);
+    for (const p of treeSlots({ width: c.width, height: c.height, solid })) {
+      this.slots.push({ x: base.x + (p.x - c.width / 2) * this.scale, y: base.y + (p.y - bottom) * this.scale });
+    }
+    const lift = P(LIFT.x, LIFT.y);
+    this.post = hasFrame(scene, TEX.things, 'post')
+      ? scene.add.image(lift.x, lift.y, TEX.things, 'post').setOrigin(0.5, 1).setDepth(lift.y).setScale((LIFT.height * K) / 398)
+      : null;
+    this.star = hasFrame(scene, TEX.things, 'star') ? scene.add.image(lift.x, lift.y, TEX.things, 'star').setDepth(lift.y + 1).setScale(0.5) : null;
+  }
+
+  /** Место на ёлке по номеру 1..66. */
+  slot(n: number): Pt { return this.slots[n - 1] ?? this.slots[0]!; }
+  get slotCount(): number { return this.slots.length; }
+  get depth(): number { return this.image.depth; }
+
+  /** Где встать у заборчика, чтобы дотянуться до места. */
+  standFor(n: number): Pt {
+    const s = this.slot(n);
+    return { x: Phaser.Math.Clamp(s.x, P(TREE.minX, 0).x, P(TREE.maxX, 0).x), y: TREE.standY * K };
+  }
+
+  /** Состояние ёлки по фактам; `pending` — покупки, чья сцена ещё не сыграна (их игрушек пока нет). */
+  sync(t: TreeState, grinch: GrinchState, litTiers: readonly number[], pending: ReadonlySet<number>): void {
+    const keep = new Set<number>();
+    for (const h of t.hung) {
+      if (pending.has(h.purchaseId)) continue;
+      keep.add(h.purchaseId);
+      if (!this.shown.has(h.purchaseId)) this.place(h, false);
+    }
+    for (const [id, s] of this.shown) {
+      if (keep.has(id)) continue;
+      s.toy.destroy(); s.bow.destroy(); s.sock?.destroy();
+      this.shown.delete(id);
+    }
+    for (const [id, s] of this.shown) this.setStolen(s, grinch.stolen.includes(id));
+    this.syncGarlands(litTiers, grinch.garlandOff);
+    this.syncGifts(t.gifts.filter((g) => !pending.has(g.purchaseId)));
+    this.syncStar(this.fullTiers(t));
+  }
+
+  fullTiers(t: TreeState): number { return TIERS.filter((x) => (t.filled[x - 1] ?? 0) >= TIER_SIZES[x - 1]!).length; }
+
+  /** Повесить игрушку: в сцене — с качанием и бантом, в базовой линии — сразу. */
+  place(h: Hung, animate: boolean): void {
+    const art = itemByCode(h.item)?.art;
+    const at = this.slot(h.slot);
+    if (!art || !hasFrame(this.scene, TEX.toys, art)) return;
+    const d = this.depth + 1 + h.slot * 0.01;
+    const toy = this.scene.add.image(at.x, at.y, TEX.toys, art).setOrigin(0.5, 0.06).setDepth(d);
+    toy.setScale(TOY_SIZE / toy.frame.height);
+    const bow = this.scene.add.image(at.x, at.y + 6, 'bow').setTint(hex(GROUP_STYLE[h.group].color)).setScale(0.52).setDepth(d + 0.005);
+    this.shown.get(h.purchaseId)?.toy.destroy();
+    this.shown.set(h.purchaseId, { purchaseId: h.purchaseId, toy, bow, sock: null });
+    if (animate) {
+      toy.setRotation(0.5);
+      this.scene.tweens.add({ targets: toy, rotation: 0, duration: 1900, ease: 'Elastic.out' });
+      this.scene.tweens.add({ targets: bow, scale: { from: 0.1, to: 0.52 }, duration: 360, ease: 'Back.out' });
+      this.scene.tweens.add({ targets: this.image, rotation: { from: 0.006, to: 0 }, duration: 900, ease: 'Elastic.out' });
+    }
+  }
+
+  isShown(purchaseId: number): boolean { return this.shown.has(purchaseId); }
+
+  /** Сколько подарков сейчас под ёлкой (по одному и в горке). */
+  get giftCount(): number { return this.giftSig ? this.giftSig.split(',').length : 0; }
+
+  private setStolen(s: Shown, stolen: boolean): void {
+    s.toy.setVisible(!stolen);
+    s.bow.setVisible(!stolen);
+    if (stolen && !s.sock && hasFrame(this.scene, TEX.things, 'sock')) {
+      s.sock = this.scene.add.image(s.toy.x, s.toy.y, TEX.things, 'sock').setOrigin(0.5, 0.06).setDepth(s.toy.depth);
+      s.sock.setScale((TOY_SIZE * 1.05) / s.sock.frame.height);
+    }
+    s.sock?.setVisible(stolen);
+  }
+
+  private syncGarlands(lit: readonly number[], off: number | null): void {
+    for (const tier of TIERS) {
+      const on = lit.includes(tier);
+      if (on && !this.garlands.has(tier)) this.garlands.set(tier, this.drawGarland(tier));
+      if (!on && this.garlands.has(tier)) { for (const o of this.garlands.get(tier)!) o.destroy(); this.garlands.delete(tier); }
+      const dark = off === tier;
+      for (const o of this.garlands.get(tier) ?? []) {
+        if (o instanceof Phaser.GameObjects.Image && o.texture.key === 'halo') o.setVisible(!dark);
+        if (o instanceof Phaser.GameObjects.Image && o.texture.key === 'bulb') o.setAlpha(dark ? 0.45 : 1);
+      }
+    }
+  }
+
+  /**
+   * Гирлянда яруса: провод с провисом над верхним рядом яруса (между ярусами, поверх игрушек), лампочки и свет вокруг.
+   */
+  drawGarland(tier: number, colors: readonly number[] = GARLAND): Phaser.GameObjects.GameObject[] {
+    const pts = slotsOfTier(tier as 1).map((n) => this.slot(n));
+    const y = Math.min(...pts.map((p) => p.y)) - 16;
+    const a = { x: Math.min(...pts.map((p) => p.x)) - 18, y: y - 8 };
+    const b = { x: Math.max(...pts.map((p) => p.x)) + 18, y: y - 8 };
+    const sag = 30;
+    const at = (u: number) => ({ x: a.x + (b.x - a.x) * u, y: a.y + Math.sin(u * Math.PI) * sag });
+    const wire = this.scene.add.graphics().setDepth(this.depth + 2).lineStyle(5, 0x1f3b22, 1);
+    wire.beginPath();
+    for (let i = 0; i <= 40; i++) { const p = at(i / 40); if (i) wire.lineTo(p.x, p.y); else wire.moveTo(p.x, p.y); }
+    wire.strokePath();
+    const out: Phaser.GameObjects.GameObject[] = [wire];
+    const n = Math.max(4, Math.round((b.x - a.x) / 52));
+    for (let i = 0; i <= n; i++) {
+      const p = at(i / n);
+      const col = colors[i % colors.length]!;
+      out.push(this.scene.add.image(p.x, p.y + 14, 'bulb').setDepth(this.depth + 2.1).setTint(col).setScale(1.35));
+      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(col).setDepth(DEPTH.halo).setScale(0.42).setAlpha(0.55);
+      this.scene.tweens.add({ targets: h, alpha: 0.25, duration: 1500, yoyo: true, repeat: -1, delay: (i % 3) * 500 });
+      out.push(h);
+    }
+    return out;
+  }
+
+  private syncGifts(gifts: TreeState['gifts']): void {
+    const sig = gifts.map((g) => g.purchaseId).join(',');
+    if (sig === this.giftSig) return;
+    this.giftSig = sig;
+    for (const g of this.gifts) g.destroy();
+    this.heapLabel?.destroy();
+    this.heapLabel = null;
+    const { shown, heap } = giftSpots(gifts.length);
+    this.gifts = shown.map((p, i) => this.giftImage(p, gifts[i]!.item, gifts[i]!.group)).filter((x): x is Phaser.GameObjects.Image => x !== null);
+    if (heap > 0) {
+      for (let i = 0; i < 6; i++) {
+        const g = this.giftImage({ x: HEAP_SPOT.x + ((i % 3) - 1) * 40, y: HEAP_SPOT.y - Math.floor(i / 3) * 34 }, 102, 'СР1');
+        if (g) this.gifts.push(g.setDepth(HEAP_SPOT.y + 10 - i));
+      }
+      this.heapLabel = this.scene.add.text(HEAP_SPOT.x, HEAP_SPOT.y - 112, `+${heap}`, {
+        fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '30px', fontStyle: '900', color: '#fff3dc', stroke: '#4a2c1c', strokeThickness: 6,
+      }).setOrigin(0.5).setDepth(HEAP_SPOT.y + 20).setData('n', heap);
+    }
+  }
+
+  giftImage(p: Pt, item: number, group: GroupCode): Phaser.GameObjects.Image | null {
+    const art = itemByCode(item)?.art ?? 'gift-m';
+    if (!hasFrame(this.scene, TEX.things, art)) return null;
+    const img = this.scene.add.image(p.x, p.y, TEX.things, art).setOrigin(0.5, 0.92).setDepth(p.y);
+    const size = art === 'gift-l' ? 74 : art === 'gift-s' ? 46 : 60;
+    img.setScale(size / img.frame.height);
+    img.setData('group', group);
+    return img;
+  }
+
+  /** Звезда на подъёмнике: ступень = число заполненных ярусов (0..5). */
+  private syncStar(step: number): void {
+    if (step === this.starStep || !this.star) return;
+    this.starStep = step;
+    this.star.setPosition(this.post?.x ?? 0, this.starY(step));
+  }
+
+  starY(step: number): number {
+    const lift = P(LIFT.x, LIFT.y);
+    return lift.y - 40 - ((LIFT.height * K - 90) * step) / 5;
+  }
+
+  /** Сцена «ярус заполнен»: звезда поднимается на ступень. */
+  raiseStar(step: number): Promise<void> {
+    if (!this.star) return Promise.resolve();
+    this.starStep = step;
+    return new Promise((resolve) => this.scene.tweens.add({ targets: this.star, y: this.starY(step), duration: 1600, ease: 'Back.out', onComplete: () => resolve() }));
+  }
+
+  get starPoint(): Pt { return { x: this.star?.x ?? 0, y: this.star?.y ?? 0 }; }
+}

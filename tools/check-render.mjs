@@ -1,0 +1,150 @@
+// Проверка экрана площади: поднимает vite (и мок-бэкенд для перезагрузки посреди сцены), открывает системный Chrome/Edge.
+// Все демо на 1920×1080 и 1366×768: нет прокрутки и ошибок, 66 мест внутри контура ёлки, таблички не налезают друг на друга
+// и на вывеску; сцена покупки доигрывает до «все дома», повторный снимок ничего не запускает, перезагрузка посреди сцены
+// оставляет игрушку на месте. Запуск: npm run check:render (OUT=папка — снимки).
+import { existsSync, mkdirSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { MOCK_ADMIN_PIN, MOCK_SCREEN_KEY, startMockBackend } from './mock-backend.mjs';
+
+const browserPath = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find((p) => p && existsSync(p));
+if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
+
+const OUT = process.env.OUT;
+if (OUT) mkdirSync(OUT, { recursive: true });
+const DEMOS = ['start', 'early', 'middle', 'late', 'full', 'weekend', 'grinch', 'finale', 'empty'];
+const SIZES = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }];
+const failures = [];
+
+const server = await createServer({ logLevel: 'error', server: { port: 0 } });
+await server.listen();
+const base = `http://localhost:${server.httpServer.address().port}/`;
+const browser = await chromium.launch({ executablePath: browserPath });
+
+async function scenario(name, viewport, fn) {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  const fail = (m) => failures.push(`${name}: ${m}`);
+  const check = (ok, m) => { if (!ok) fail(m); };
+  page.on('pageerror', (e) => fail(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') fail(`${m.type()}: ${m.text().slice(0, 160)}`); });
+  try {
+    await fn({ page, check, fail });
+  } catch (e) {
+    fail(`сценарий прервался: ${e.message.split('\n')[0]}`);
+  } finally {
+    await context.close();
+  }
+  console.log(`${failures.some((f) => f.startsWith(`${name}:`)) ? '✗' : '✓'} ${name}`);
+}
+
+const ready = (page) => page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
+const settled = (page, timeout = 45_000) => page.waitForFunction(
+  () => !window.__square.busy && Object.values(window.__square.kit.mascots).every((m) => m.atHome), null, { timeout },
+);
+
+/** Места внутри контура ёлки; таблички — прямоугольники в мире; вывеска и строка свежести — тоже в мире. */
+const geometry = (page) => page.evaluate(() => {
+  const sq = window.__square;
+  const tree = sq.kit.tree;
+  const img = tree.image;
+  const outside = [];
+  for (let n = 1; n <= tree.slotCount; n++) {
+    const p = tree.slot(n);
+    const lx = (p.x - img.x) / img.scaleX + img.originX * img.width;
+    const ly = (p.y - img.y) / img.scaleY + img.originY * img.height;
+    if (sq.textures.getPixelAlpha(Math.round(lx), Math.round(ly), 'tree') < 200) outside.push(n);
+  }
+  const cam = sq.cameras.main;
+  const dpr = sq.game.config.width / innerWidth;
+  const toWorld = (r) => ({ x: cam.worldView.x + (r.left * dpr) / cam.zoom, y: cam.worldView.y + (r.top * dpr) / cam.zoom, w: (r.width * dpr) / cam.zoom, h: (r.height * dpr) / cam.zoom });
+  const plates = Object.values(sq.kit.houses).map((h) => { const b = h.plate.getBounds(); return { g: h.group, x: b.x, y: b.y, w: b.width, h: b.height }; });
+  const dom = ['.sign', '.fresh'].map((s) => document.querySelector(s)).filter((e) => e && !e.hidden && e.getBoundingClientRect().width).map((e) => ({ g: e.className, ...toWorld(e.getBoundingClientRect()) }));
+  return { slots: tree.slotCount, outside, plates, dom, scroll: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight };
+});
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+try {
+  for (const viewport of SIZES) {
+    for (const demo of DEMOS) {
+      await scenario(`демо ${demo} ${viewport.width}×${viewport.height}`, viewport, async ({ page, check }) => {
+        await page.goto(`${base}?demo=${demo}`, { waitUntil: 'load' });
+        await ready(page);
+        await settled(page);
+        await page.waitForTimeout(800);
+        const g = await geometry(page);
+        check(!g.scroll, 'прокрутка');
+        check(g.slots === 66, `мест на ёлке ${g.slots}`);
+        check(g.outside.length === 0, `места вне ёлки: ${g.outside.join(',')}`);
+        for (let i = 0; i < g.plates.length; i++) for (let j = i + 1; j < g.plates.length; j++) check(!hit(g.plates[i], g.plates[j]), `таблички ${g.plates[i].g} и ${g.plates[j].g} налезают`);
+        for (const p of g.plates) for (const d of g.dom) check(!hit(p, d), `табличка ${p.g} под «${d.g}»`);
+        if (OUT) await page.screenshot({ path: `${OUT}/${demo}-${viewport.width}.png` });
+      });
+    }
+  }
+
+  await scenario('сцена покупки и платёжки на демо: доигрывает, все дома; тот же снимок — ничего', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    const id = await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const free = window.__square.prev.facts.tree.free[0];
+      const tier = free <= 20 ? 1 : free <= 36 ? 2 : free <= 49 ? 3 : free <= 59 ? 4 : 5;
+      const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
+      const today = s.serverNow.slice(0, 10);
+      window.__push({
+        ...s, version: s.version + 1, lastPaymentAt: s.serverNow,
+        purchases: [...s.purchases, { id, at: s.serverNow, date: today, group: 'СР5', shop: 'tree', item: (tier - 1) * 6 + 1, slot: free, employeeId: null, cancelledAt: null }],
+        provisional: [...s.provisional.filter((x) => !(x.group === 'СР1' && x.date === today)), { date: today, group: 'СР1', count: 9 }],
+      });
+      return id;
+    });
+    check(await page.evaluate(() => window.__square.busy), 'сцена не началась');
+    await settled(page);
+    check(await page.evaluate((n) => window.__square.kit.tree.isShown(n), id), 'игрушка не на ёлке');
+    await page.evaluate(() => window.__push(window.__square.prev.snapshot));
+    await page.waitForTimeout(400);
+    check(!(await page.evaluate(() => window.__square.busy)), 'повторный снимок запустил сцену');
+  });
+
+  await scenario('перезагрузка посреди сцены (мок, настоящий Code.gs): игрушка на месте, сцена не повторяется', SIZES[1], async ({ page, check }) => {
+    const mock = await startMockBackend({ port: 0, demo: 'middle' });
+    try {
+      const post = async (body) => (await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })).json();
+      await page.goto(`${base}?backend=${encodeURIComponent(mock.url)}&pollMs=1000#k=${MOCK_SCREEN_KEY}`, { waitUntil: 'load' });
+      await ready(page);
+      await settled(page);
+      const free = await page.evaluate(() => window.__square.prev.facts.tree.free[0]);
+      const tier = free <= 20 ? 1 : free <= 36 ? 2 : free <= 49 ? 3 : free <= 59 ? 4 : 5;
+      check((await post({ action: 'grant', pin: MOCK_ADMIN_PIN, group: 'СР9', kind: 'coins', delta: 40, reason: 'проверка экрана', ref: 'render-grant' })).ok, 'выдача на моке');
+      const bought = await post({ action: 'buy', group: 'СР9', groupPin: mock.groupPins['СР9'], shop: 'tree', item: (tier - 1) * 6 + 1, slot: free, ref: 'render-buy' });
+      check(bought.ok, `покупка на моке: ${bought.error}`);
+      await page.waitForFunction(() => window.__square.busy, null, { timeout: 15_000 });
+      await page.waitForTimeout(2500);
+      await page.reload({ waitUntil: 'load' });
+      await ready(page);
+      await page.waitForTimeout(1500);
+      check(await page.evaluate((n) => window.__square.kit.tree.isShown(n), bought.id), 'после перезагрузки игрушки нет');
+      check(!(await page.evaluate(() => window.__square.busy)), 'после перезагрузки сцена повторилась');
+    } finally {
+      await mock.close();
+    }
+  });
+} finally {
+  await browser.close();
+  await server.close();
+}
+
+if (failures.length) {
+  console.error(`\nПровалов: ${failures.length}`);
+  for (const f of failures) console.error(`  ${f}`);
+  process.exit(1);
+}
+console.log('\ncheck:render — всё зелёное');

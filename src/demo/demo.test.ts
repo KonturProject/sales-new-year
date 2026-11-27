@@ -50,4 +50,14 @@ describe('демо-снимки', () => {
   test('пустое демо — без штата', () => {
     expect(demoSnapshot('empty').staff).toEqual([]);
   });
+
+  test('покупки идут по времени в порядке номеров, сегодняшние — не позже «сейчас»', () => {
+    for (const name of DEMOS) {
+      const snap = demoSnapshot(name);
+      const list = [...snap.purchases].sort((a, b) => a.id - b.id);
+      for (let i = 1; i < list.length; i++) expect(list[i]!.at >= list[i - 1]!.at, `${name} №${list[i]!.id}`).toBe(true);
+      expect(list.filter((p) => p.at > snap.serverNow).map((p) => p.id), name).toEqual([]);
+      expect(list.every((p) => p.at.slice(0, 10) === p.date), name).toBe(true);
+    }
+  });
 });

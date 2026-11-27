@@ -1,1 +1,101 @@
-document.getElementById('app')!.textContent = 'Лавка открывается 1 декабря';
+import '@fontsource-variable/nunito';
+import '@fontsource/marmelad';
+import './hud/hud.css';
+import * as Phaser from 'phaser';
+import { api, resolvePollMs, screenKey, type Snapshot } from '@/data/api';
+import { reloadForBuild, watchBuild } from '@/data/build';
+import { createClock } from '@/data/clock';
+import { createStore, type LinkStatus } from '@/data/store';
+import { DEMOS, demoSnapshot, type DemoName } from '@/demo/demo';
+import { createHud } from '@/hud/hud';
+import { startStats } from '@/hud/stats';
+import { SquareScene, type Feed } from '@/square/SquareScene';
+
+const query = new URLSearchParams(location.search);
+const low = query.get('quality') === 'low';
+const demo = (DEMOS as readonly string[]).includes(query.get('demo') ?? '') ? (query.get('demo') as DemoName) : null;
+const clock = createClock();
+
+/** Номер последней показанной покупки: после перезагрузки экран доигрывает только то, что пропустил. */
+const SEEN_KEY = 'squareSeenPurchase';
+function seenStore(persist: boolean): Feed['seen'] {
+  let mem: number | null = null;
+  return {
+    get() {
+      if (!persist) return mem;
+      try { const v = Number(localStorage.getItem(SEEN_KEY)); return Number.isInteger(v) && v > 0 ? v : null; } catch { return mem; }
+    },
+    set(id) {
+      mem = id;
+      if (persist) try { localStorage.setItem(SEEN_KEY, String(id)); } catch { /* приватное окно */ }
+    },
+  };
+}
+
+function feedFor(): Feed {
+  // сцена подписывается позже (после загрузки картинок): последний снимок и связь отдаются и ей
+  const snapshotSubs: ((s: Snapshot) => void)[] = [];
+  const linkSubs: ((l: LinkStatus) => void)[] = [];
+  let lastSnapshot: Snapshot | null = null;
+  let lastLink: LinkStatus | null = null;
+  const emitSnapshot = (s: Snapshot) => { lastSnapshot = s; for (const cb of snapshotSubs) cb(s); };
+  const emitLink = (l: LinkStatus) => { lastLink = l; for (const cb of linkSubs) cb(l); };
+  let receivedAt = new Date();
+  const base = {
+    onSnapshot: (cb: (s: Snapshot) => void) => { snapshotSubs.push(cb); if (lastSnapshot) cb(lastSnapshot); },
+    onLink: (cb: (l: LinkStatus) => void) => { linkSubs.push(cb); if (lastLink) cb(lastLink); },
+    now: () => clock.nowIso(),
+    receivedAt: () => receivedAt,
+    low,
+  };
+  if (demo) {
+    const s = demoSnapshot(demo);
+    clock.sync(s.serverNow);
+    emitSnapshot(s);
+    emitLink('ok');
+    // только в демо: проверки подают следующий снимок, как будто его прислал сервер
+    (window as unknown as { __push: (n: Snapshot) => void }).__push = (n) => { clock.sync(n.serverNow); receivedAt = new Date(); emitSnapshot(n); };
+    return { ...base, seen: seenStore(false) };
+  }
+  if (!screenKey.get()) {
+    emitLink('key');
+    return { ...base, seen: seenStore(true) };
+  }
+  const store = createStore({
+    fetchSnapshot: (since) => api.get(since),
+    pollMs: resolvePollMs(location.search, { dev: import.meta.env.DEV, hostname: location.hostname }),
+    onServerNow: (now) => { clock.sync(now); receivedAt = new Date(); },
+  });
+  store.subscribe(emitSnapshot);
+  store.onStatus(emitLink);
+  store.start();
+  return { ...base, seen: seenStore(true) };
+}
+
+async function start(): Promise<void> {
+  const root = document.getElementById('app')!;
+  root.replaceChildren();
+  const game = document.createElement('div');
+  game.id = 'game';
+  document.body.prepend(game);
+  const hud = createHud(root);
+  // шрифты табличек рисует Phaser: ждём их, иначе надписи встанут запасным шрифтом
+  await Promise.race([
+    Promise.all([document.fonts.load("900 29px 'Nunito Variable'"), document.fonts.load('30px Marmelad')]),
+    new Promise((r) => setTimeout(r, 3000)),
+  ]);
+  const dpr = low ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+  const phaser = new Phaser.Game({
+    type: query.get('renderer') === 'canvas' ? Phaser.CANVAS : Phaser.AUTO,
+    parent: 'game', backgroundColor: '#141a3a', banner: false, audio: { noAudio: true },
+    scale: { mode: Phaser.Scale.NONE, width: innerWidth * dpr, height: innerHeight * dpr, zoom: 1 / dpr },
+    render: { antialias: true, powerPreference: 'low-power' },
+    fps: { target: 60, limit: 60 },
+    scene: new SquareScene(feedFor(), hud),
+  });
+  addEventListener('resize', () => phaser.scale.resize(innerWidth * dpr, innerHeight * dpr));
+  if (query.has('stats')) startStats(phaser);
+  watchBuild((b) => reloadForBuild(b));
+}
+
+void start();
