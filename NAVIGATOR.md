@@ -15,6 +15,9 @@
 | Админка: оплаты за сегодня и журнал внесений | `src/admin/payments.ts` |
 | Админка: импорт воронки и оплат, что изменит загрузка | `src/admin/{importTab,importPlan,importPreview,effects}.ts` |
 | Админка: сотрудники, JSON штата с отсутствиями | `src/admin/{staffTab,staffForm}.ts` |
+| Админка: штат из снимка «Питомцев» (уволенные до старта не переходят) | `src/admin/petsStaff.ts` |
+| Админка: планы и даты приёма из служебки (xlsx или таблица из Excel) | `src/admin/{memoPlans,memoBlock}.ts` |
+| Памятки владельца, РГ, координатора | `docs/memo-{owner,rg,admin}.md` |
 | Админка: нормы, выходные, предпросмотр | `src/admin/{normsTab,configForm,configPreview,calendarForm,holidaysBlock}.ts` |
 | Админка: покупки (отмена с причиной), выдача валюты | `src/admin/{purchasesTab,purchases}.ts` |
 | Админка: Гринч (кнопки, «Сам по себе», тишина) | `src/admin/{grinchTab,grinch}.ts` |
