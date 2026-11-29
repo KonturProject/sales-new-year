@@ -1,16 +1,20 @@
 import { serverToday } from '@/data/api';
+import { configOf } from '@/data/config';
 import { groupOn, normalizeName, type Absence, type Employee } from '@/engine/staff';
 import { GROUPS, type DateStr, type Level } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { errorText, h, ruDate } from './dom';
 import { fileBlock } from './importTab';
-import { absenceCalls, buildAbsence, buildStaffPatch, bulkStaffPatches, filterStaff, formOf, parseStaffJson, planText, readPlan, splitStaffJson, type BulkEdit, type StaffCurrent } from './staffForm';
+import { readStaffFile } from './petsStaff';
+import { absenceCalls, buildAbsence, buildStaffPatch, bulkStaffPatches, filterStaff, formOf, planText, readPlan, splitStaffJson, type BulkEdit, type StaffCurrent } from './staffForm';
 
 const LEVEL_TITLE: Record<Level, string> = { experienced: 'Опытный', rookie1: 'Новичок 1', rookie2: 'Новичок 2' };
 const KIND_TITLE: Record<Absence['kind'], string> = { vacation: 'Отпуск', sick: 'Больничный', other: 'Другое' };
 
 interface Data {
   today: DateStr;
+  /** первый день игры: уволенные раньше из снимка «Питомцев» не переходят */
+  start: DateStr;
   staff: Employee[];
   absences: Absence[];
   reasons: Record<string, string>;
@@ -31,7 +35,7 @@ export async function staffTab(ctx: AdminCtx): Promise<HTMLElement> {
       ctx.snapshot(),
       ctx.session.call<{ hiddenReasons: Record<string, string> }>('getPrivate'),
     ]);
-    return { today: serverToday(snapshot), staff: snapshot.staff, absences: snapshot.absences, reasons: priv.hiddenReasons };
+    return { today: serverToday(snapshot), start: configOf(snapshot.config).startDate, staff: snapshot.staff, absences: snapshot.absences, reasons: priv.hiddenReasons };
   };
   let data = await load();
   let query = '';
@@ -181,13 +185,17 @@ export async function staffTab(ctx: AdminCtx): Promise<HTMLElement> {
     },
   });
 
-  const json = fileBlock('staff', 'Загрузить список из JSON', '.json,application/json', async (buf, show) => {
-    const items = parseStaffJson(new TextDecoder().decode(buf));
-    if ('error' in items) return show([items.error]);
+  const json = fileBlock('staff', 'Загрузить штат: JSON или снимок «Питомцев»', '.json,application/json', async (buf, show) => {
+    const read = readStaffFile(new TextDecoder().decode(buf), data.start);
+    if ('error' in read) return show([read.error]);
+    const { items, fromPets } = read;
     const known = new Set(data.staff.map((e) => normalizeName(e.name)));
     const added = items.filter((i) => !known.has(normalizeName(i.name))).length;
     const { staff, absences } = splitStaffJson(items);
-    show([`Записей: ${items.length}; новых: ${added}; обновится: ${items.length - added}; отсутствий: ${absences.length}`], {
+    const pets = fromPets
+      ? [`Снимок «Питомцев»: уволенных до ${ruDate(data.start)} пропущено — ${fromPets.skipped}. Личные планы не переносятся: декабрьские — из служебки.`]
+      : [];
+    show([...pets, `Записей: ${items.length}; новых: ${added}; обновится: ${items.length - added}; отсутствий: ${absences.length}`], {
       label: 'Загрузить',
       run: async () => {
         const done = await ctx.session.call<{ added: number; updated: number }>('setStaff', { staff });

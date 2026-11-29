@@ -17,8 +17,9 @@ if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте
 
 const OUT = process.env.OUT;
 if (OUT) mkdirSync(OUT, { recursive: true });
-/** Слова «Питомцев», которых в админке площади быть не должно. */
+/** Слова «Питомцев», которых в админке площади быть не должно. Кроме загрузки штата: она принимает снимок той игры. */
 const PET_WORDS = /питом|кучк|аптечк|вылупл|яйц|скуча|погиб/i;
+const PETS_ALLOWED = /снимок «Питомцев»/gi;
 const TABS = ['results', 'payments', 'import', 'staff', 'norms', 'purchases', 'grinch', 'screen', 'finale', 'pins'];
 const failures = [];
 
@@ -113,7 +114,7 @@ try {
       for (const id of TABS) {
         await openTab(page, id);
         const text = await textOf(page, 'main, body');
-        const pet = text.match(PET_WORDS);
+        const pet = text.replace(PETS_ALLOWED, '').match(PET_WORDS);
         check(!pet, `вкладка ${id}: слово «${pet?.[0]}»`);
         const alert = await page.$$eval('[role="tabpanel"] [role="alert"]', (es) => es.filter((e) => e.checkVisibility()).map((e) => e.textContent?.trim() ?? '').filter(Boolean).join(' | '));
         check(alert === '', `вкладка ${id}: ${alert}`);
@@ -172,6 +173,21 @@ try {
     const snap = await (await fetch(`${mock.url}?k=${MOCK_SCREEN_KEY}`)).json();
     const id = snap.staff?.find((e) => e.name === 'Тест Новогодний')?.id;
     check(Boolean(id) && snap.absences?.some((a) => a.employeeId === id && a.kind === 'vacation' && a.from === '2026-12-14' && a.to === '2026-12-18'), 'в снимке нет отсутствия');
+  });
+
+  await scenario('штат из снимка «Питомцев»: уволенные до старта не переходят', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'staff');
+    const pet = (id, name, over = {}) => ({ id, name, shortName: name, group: 'СР6', hireDate: null, fireDate: null, baseLevel: 'experienced', hiddenFromRating: false, transfers: [], paymentPlan: 6, ...over });
+    const pets = { ok: true, staff: [pet('p1', 'Тест Питомцев'), pet('p2', 'Тест Ушедший', { fireDate: '2026-11-10' })], absences: [] };
+    await upload(page, 'staff', 'питомцы.json', 'application/json', new TextEncoder().encode(JSON.stringify(pets)));
+    const report = await waitForText(page, '[data-report="staff"]', 'отсутствий');
+    check(report.includes('пропущено — 1') && report.includes('Записей: 1') && report.includes('новых: 1'), `разбор: ${report}`);
+    await page.click('[data-confirm="staff"]');
+    await waitForText(page, '[data-report="staff"]', 'отсутствий записано');
+    const snap = await (await fetch(`${mock.url}?k=${MOCK_SCREEN_KEY}`)).json();
+    const added = snap.staff?.find((e) => e.name === 'Тест Питомцев');
+    check(Boolean(added) && added.paymentPlan == null && !snap.staff.some((e) => e.name === 'Тест Ушедший'), 'в снимке не тот штат');
   });
 
   await scenario('покупки: отмена только с причиной, причина не уходит в публичный снимок; выдача −5 показывает «станет»', async ({ page, check, url, mock }) => {
