@@ -1,5 +1,5 @@
 // Нагрузка экрана площади на продакшен-сборке, 1366×768 (офисный ноутбук): частота в событии ≥ 25 к/с при процессоре
-// ×4 и ×6 и в ?quality=low, в покое ≤ 20 к/с, скрытая вкладка — 0; текстуры ≤ 64 МБ; за SOAK_MIN минут (по умолчанию 10)
+// ×4 и ×6 и в ?quality=low, без нагрузки — ровные 60 (low — 30), скрытая вкладка — 0; текстуры ≤ 64 МБ; за SOAK_MIN минут (по умолчанию 10)
 // демо с событиями число объектов сцены и узлов DOM не растёт больше чем на 5 %. Запуск: node tools/perf.mjs (SOAK_MIN=0 — без прогона).
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
@@ -13,7 +13,8 @@ const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Ap
   .find((p) => p && existsSync(p));
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
-const BUDGET = { sceneFps: 25, calmFps: 20, textureMB: 64, growth: 0.05 };
+/** Частота ровная: 60 (в ?quality=low — 30), в сцене при процессоре ×4 и ×6 — не ниже 25. */
+const BUDGET = { sceneFps: 25, steadyFps: 60, lowFps: 30, textureMB: 64, growth: 0.05 };
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
 const failures = [];
@@ -65,7 +66,9 @@ try {
       const scene = await steps(page, 5000);
       const label = `${quality ? 'quality=low' : 'обычное'}, процессор ×${rate}`;
       console.log(`${label}: покой ${calm.toFixed(1)} к/с, сцена ${scene.toFixed(1)} к/с`);
-      check(calm <= BUDGET.calmFps + 1, `${label}: в покое ${calm.toFixed(1)} к/с (> ${BUDGET.calmFps})`);
+      const cap = quality ? BUDGET.lowFps : BUDGET.steadyFps;
+      check(calm <= cap + 1, `${label}: в покое ${calm.toFixed(1)} к/с (выше ${cap})`);
+      if (rate === 1) check(calm >= cap - 3, `${label}: в покое ${calm.toFixed(1)} к/с (ниже ровных ${cap})`);
       if (rate > 1) check(scene >= BUDGET.sceneFps, `${label}: в сцене ${scene.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       await settled(page);

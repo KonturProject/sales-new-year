@@ -9,7 +9,6 @@ export interface Garland { tier: number; winners: readonly GroupCode[] }
 import { garlandColors } from './garland';
 import { giftSpots, HEAP_SPOT } from './gifts';
 import { DEPTH, GROUP_STYLE, K, LEVER, P, TOY_SIZE, TREE, type Pt } from './layout';
-import { starLook } from './star';
 import { treeSlots } from './slots';
 import { hasFrame, segment, TEX, TEXEL } from './textures';
 
@@ -28,12 +27,12 @@ export class Tree {
   private gifts: Phaser.GameObjects.Image[] = [];
   private heapLabel: Phaser.GameObjects.Text | null = null;
   private giftSig = '';
-  /** звезда на макушке: разгорается с каждым заполненным ярусом */
+  /** звезда на макушке: её надевает победитель в финале, до финала её нет */
   private readonly star: Phaser.GameObjects.Image | null;
   private readonly starGlow: Phaser.GameObjects.Image | null;
   private readonly top: Pt;
   private readonly lever: Phaser.GameObjects.Image | null;
-  private starStep = -1;
+  private starOn = false;
   private readonly scale: number;
 
   constructor(private readonly scene: Phaser.Scene) {
@@ -71,7 +70,7 @@ export class Tree {
     this.starGlow = scene.add.image(this.top.x, this.top.y - 30, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffd35c)
       .setDepth(DEPTH.halo).setScale(1.1 * TEXEL.halo).setAlpha(0).setVisible(false);
     this.star = hasFrame(scene, TEX.things, 'star')
-      ? scene.add.image(this.top.x, this.top.y + 14, TEX.things, 'star').setOrigin(0.5, 0.9).setDepth(this.depth + 3).setScale(STAR_H / 190)
+      ? scene.add.image(this.top.x, this.top.y + 14, TEX.things, 'star').setOrigin(0.5, 0.9).setDepth(this.depth + 3).setScale(STAR_H / 190).setVisible(false)
       : null;
   }
 
@@ -87,7 +86,7 @@ export class Tree {
   }
 
   /** Состояние ёлки по фактам; `pending` — покупки, чья сцена ещё не сыграна (их игрушек пока нет). */
-  sync(t: TreeState, grinch: GrinchState, garlands: readonly Garland[], pending: ReadonlySet<number>): void {
+  sync(t: TreeState, grinch: GrinchState, garlands: readonly Garland[], pending: ReadonlySet<number>, starOn: boolean): void {
     const keep = new Set<number>();
     for (const h of t.hung) {
       if (pending.has(h.purchaseId)) continue;
@@ -102,7 +101,7 @@ export class Tree {
     for (const [id, s] of this.shown) this.setStolen(s, grinch.stolen.includes(id));
     this.syncGarlands(garlands, grinch.garlandOff);
     this.syncGifts(t.gifts.filter((g) => !pending.has(g.purchaseId)));
-    this.syncStar(this.fullTiers(t));
+    this.syncStar(starOn);
   }
 
   fullTiers(t: TreeState): number { return TIERS.filter((x) => (t.filled[x - 1] ?? 0) >= TIER_SIZES[x - 1]!).length; }
@@ -233,33 +232,29 @@ export class Tree {
     return img;
   }
 
-  /** Звезда по числу заполненных ярусов (0..5): бледный силуэт → полный цвет и сияние. */
-  private syncStar(step: number): void {
-    if (step === this.starStep || !this.star) return;
-    this.starStep = step;
-    this.applyStar(step);
-  }
-
-  private applyStar(step: number): void {
-    const look = starLook(step);
-    this.star?.setTint(look.tint).setAlpha(look.alpha);
+  /** Звезда на макушке — после финала (её надел победитель); до финала макушка пустая. */
+  private syncStar(on: boolean): void {
+    if (on === this.starOn || !this.star) return;
+    this.starOn = on;
+    this.star.setVisible(on).setScale(STAR_H / 190).setAngle(0);
     if (this.starGlow) {
       this.scene.tweens.killTweensOf(this.starGlow);
-      this.starGlow.setVisible(look.glow).setAlpha(look.glow ? 0.7 : 0);
-      if (look.glow) this.scene.tweens.add({ targets: this.starGlow, alpha: 0.35, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.starGlow.setVisible(on).setAlpha(on ? 0.7 : 0);
+      if (on) this.scene.tweens.add({ targets: this.starGlow, alpha: 0.35, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     }
   }
 
-  /** Сцена «ярус заполнен»: звезда вспыхивает и остаётся на ступень ярче. */
-  async raiseStar(step: number): Promise<void> {
+  /** Финал: звезду надели — она встаёт на макушку с качанием и загорается. */
+  async putStar(): Promise<void> {
     if (!this.star) return;
-    this.starStep = step;
+    this.syncStar(true);
     const k = STAR_H / 190;
-    this.star.setTint(0xffffff).setAlpha(1);
-    await new Promise<void>((resolve) => this.scene.tweens.add({ targets: this.star, scale: k * 1.45, angle: 18, duration: 420, yoyo: true, ease: 'Back.out', onComplete: () => resolve() }));
-    this.star.setAngle(0).setScale(k);
-    this.applyStar(step);
+    this.star.setScale(k * 1.6).setAngle(-25);
+    await new Promise<void>((resolve) => this.scene.tweens.add({ targets: this.star, scale: k, angle: 0, duration: 900, ease: 'Elastic.out', onComplete: () => resolve() }));
   }
+
+  /** Повтор церемонии: звезду снимают, чтобы надеть снова. */
+  takeStar(): void { this.syncStar(false); }
 
   /** Макушка ёлки (там звезда). */
   get starPoint(): Pt { return { x: this.top.x, y: this.top.y - STAR_H * 0.45 }; }

@@ -28,6 +28,9 @@ export class Director {
     return ids;
   }
 
+  /** Идущая сцена. */
+  playing(): SceneEvent | null { return this.current?.event ?? null; }
+
   /** События, чья сцена ещё впереди (идущая — не в счёте). */
   upcoming(): SceneEvent[] {
     return this.queue.map((p) => p.event);

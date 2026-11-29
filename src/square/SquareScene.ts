@@ -21,6 +21,7 @@ import { Rig } from './rig';
 import { Lead, type SceneKit } from './scenes/kit';
 import { openingScene, replayScene, saluteScene } from './scenes/commands';
 import { garlandOffScene, returnScene, snowballScene, stealScene } from './scenes/grinch';
+import { finaleScene } from './scenes/finale';
 import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
@@ -45,8 +46,11 @@ export interface Feed {
 
 /** Вид пересчитывается и без нового снимка: Гринч, сутки и 18:00 идут по часам. */
 const TICK_MS = 30_000;
-/** Частота: в сцене без ограничения (до 60), в покое 20. Скрытая вкладка — 0 (rAF останавливает браузер). */
-const FPS = { scene: 60, calm: 20 };
+/**
+ * Частота всегда ровная: 60 (каждое обновление экрана), в ?quality=low — 30 (через одно). 40 на экране 60 Гц ровным
+ * не бывает: кадры шли бы через 1 и 2 обновления — та самая «рябь». Скрытая вкладка — 0 (rAF останавливает браузер).
+ */
+const FPS = { normal: 60, low: 30 };
 /** Свиток: раз в 90 с на 15 с, только в покое. */
 const SCROLL_EVERY_MS = 90_000;
 const SCROLL_SHOW_MS = 15_000;
@@ -150,7 +154,9 @@ export class SquareScene extends Phaser.Scene {
     // гирлянда недели, чья сцена впереди, загорится в сцене
     const waiting = new Set(this.director.upcoming().flatMap((e) => (e.kind === 'week' ? [e.n] : [])));
     const garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
-    this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending);
+    // звезда — после финала, когда её надели (сцена впереди или идёт — пока без звезды)
+    const putting = [this.director.playing(), ...this.director.upcoming()].some((e) => e?.kind === 'finale' || (e?.kind === 'command' && e.command === 'finale'));
+    this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
     for (const g of GROUPS) this.kit.houses[g].syncThings(v.facts.groups[g].house, pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
@@ -190,8 +196,9 @@ export class SquareScene extends Phaser.Scene {
       else if (e.command === 'salute') await saluteScene(this.kit);
       else if (e.command === 'snowball') await snowballScene(this.kit, e.group);
       else if (e.command === 'opening') await openingScene(this.kit);
-    }
-    // финал и церемония — отдельный план после старта: сейчас состояние «финал» без сцены
+      else if (e.command === 'finale') await finaleScene(this.kit, true);
+    } else if (e.kind === 'finale') await finaleScene(this.kit, false);
+    // полная церемония (ночь, номинации) — отдельный план после старта
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }
 
@@ -228,7 +235,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig.update(dt);
     this.kit.weather.update(dt);
     const loop = this.game.loop as unknown as { fpsLimit: number; _limitRate: number };
-    const fps = this.director.busy ? FPS.scene : FPS.calm;
+    const fps = this.feed.low ? FPS.low : FPS.normal;
     if (loop.fpsLimit !== fps) { loop.fpsLimit = fps; loop._limitRate = 1000 / fps; }
   }
 }

@@ -1,15 +1,16 @@
+import { slotsOfTier } from '@/engine/catalog';
 import { GROUPS } from '@/engine/types';
 import { wait, type SceneKit } from './kit';
 
-/** Ярус заполнен: звезда на макушке вспыхивает и становится ярче, все маскоты прыгают (8 с). */
+/** Ярус заполнен: по ярусу пробегают искры, все маскоты прыгают (8 с). Звезду надевают в финале. */
 export async function tierScene(kit: SceneKit, tier: number): Promise<void> {
   const { scene, rig, tree, weather } = kit;
-  const star = tree.starPoint;
-  rig.look(star.x, star.y + 180, 1.5, 2.2);
-  await wait(scene, 900);
-  weather.puff(star.x, star.y, 22, 150, 110, 'spark', [0.4, 1]);
-  await tree.raiseStar(tier);
-  weather.puff(star.x, star.y, 14, 110, 80, 'spark', [0.3, 0.8]);
+  const row = slotsOfTier(tier as 1).map((n) => tree.slot(n));
+  const mid = row[Math.floor(row.length / 2)]!;
+  rig.look(mid.x, mid.y + 60, 1.5, 2.2);
+  await wait(scene, 800);
+  for (const [i, p] of row.entries()) scene.time.delayedCall(i * 70, () => weather.puff(p.x, p.y + 20, 6, 60, 50, 'spark', [0.3, 0.8]));
+  await wait(scene, 400 + row.length * 70);
   rig.wide(1.8);
   for (const g of GROUPS) {
     const m = kit.mascots[g];

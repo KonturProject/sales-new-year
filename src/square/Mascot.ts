@@ -106,10 +106,27 @@ export class Mascot {
 
   /** Подпрыгнуть от радости (высота в мире). */
   async hop(height: number, t: Token, times = 1): Promise<void> {
+    const s = MASCOT_SCALE;
+    for (let i = 0; i < times && this.owns(t); i++) {
+      // присел — плавно вверх — мягкое приземление с пружинкой (без рывков)
+      await tween(this.scene, { targets: this.sprite, scaleY: s * 0.92, scaleX: s * 1.04, duration: 140, ease: 'Sine.out' });
+      this.pose(POSE.joy);
+      this.scene.tweens.add({ targets: this.sprite, scaleY: s * 1.04, scaleX: s * 0.98, duration: 200, ease: 'Sine.out' });
+      await tween(this.scene, { targets: this, lift: height, duration: 340, ease: 'Sine.out', onUpdate: () => this.sync() });
+      await tween(this.scene, { targets: this, lift: 0, duration: 320, ease: 'Sine.in', onUpdate: () => this.sync() });
+      await tween(this.scene, { targets: this.sprite, scaleY: s * 0.94, scaleX: s * 1.03, duration: 110, ease: 'Sine.out', yoyo: true });
+    }
+    if (this.owns(t)) { this.lift = 0; this.sprite.setScale(s); this.sync(); }
+  }
+
+  /** Плавный поворот: сжаться по ширине, развернуться, расправиться (вместо мгновенного зеркала). */
+  async turn(dir: number, t: Token): Promise<void> {
+    if (!this.owns(t) || (dir < 0) === this.sprite.flipX) return;
+    const s = MASCOT_SCALE;
+    await tween(this.scene, { targets: this.sprite, scaleX: s * 0.15, duration: 170, ease: 'Sine.in' });
     if (!this.owns(t)) return;
-    this.pose(POSE.joy);
-    await tween(this.scene, { targets: this, lift: height, duration: 210, yoyo: true, repeat: times - 1, ease: 'Quad.out', onUpdate: () => this.sync() });
-    if (this.owns(t)) { this.lift = 0; this.sync(); }
+    this.face(dir);
+    await tween(this.scene, { targets: this.sprite, scaleX: s, duration: 190, ease: 'Sine.out' });
   }
 
   /** Сразу дома, в покое (базовая линия, отмена сцены). */

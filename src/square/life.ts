@@ -26,34 +26,38 @@ export class Life {
     const { scene, weather } = this.kit;
     const act = Phaser.Math.Between(0, 5);
     if (act === 0) {
-      await tween(scene, { targets: m.sprite, scaleY: MASCOT_SCALE * 1.04, scaleX: MASCOT_SCALE * 0.985, duration: 700, yoyo: true, ease: 'Sine.inOut' });
+      // вдох-выдох
+      await tween(scene, { targets: m.sprite, scaleY: MASCOT_SCALE * 1.03, scaleX: MASCOT_SCALE * 0.99, duration: 1300, yoyo: true, ease: 'Sine.inOut' });
     } else if (act === 1) {
-      await m.hop(40, t);
+      await m.hop(34, t);
     } else if (act === 2) {
+      // радуется и покачивается
       m.pose(POSE.joy);
-      await tween(scene, { targets: m.sprite, angle: 4, duration: 260, yoyo: true, repeat: 1, ease: 'Sine.inOut' });
+      await tween(scene, { targets: m.sprite, angle: 3, duration: 650, yoyo: true, repeat: 1, ease: 'Sine.inOut' });
     } else if (act === 3) {
-      m.face(-1);
-      await wait(scene, 600);
-      if (m.owns(t)) m.face(1);
-      await wait(scene, 500);
+      // оглядывается
+      await m.turn(-1, t);
+      await wait(scene, 900);
+      await m.turn(1, t);
+      await wait(scene, 300);
     } else if (act === 4) {
       // к соседу: пара шагов к площади и обратно
       const toward = P(836, 520);
       const dx = Math.sign(toward.x - m.x) * 110;
-      await m.go([{ x: m.x + dx, y: m.y + 14 }], 260, t);
-      await wait(scene, 300);
-      await m.go([m.home], 260, t);
+      await m.go([{ x: m.x + dx, y: m.y + 14 }], 200, t);
+      await wait(scene, 500);
+      await m.go([m.home], 200, t);
+      await m.turn(1, t);
     } else {
       // лепит снежок и подбрасывает
       m.pose(POSE.reach);
       weather.puff(m.x + 30, m.y - 6, 6, 40, 20);
       await wait(scene, 450);
       const ball = scene.add.image(m.x + 30, m.y - 110, 'flake').setDepth(DEPTH.fx).setScale(0.9);
-      await tween(scene, { targets: ball, y: ball.y - 120, duration: 360, yoyo: true, ease: 'Quad.out' });
+      await tween(scene, { targets: ball, y: ball.y - 120, duration: 520, yoyo: true, ease: 'Sine.out' });
       weather.puff(ball.x, ball.y, 6, 40, 20);
       ball.destroy();
     }
-    if (m.owns(t)) { m.idle(); m.sync(); }
+    if (m.owns(t)) { m.idle(); m.sprite.setAngle(0); m.sync(); }
   }
 }

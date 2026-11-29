@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GIFTS_SHOWN, giftSpots } from './gifts';
+import { P, TREE } from './layout';
 
 describe('giftSpots: подарки под ёлкой', () => {
   test('до 30 — каждый на своём месте, места не совпадают и стоят перед ёлкой', () => {
@@ -8,7 +9,8 @@ describe('giftSpots: подарки под ёлкой', () => {
     expect(spots.heap).toBe(0);
     const keys = new Set(spots.shown.map((p) => `${Math.round(p.x)}:${Math.round(p.y)}`));
     expect(keys.size).toBe(30);
-    expect(spots.shown.every((p) => p.y > 1300 && p.y < 1560 && p.x > 1300 && p.x < 2100)).toBe(true);
+    const base = P(TREE.cx, TREE.baseY);
+    expect(spots.shown.every((p) => Math.abs(p.y - base.y) < 160 && Math.abs(p.x - base.x) < 400)).toBe(true);
   });
 
   test('больше 30 — 30 видно, остальное в горке', () => {
