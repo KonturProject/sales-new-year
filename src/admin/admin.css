@@ -404,6 +404,18 @@ th {
   color: var(--muted);
 }
 
+.warn {
+  border-left: 4px solid var(--accent);
+  padding: 4px 10px;
+  font-weight: 700;
+}
+
+[data-memo] textarea {
+  width: 100%;
+  max-width: 640px;
+  box-sizing: border-box;
+}
+
 @media (max-width: 760px) {
   body {
     padding: 0.75rem 0.75rem 2rem;

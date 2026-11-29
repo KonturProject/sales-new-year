@@ -5,6 +5,7 @@ import { GROUPS, type DateStr, type Level } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { errorText, h, ruDate } from './dom';
 import { fileBlock } from './importTab';
+import { memoBlock } from './memoBlock';
 import { readStaffFile } from './petsStaff';
 import { absenceCalls, buildAbsence, buildStaffPatch, bulkStaffPatches, filterStaff, formOf, planText, readPlan, splitStaffJson, type BulkEdit, type StaffCurrent } from './staffForm';
 
@@ -300,6 +301,18 @@ export async function staffTab(ctx: AdminCtx): Promise<HTMLElement> {
     bulkStatus,
   );
 
+  const memo = memoBlock({
+    staff: () => data.staff,
+    start: () => data.start,
+    write: async (patches) => {
+      const done = await ctx.session.call<{ added: number; updated: number }>('setStaff', { staff: patches });
+      data = await load();
+      paint();
+      paintBulk();
+      return done;
+    },
+  });
+
   paint();
   paintBulk();
   const pick = h(
@@ -309,5 +322,5 @@ export async function staffTab(ctx: AdminCtx): Promise<HTMLElement> {
     h('p', { class: 'muted' }, 'Увольнение, перевод в другую группу, исключение из рейтинга, отпуска и больничные.'),
     h('div', { class: 'staff-pick' }, h('div', {}, field('Поиск', search), count, list), h('div', {}, card, alert, status)),
   );
-  return h('div', {}, bulk, pick, json);
+  return h('div', {}, memo, bulk, pick, json);
 }

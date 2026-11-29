@@ -190,6 +190,45 @@ try {
     check(Boolean(added) && added.paymentPlan == null && !snap.staff.some((e) => e.name === 'Тест Ушедший'), 'в снимке не тот штат');
   });
 
+  await scenario('планы из служебки: не тот месяц — только даты; декабрь — планы пишутся тем, кто в штате', async ({ page, check, url, mock }) => {
+    const before = await snapshotOf(mock);
+    const [a, b] = before.staff.filter((e) => !e.fireDate);
+    const memo = (month) => fx.toXlsx({ Лист1: [
+      ['Служебная записка'],
+      [`Прошу утвердить плановые показатели на период с 01 по 30 ${month} 2026 года`],
+      ['Группа', '', 'Дата приема', 'Стаж, мес.', 'Стаж', 'План, шт.', 'План, руб.'],
+      [`ОП_Тверь_${a.group}_Проверка`, '', '', '', '', 40, 0],
+      [1, a.name, fx.serialOf('2025-03-03'), 20, '6+', 4.5, 0],
+      [2, 'Вакансия', '', '', '', 2, 0],
+      [3, 'Незнакомов Тест Тестович', fx.serialOf('2025-03-03'), 20, '6+', 6, 0],
+      [`ОП_Тверь_${b.group}_Проверка`, '', '', '', '', 40, 0],
+      [1, b.name, '', 20, '6+', 3, 0],
+    ] });
+    const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    await login(page, url);
+    await openTab(page, 'staff');
+    await upload(page, 'memo', 'служебка.xlsx', xlsxType, memo('ноября'));
+    await page.waitForSelector('[data-memo-month]');
+    check(await page.isDisabled('[data-confirm="memo"]'), 'ноябрьские планы можно записать без галочки');
+    await upload(page, 'memo', 'служебка.xlsx', xlsxType, memo('декабря'));
+    const report = await waitForText(page, '[data-report="memo"]', 'Нашли в штате');
+    check(report.includes('Нашли в штате: 2') && report.includes('Вакансий пропущено: 1') && report.includes('Нет в штате — не записываем: 1'), `разбор: ${report.slice(0, 300)}`);
+    check(!(await page.$('[data-memo-month]')), 'декабрь назван не тем месяцем');
+    if (OUT) {
+      await page.$$eval('[data-memo] details', (ds) => ds.forEach((d) => { d.open = true; }));
+      await (await page.$('[data-memo]')).screenshot({ path: `${OUT}/admin-memo.png` });
+    }
+    await page.click('[data-confirm="memo"]');
+    const done = await waitForText(page, '[data-report="memo"]', 'Записано');
+    check(done.includes('Записано: 2.') && !done.includes('Внимание'), `итог: ${done}`);
+    const after = await snapshotOf(mock);
+    check(after.staff.length === before.staff.length, `штат вырос: ${before.staff.length} → ${after.staff.length}`);
+    const plans = [a, b].map((x) => after.staff.find((e) => e.id === x.id)?.paymentPlan);
+    check(plans[0] === 4.5 && plans[1] === 3, `планы в снимке: ${plans.join(', ')}`);
+    const bulkPlan = await page.inputValue(`[data-bulk-plan="${a.id}"]`);
+    check(bulkPlan === '4.5', `таблица не перерисована: ${bulkPlan}`);
+  });
+
   await scenario('покупки: отмена только с причиной, причина не уходит в публичный снимок; выдача −5 показывает «станет»', async ({ page, check, url, mock }) => {
     await login(page, url);
     await openTab(page, 'purchases');
