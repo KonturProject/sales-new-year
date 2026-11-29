@@ -24,19 +24,20 @@ describe('staffFromPets: штат на декабрь из снимка «Пит
     ],
   } as unknown as PetsSnapshot;
 
-  test('уволенные до 01.12 не переходят; уволенные позже — с датой увольнения', () => {
+  test('уволенные переходят с датой увольнения: в игре не участвуют, а воронка не вернёт их в штат новыми', () => {
     const list = staffFromPets(snapshot, '2026-12-01');
-    expect(list.map((e) => e.name)).toEqual(['Тестов Тест', 'Новичкова Тест', 'Скрытов Тест', 'Уходящий Тест']);
+    expect(list.map((e) => e.name)).toEqual(['Тестов Тест', 'Ушедший Тест', 'Новичкова Тест', 'Скрытов Тест', 'Уходящий Тест']);
+    expect(list.find((e) => e.name === 'Ушедший Тест')).toEqual({ name: 'Ушедший Тест', group: 'СР1', baseLevel: 'experienced', fireDate: '2026-11-20' });
     expect(list.find((e) => e.name === 'Уходящий Тест')).toMatchObject({ fireDate: '2026-12-15' });
   });
 
   test('уровень, дата приёма и группа — как были; ноябрьские личные планы не переносятся', () => {
-    expect(staffFromPets(snapshot, '2026-12-01')[1]).toEqual({ name: 'Новичкова Тест', group: 'СР5', baseLevel: 'rookie1', hireDate: '2026-11-17', absences: [{ kind: 'other', from: '2026-12-10', to: null }] });
+    expect(staffFromPets(snapshot, '2026-12-01')[2]).toEqual({ name: 'Новичкова Тест', group: 'СР5', baseLevel: 'rookie1', hireDate: '2026-11-17', absences: [{ kind: 'other', from: '2026-12-10', to: null }] });
     expect(staffFromPets(snapshot, '2026-12-01').every((e) => !('paymentPlan' in e))).toBe(true);
   });
 
   test('отсутствия — только задевающие декабрь; скрытые из рейтинга — с причиной', () => {
-    const [first, , hidden] = staffFromPets(snapshot, '2026-12-01');
+    const [first, , , hidden] = staffFromPets(snapshot, '2026-12-01');
     expect(first!.absences).toEqual([{ kind: 'vacation', from: '2026-11-25', to: '2026-12-05' }]);
     expect(hidden).toMatchObject({ hiddenFromRating: true, hiddenReason: 'как в «Питомцах»' });
   });
@@ -50,9 +51,12 @@ describe('staffFromPets: штат на декабрь из снимка «Пит
 describe('readStaffFile: один вход для JSON штата и снимка «Питомцев»', () => {
   const pets = { ok: true, staff: [person({ id: 'e1' }), person({ id: 'e2', name: 'Ушедший Тест', fireDate: '2026-11-20' })], absences: [] };
 
-  test('снимок «Питомцев» переводится в штат и говорит, сколько уволенных пропущено', () => {
+  test('снимок «Питомцев» переводится в штат и говорит, сколько в нём уволенных до старта', () => {
     const read = readStaffFile(JSON.stringify(pets), '2026-12-01');
-    expect(read).toEqual({ items: [{ name: 'Тестов Тест', group: 'СР1', baseLevel: 'experienced' }], fromPets: { skipped: 1 } });
+    expect(read).toEqual({
+      items: [{ name: 'Тестов Тест', group: 'СР1', baseLevel: 'experienced' }, { name: 'Ушедший Тест', group: 'СР1', baseLevel: 'experienced', fireDate: '2026-11-20' }],
+      fromPets: { active: 1, fired: 1 },
+    });
   });
 
   test('обычный JSON штата проходит как раньше', () => {

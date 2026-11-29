@@ -194,7 +194,10 @@ export async function staffTab(ctx: AdminCtx): Promise<HTMLElement> {
     const added = items.filter((i) => !known.has(normalizeName(i.name))).length;
     const { staff, absences } = splitStaffJson(items);
     const pets = fromPets
-      ? [`Снимок «Питомцев»: уволенных до ${ruDate(data.start)} пропущено — ${fromPets.skipped}. Личные планы не переносятся: декабрьские — из служебки.`]
+      ? [
+        `Снимок «Питомцев»: работают — ${fromPets.active}; уволены до ${ruDate(data.start)} — ${fromPets.fired}: переносятся с датой увольнения, в игре не участвуют, а воронка не вернёт их новыми.`,
+        'Личные планы не переносятся: декабрьские — из служебки.',
+      ]
       : [];
     show([...pets, `Записей: ${items.length}; новых: ${added}; обновится: ${items.length - added}; отсутствий: ${absences.length}`], {
       label: 'Загрузить',

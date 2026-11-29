@@ -175,19 +175,20 @@ try {
     check(Boolean(id) && snap.absences?.some((a) => a.employeeId === id && a.kind === 'vacation' && a.from === '2026-12-14' && a.to === '2026-12-18'), 'в снимке нет отсутствия');
   });
 
-  await scenario('штат из снимка «Питомцев»: уволенные до старта не переходят', async ({ page, check, url, mock }) => {
+  await scenario('штат из снимка «Питомцев»: уволенные до старта — с датой увольнения', async ({ page, check, url, mock }) => {
     await login(page, url);
     await openTab(page, 'staff');
     const pet = (id, name, over = {}) => ({ id, name, shortName: name, group: 'СР6', hireDate: null, fireDate: null, baseLevel: 'experienced', hiddenFromRating: false, transfers: [], paymentPlan: 6, ...over });
     const pets = { ok: true, staff: [pet('p1', 'Тест Питомцев'), pet('p2', 'Тест Ушедший', { fireDate: '2026-11-10' })], absences: [] };
     await upload(page, 'staff', 'питомцы.json', 'application/json', new TextEncoder().encode(JSON.stringify(pets)));
     const report = await waitForText(page, '[data-report="staff"]', 'отсутствий');
-    check(report.includes('пропущено — 1') && report.includes('Записей: 1') && report.includes('новых: 1'), `разбор: ${report}`);
+    check(report.includes('работают — 1; уволены до 01.12.2026 — 1') && report.includes('Записей: 2') && report.includes('новых: 2'), `разбор: ${report}`);
     await page.click('[data-confirm="staff"]');
     await waitForText(page, '[data-report="staff"]', 'отсутствий записано');
     const snap = await (await fetch(`${mock.url}?k=${MOCK_SCREEN_KEY}`)).json();
     const added = snap.staff?.find((e) => e.name === 'Тест Питомцев');
-    check(Boolean(added) && added.paymentPlan == null && !snap.staff.some((e) => e.name === 'Тест Ушедший'), 'в снимке не тот штат');
+    const gone = snap.staff?.find((e) => e.name === 'Тест Ушедший');
+    check(Boolean(added) && added.paymentPlan == null && !added.fireDate && gone?.fireDate === '2026-11-10', 'в снимке не тот штат');
   });
 
   await scenario('планы из служебки: не тот месяц — только даты; декабрь — планы пишутся тем, кто в штате', async ({ page, check, url, mock }) => {

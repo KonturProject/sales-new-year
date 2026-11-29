@@ -21,20 +21,23 @@ export const isPetsSnapshot = (data: unknown): data is PetsSnapshot =>
   typeof data === 'object' && data !== null && !Array.isArray(data)
   && Array.isArray((data as Record<string, unknown>).staff) && Array.isArray((data as Record<string, unknown>).absences);
 
+const firedBefore = (e: PetsEmployee, start: DateStr) => !!e.fireDate && e.fireDate < start;
+
 /**
- * Штат на игру из снимка «Питомцев»: уволенные до `start` не переходят, отсутствия — только задевающие `start` и позже.
- * Личные планы не переносятся: ноябрьские в декабре не действуют, декабрьские приходят служебкой.
+ * Штат на игру из снимка «Питомцев». Уволенные до `start` переходят с датой увольнения: в игре они не участвуют, зато
+ * файл воронки, где они ещё есть, не добавит их в штат новыми (иначе они раздули бы планы групп).
+ * Отсутствия — только у работающих и только задевающие `start` и позже. Личные планы не переносятся: ноябрьские в
+ * декабре не действуют, декабрьские приходят служебкой.
  */
 export function staffFromPets(snapshot: PetsSnapshot, start: DateStr): StaffItem[] {
   return snapshot.staff
-    .filter((e) => !e.fireDate || e.fireDate >= start)
     .map((e) => {
       const item: StaffItem = { name: e.name, group: e.group, baseLevel: e.baseLevel };
       if (e.hireDate) item.hireDate = e.hireDate;
       if (e.fireDate) item.fireDate = e.fireDate;
       if (e.hiddenFromRating) Object.assign(item, { hiddenFromRating: true, hiddenReason: PETS_HIDDEN_REASON });
       const absences = snapshot.absences
-        .filter((a) => a.employeeId === e.id && (a.to === null || a.to >= start))
+        .filter((a) => a.employeeId === e.id && !firedBefore(e, start) && (a.to === null || a.to >= start))
         .map(({ kind, from, to }) => ({ kind, from, to }));
       if (absences.length) item.absences = absences;
       return item;
@@ -42,10 +45,10 @@ export function staffFromPets(snapshot: PetsSnapshot, start: DateStr): StaffItem
 }
 
 /**
- * Файл для «Загрузить штат»: JSON штата этой игры или снимок «Питомцев» (тогда — `staffFromPets` и сколько уволенных
- * пропущено). Проверка у обоих одна — `parseStaffJson`.
+ * Файл для «Загрузить штат»: JSON штата этой игры или снимок «Питомцев» (тогда — `staffFromPets` и сколько в нём
+ * работающих и уволенных до старта). Проверка у обоих одна — `parseStaffJson`.
  */
-export function readStaffFile(text: string, start: DateStr): { items: StaffItem[]; fromPets: { skipped: number } | null } | Failure {
+export function readStaffFile(text: string, start: DateStr): { items: StaffItem[]; fromPets: { active: number; fired: number } | null } | Failure {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -58,5 +61,6 @@ export function readStaffFile(text: string, start: DateStr): { items: StaffItem[
   }
   const converted = staffFromPets(data, start);
   const items = parseStaffJson(JSON.stringify(converted));
-  return 'error' in items ? items : { items, fromPets: { skipped: data.staff.length - converted.length } };
+  const fired = data.staff.filter((e) => firedBefore(e, start)).length;
+  return 'error' in items ? items : { items, fromPets: { active: converted.length - fired, fired } };
 }
