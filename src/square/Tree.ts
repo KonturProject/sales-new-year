@@ -8,11 +8,14 @@ import type { GroupCode } from '@/engine/types';
 export interface Garland { tier: number; winners: readonly GroupCode[] }
 import { garlandColors } from './garland';
 import { giftSpots, HEAP_SPOT } from './gifts';
-import { DEPTH, GROUP_STYLE, K, LIFT, P, TOY_SIZE, TREE, type Pt } from './layout';
+import { DEPTH, GROUP_STYLE, K, LEVER, P, TOY_SIZE, TREE, type Pt } from './layout';
+import { starLook } from './star';
 import { treeSlots } from './slots';
 import { hasFrame, segment, TEX, TEXEL } from './textures';
 
 const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
+/** Высота звезды на макушке в мире. */
+const STAR_H = 96;
 
 interface Shown { purchaseId: number; toy: Phaser.GameObjects.Image; bow: Phaser.GameObjects.Image; sock: Phaser.GameObjects.Image | null }
 
@@ -25,8 +28,10 @@ export class Tree {
   private gifts: Phaser.GameObjects.Image[] = [];
   private heapLabel: Phaser.GameObjects.Text | null = null;
   private giftSig = '';
+  /** звезда на макушке: разгорается с каждым заполненным ярусом */
   private readonly star: Phaser.GameObjects.Image | null;
-  private readonly post: Phaser.GameObjects.Image | null;
+  private readonly starGlow: Phaser.GameObjects.Image | null;
+  private readonly top: Pt;
   private readonly lever: Phaser.GameObjects.Image | null;
   private starStep = -1;
   private readonly scale: number;
@@ -53,15 +58,21 @@ export class Tree {
     for (const p of treeSlots({ width: c.width, height: c.height, solid })) {
       this.slots.push({ x: base.x + (p.x - c.width / 2) * this.scale, y: base.y + (p.y - bottom) * this.scale });
     }
-    const lift = P(LIFT.x, LIFT.y);
-    this.post = hasFrame(scene, TEX.things, 'post')
-      ? scene.add.image(lift.x, lift.y, TEX.things, 'post').setOrigin(0.5, 1).setDepth(lift.y).setScale((LIFT.height * K) / 398)
-      : null;
-    // рубильник гирлянд недели — у подъёмника, слева
+    // макушка: середина силуэта чуть ниже кончика
+    const tipRow = top + 6;
+    const xs: number[] = [];
+    for (let x = 0; x < c.width; x++) if (solid(x, tipRow)) xs.push(x);
+    const tipX = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : c.width / 2;
+    this.top = { x: base.x + (tipX - c.width / 2) * this.scale, y: base.y + (top - bottom) * this.scale };
+    const lever = P(LEVER.x, LEVER.y);
     this.lever = hasFrame(scene, TEX.things, 'lever')
-      ? scene.add.image(lift.x - 92, lift.y + 14, TEX.things, 'lever').setOrigin(0.5, 0.95).setDepth(lift.y + 14).setScale(110 / 170)
+      ? scene.add.image(lever.x, lever.y, TEX.things, 'lever').setOrigin(0.5, 0.95).setDepth(lever.y).setScale(110 / 170)
       : null;
-    this.star = hasFrame(scene, TEX.things, 'star') ? scene.add.image(lift.x, lift.y, TEX.things, 'star').setDepth(lift.y + 1).setScale(0.5) : null;
+    this.starGlow = scene.add.image(this.top.x, this.top.y - 30, 'halo').setBlendMode(Phaser.BlendModes.ADD).setTint(0xffd35c)
+      .setDepth(DEPTH.halo).setScale(1.1 * TEXEL.halo).setAlpha(0).setVisible(false);
+    this.star = hasFrame(scene, TEX.things, 'star')
+      ? scene.add.image(this.top.x, this.top.y + 14, TEX.things, 'star').setOrigin(0.5, 0.9).setDepth(this.depth + 3).setScale(STAR_H / 190)
+      : null;
   }
 
   /** Место на ёлке по номеру 1..66. */
@@ -222,24 +233,34 @@ export class Tree {
     return img;
   }
 
-  /** Звезда на подъёмнике: ступень = число заполненных ярусов (0..5). */
+  /** Звезда по числу заполненных ярусов (0..5): бледный силуэт → полный цвет и сияние. */
   private syncStar(step: number): void {
     if (step === this.starStep || !this.star) return;
     this.starStep = step;
-    this.star.setPosition(this.post?.x ?? 0, this.starY(step));
+    this.applyStar(step);
   }
 
-  starY(step: number): number {
-    const lift = P(LIFT.x, LIFT.y);
-    return lift.y - 40 - ((LIFT.height * K - 90) * step) / 5;
+  private applyStar(step: number): void {
+    const look = starLook(step);
+    this.star?.setTint(look.tint).setAlpha(look.alpha);
+    if (this.starGlow) {
+      this.scene.tweens.killTweensOf(this.starGlow);
+      this.starGlow.setVisible(look.glow).setAlpha(look.glow ? 0.7 : 0);
+      if (look.glow) this.scene.tweens.add({ targets: this.starGlow, alpha: 0.35, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
   }
 
-  /** Сцена «ярус заполнен»: звезда поднимается на ступень. */
-  raiseStar(step: number): Promise<void> {
-    if (!this.star) return Promise.resolve();
+  /** Сцена «ярус заполнен»: звезда вспыхивает и остаётся на ступень ярче. */
+  async raiseStar(step: number): Promise<void> {
+    if (!this.star) return;
     this.starStep = step;
-    return new Promise((resolve) => this.scene.tweens.add({ targets: this.star, y: this.starY(step), duration: 1600, ease: 'Back.out', onComplete: () => resolve() }));
+    const k = STAR_H / 190;
+    this.star.setTint(0xffffff).setAlpha(1);
+    await new Promise<void>((resolve) => this.scene.tweens.add({ targets: this.star, scale: k * 1.45, angle: 18, duration: 420, yoyo: true, ease: 'Back.out', onComplete: () => resolve() }));
+    this.star.setAngle(0).setScale(k);
+    this.applyStar(step);
   }
 
-  get starPoint(): Pt { return { x: this.star?.x ?? 0, y: this.star?.y ?? 0 }; }
+  /** Макушка ёлки (там звезда). */
+  get starPoint(): Pt { return { x: this.top.x, y: this.top.y - STAR_H * 0.45 }; }
 }
