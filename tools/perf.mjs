@@ -95,7 +95,20 @@ try {
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
     await settled(page);
-    const count = () => page.evaluate(() => ({ objects: window.__square.children.list.length, dom: document.getElementsByTagName('*').length, tweens: window.__square.tweens.getTweens().length }));
+    // утечка — то, что копится и не уходит. Следы на снегу (живут 14 с), дым и искры — временные: маскоты теперь много
+    // ходят (гости, каток), и таких в любой момент десятки. Их не считаем; остальное — минимум за 6 с
+    const count = () => page.evaluate(async () => {
+      const passing = new Set(['print', 'smoke', 'spark']);
+      const objects = () => window.__square.children.list.filter((o) => !passing.has(o.texture?.key)).length;
+      const at = () => ({ objects: objects(), dom: document.getElementsByTagName('*').length, tweens: window.__square.tweens.getTweens().length });
+      let min = at();
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const c = at();
+        min = { objects: Math.min(min.objects, c.objects), dom: Math.min(min.dom, c.dom), tweens: Math.min(min.tweens, c.tweens) };
+      }
+      return min;
+    });
     const start = await count();
     const end = Date.now() + SOAK_MIN * 60_000;
     let k = 0;

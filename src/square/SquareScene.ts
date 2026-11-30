@@ -178,7 +178,8 @@ export class SquareScene extends Phaser.Scene {
     this.syncWorld(null);
     // страховка: очередь пуста, а кто-то не дома (его сцену прервали) — идёт домой сам
     for (const m of Object.values(this.kit.mascots)) {
-      if (m.atHome) continue;
+      // за делом жизни площади (каток, гости, снежки) — не гоним: дело само вернёт его домой
+      if (m.atHome || this.life?.holds(m)) continue;
       const t = m.own();
       m.depthOverride = null;
       m.lift = 0;

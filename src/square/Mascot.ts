@@ -79,7 +79,8 @@ export class Mascot {
       const dx = target.x - this.x;
       const dy = target.y - this.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 4) continue;
+      // шаг короче 4 px — сразу в точку: иначе маскот так и стоит в 3 px от дома, «не дома»
+      if (dist < 4) { this.x = target.x; this.y = target.y; this.sync(); continue; }
       if (Math.abs(dx) > 6) this.face(dx);
       const from = { x: this.x, y: this.y };
       const o = { t: 0 };
@@ -100,6 +101,9 @@ export class Mascot {
           this.sync();
         },
       });
+      // последний onUpdate бывает до конца твина (длинный кадр на медленном ТВ): встать точно в точку, иначе
+      // маскот остаётся в 2–3 px от дома и «не дома» навсегда (короче 4 px ходьба не начинается)
+      if (this.owns(t)) { this.x = target.x; this.y = target.y; this.sync(); }
     }
     if (this.owns(t)) { this.lift = 0; this.sync(); }
   }
@@ -142,5 +146,6 @@ export class Mascot {
     this.sync();
   }
 
-  get atHome(): boolean { return Math.hypot(this.x - this.home.x, this.y - this.home.y) < 2 && this.lift === 0; }
+  /** Дома — в пределах 4 px от своей точки (на глаз не отличить; сдвиги на 2–3 px после длинных кадров бывают). */
+  get atHome(): boolean { return Math.hypot(this.x - this.home.x, this.y - this.home.y) < 4 && this.lift === 0; }
 }

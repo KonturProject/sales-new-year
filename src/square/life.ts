@@ -16,6 +16,25 @@ const MID_X = P(836, 0).x;
 const WALK = 300;
 
 const reversed = <T>(a: readonly T[]): T[] => [...a].reverse();
+/**
+ * Долгое дело не дольше `ms`: Phaser при перехвате маскота сценой уничтожает его твины без onStop, и ожидание
+ * повисло бы навсегда — маскот так и остался бы «занят». По истечении срока дело отпускает маскотов.
+ */
+const atMost = (scene: Phaser.Scene, p: Promise<void>, ms: number): Promise<void> => Promise.race([p, wait(scene, ms)]);
+
+/** Конец дела: свой маскот (никакая сцена его не забрала) встаёт в покой дома; если он не дома — идёт домой сам. */
+function release(m: Mascot, t: Token): void {
+  if (!m.owns(t)) return;
+  m.sprite.setAngle(0);
+  if (m.atHome) {
+    m.lift = 0;
+    m.idle();
+    m.sync();
+    return;
+  }
+  m.lift = 0;
+  void m.go([m.home], WALK, t).then(() => { if (m.owns(t)) { m.idle(); m.sync(); } });
+}
 
 /** Дорога от домика `from` к домику `to` (без последнего шага к двери): по своей дорожке к ёлке, под ёлкой, по чужой. */
 function route(from: GroupCode, to: GroupCode): Pt[] {
@@ -117,13 +136,16 @@ export class Life {
     const ta = a.own();
     const tb = b.own();
     try {
-      await this.throwBall(a, b, ta, tb);
-      if (Math.random() < 0.5 && a.owns(ta) && b.owns(tb)) {
-        await wait(this.kit.scene, 300);
-        await this.throwBall(b, a, tb, ta);
-      }
+      await atMost(this.kit.scene, (async () => {
+        await this.throwBall(a, b, ta, tb);
+        if (Math.random() < 0.5 && a.owns(ta) && b.owns(tb)) {
+          await wait(this.kit.scene, 300);
+          await this.throwBall(b, a, tb, ta);
+        }
+      })(), 7000);
     } finally {
-      for (const [m, t] of [[a, ta], [b, tb]] as const) if (m.owns(t)) { m.idle(); m.sprite.setAngle(0); m.sync(); }
+      release(a, ta);
+      release(b, tb);
       this.busy.delete(a);
       this.busy.delete(b);
     }
@@ -157,30 +179,32 @@ export class Life {
     this.busy.add(m);
     const t = m.own();
     try {
-      const toPond = [...pts(reversed(TO_HOME[m.group])), P(1120, 800)];
-      const start = P(POND.cx - POND.rx, POND.cy);
-      await m.go([...toPond, start], WALK, t);
-      if (!m.owns(t)) return;
-      m.pose(POSE.stand);
-      const o = { a: Math.PI };
-      await tween(this.kit.scene, {
-        targets: o, a: Math.PI * 5, duration: 7600, ease: 'Sine.inOut',
-        onUpdate: () => {
-          if (!m.owns(t)) return;
-          const c = P(POND.cx, POND.cy);
-          const r = P(POND.rx, POND.ry);
-          m.x = c.x + Math.cos(o.a) * r.x;
-          m.y = c.y + Math.sin(o.a) * r.y;
-          m.face(-Math.sin(o.a));
-          m.sprite.setAngle(Math.cos(o.a) * 7);
-          m.sync();
-        },
-      });
-      if (!m.owns(t)) return;
-      m.sprite.setAngle(0);
-      await m.go([...reversed(toPond), m.home], WALK, t);
+      await atMost(this.kit.scene, (async () => {
+        const toPond = [...pts(reversed(TO_HOME[m.group])), P(1120, 800)];
+        const start = P(POND.cx - POND.rx, POND.cy);
+        await m.go([...toPond, start], WALK, t);
+        if (!m.owns(t)) return;
+        m.pose(POSE.stand);
+        const o = { a: Math.PI };
+        await tween(this.kit.scene, {
+          targets: o, a: Math.PI * 5, duration: 7600, ease: 'Sine.inOut',
+          onUpdate: () => {
+            if (!m.owns(t)) return;
+            const c = P(POND.cx, POND.cy);
+            const r = P(POND.rx, POND.ry);
+            m.x = c.x + Math.cos(o.a) * r.x;
+            m.y = c.y + Math.sin(o.a) * r.y;
+            m.face(-Math.sin(o.a));
+            m.sprite.setAngle(Math.cos(o.a) * 7);
+            m.sync();
+          },
+        });
+        if (!m.owns(t)) return;
+        m.sprite.setAngle(0);
+        await m.go([...reversed(toPond), m.home], WALK, t);
+      })(), 45_000);
     } finally {
-      if (m.owns(t)) { m.idle(); m.sync(); }
+      release(m, t);
       this.busy.delete(m);
       this.roaming--;
     }
@@ -219,42 +243,45 @@ export class Life {
     const tg = guest.own();
     const { scene, weather } = this.kit;
     try {
-      const side = host.home.x < MID_X ? 1 : -1;
-      const spot = { x: host.home.x + side * 180, y: host.home.y + 20 };
-      const path = route(guest.group, host.group);
-      await guest.go([...path, spot], WALK, tg);
-      if (!guest.owns(tg) || !host.owns(th)) return;
-      host.face(side);
-      guest.face(-side);
-      if (line) bubble(scene, guest.x, guest.y - 250, line, 1600);
-      host.pose(POSE.joy);
-      guest.pose(POSE.joy);
-      await wait(scene, line ? 900 : 300);
-      // кружатся за ручки: оба по эллипсу вокруг середины, лицом друг к другу
-      const c = { x: (host.x + guest.x) / 2, y: (host.y + guest.y) / 2 };
-      const r = Math.hypot(host.x - guest.x, host.y - guest.y) / 2;
-      const a0 = Math.atan2((host.y - c.y) / 0.38, host.x - c.x);
-      const o = { a: a0 };
-      await tween(scene, {
-        targets: o, a: a0 + Math.PI * 4, duration: 3200, ease: 'Sine.inOut',
-        onUpdate: () => {
-          if (!host.owns(th) || !guest.owns(tg)) return;
-          host.x = c.x + Math.cos(o.a) * r;
-          host.y = c.y + Math.sin(o.a) * r * 0.38;
-          guest.x = c.x - Math.cos(o.a) * r;
-          guest.y = c.y - Math.sin(o.a) * r * 0.38;
-          host.face(guest.x - host.x);
-          guest.face(host.x - guest.x);
-          host.sync();
-          guest.sync();
-        },
-      });
-      weather.puff(c.x, c.y - 20, 10, 90, 40, 'spark', [0.3, 0.6]);
-      if (host.owns(th)) await host.go([host.home], 160, th);
-      if (host.owns(th)) { host.idle(); host.sync(); }
-      if (guest.owns(tg)) await guest.go([...reversed(path), guest.home], WALK, tg);
+      await atMost(scene, (async () => {
+        const side = host.home.x < MID_X ? 1 : -1;
+        const spot = { x: host.home.x + side * 180, y: host.home.y + 20 };
+        const path = route(guest.group, host.group);
+        await guest.go([...path, spot], WALK, tg);
+        if (!guest.owns(tg) || !host.owns(th)) return;
+        host.face(side);
+        guest.face(-side);
+        if (line) bubble(scene, guest.x, guest.y - 250, line, 1600);
+        host.pose(POSE.joy);
+        guest.pose(POSE.joy);
+        await wait(scene, line ? 900 : 300);
+        // кружатся за ручки: оба по эллипсу вокруг середины, лицом друг к другу
+        const c = { x: (host.x + guest.x) / 2, y: (host.y + guest.y) / 2 };
+        const r = Math.hypot(host.x - guest.x, host.y - guest.y) / 2;
+        const a0 = Math.atan2((host.y - c.y) / 0.38, host.x - c.x);
+        const o = { a: a0 };
+        await tween(scene, {
+          targets: o, a: a0 + Math.PI * 4, duration: 3200, ease: 'Sine.inOut',
+          onUpdate: () => {
+            if (!host.owns(th) || !guest.owns(tg)) return;
+            host.x = c.x + Math.cos(o.a) * r;
+            host.y = c.y + Math.sin(o.a) * r * 0.38;
+            guest.x = c.x - Math.cos(o.a) * r;
+            guest.y = c.y - Math.sin(o.a) * r * 0.38;
+            host.face(guest.x - host.x);
+            guest.face(host.x - guest.x);
+            host.sync();
+            guest.sync();
+          },
+        });
+        weather.puff(c.x, c.y - 20, 10, 90, 40, 'spark', [0.3, 0.6]);
+        if (host.owns(th)) await host.go([host.home], 160, th);
+        if (host.owns(th)) { host.idle(); host.sync(); }
+        if (guest.owns(tg)) await guest.go([...reversed(path), guest.home], WALK, tg);
+      })(), 60_000);
     } finally {
-      for (const [m, t] of [[host, th], [guest, tg]] as const) if (m.owns(t)) { m.idle(); m.sync(); }
+      release(host, th);
+      release(guest, tg);
       this.busy.delete(host);
       this.busy.delete(guest);
       this.roaming--;
