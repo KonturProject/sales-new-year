@@ -213,7 +213,7 @@ try {
     check(await page.isDisabled('[data-confirm="memo"]'), 'ноябрьские планы можно записать без галочки');
     await upload(page, 'memo', 'служебка.xlsx', xlsxType, memo('декабря'));
     const report = await waitForText(page, '[data-report="memo"]', 'Нашли в штате');
-    check(report.includes('Нашли в штате: 2') && report.includes('Вакансий пропущено: 1') && report.includes('Нет в штате — не записываем: 1'), `разбор: ${report.slice(0, 300)}`);
+    check(report.includes('Нашли в штате: 2') && report.includes('Вакансий: 1; с планом — 1') && report.includes('Нет в штате — не записываем: 1'), `разбор: ${report.slice(0, 300)}`);
     check(!(await page.$('[data-memo-month]')), 'декабрь назван не тем месяцем');
     if (OUT) {
       await page.$$eval('[data-memo] details', (ds) => ds.forEach((d) => { d.open = true; }));
@@ -221,9 +221,13 @@ try {
     }
     await page.click('[data-confirm="memo"]');
     const done = await waitForText(page, '[data-report="memo"]', 'Записано');
-    check(done.includes('Записано: 2.') && !done.includes('Внимание'), `итог: ${done}`);
+    check(done.includes('вакансий добавлено: 1') && !done.includes('Внимание'), `итог: ${done}`);
     const after = await snapshotOf(mock);
-    check(after.staff.length === before.staff.length, `штат вырос: ${before.staff.length} → ${after.staff.length}`);
+    check(after.staff.length === before.staff.length + 1, `штат: ${before.staff.length} → ${after.staff.length} (ждём +1 вакансию)`);
+    const vac = after.staff.find((e) => e.name === `Вакансия ${a.group}-1`);
+    check(vac?.paymentPlan === 2 && vac?.hiddenFromRating === true, `вакансия: ${JSON.stringify(vac)}`);
+    const other = before.staff.filter((e) => !e.fireDate && e.id !== a.id && e.id !== b.id)[0];
+    check(after.staff.find((e) => e.id === other.id)?.paymentPlan === 0, 'кого нет в служебке — план не 0');
     const plans = [a, b].map((x) => after.staff.find((e) => e.id === x.id)?.paymentPlan);
     check(plans[0] === 4.5 && plans[1] === 3, `планы в снимке: ${plans.join(', ')}`);
     const bulkPlan = await page.inputValue(`[data-bulk-plan="${a.id}"]`);

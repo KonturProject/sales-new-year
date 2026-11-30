@@ -2,7 +2,7 @@ import type { Employee } from '@/engine/staff';
 import { GROUPS, type DateStr } from '@/engine/types';
 import { errorText, h } from './dom';
 import { readMemo, rowsFromText, type MemoReport } from './memoPlans';
-import type { StaffPatch } from './staffForm';
+import type { MemoPatch as StaffPatch } from './memoPlans';
 
 const MONTH_NAME = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 const plan = (v: number | null) => (v === null ? '—' : String(v).replace('.', ','));
@@ -80,13 +80,19 @@ export function memoBlock(deps: MemoDeps): HTMLElement {
     lines.push(`Даты приёма: заполним пустые — ${r.hireFilled}${r.hireDiffers ? `; в карточке другая у ${r.hireDiffers} — не трогаем` : ''}`);
     if (r.becomeExperienced) lines.push(`С датой приёма станут опытными с первого дня (прошло больше 4 недель): ${r.becomeExperienced}`);
     if (r.rookiesWithoutDate) lines.push(`Новичков без даты приёма останется: ${r.rookiesWithoutDate} — их уровень не меняется сам, дату поставьте в таблице выше`);
-    if (r.vacancies) lines.push(`Вакансий пропущено: ${r.vacancies}`);
+    if (r.vacancies) {
+      const sum = r.vacancyPlans.reduce((a, v) => a + v.plan, 0);
+      lines.push(r.vacancyPlans.length
+        ? `Вакансий: ${r.vacancies}; с планом — ${r.vacancyPlans.length} (всего ${plan(sum)}): войдут в план группы строками «Вакансия СР…»${r.newVacancies ? `, новых строк в штате — ${r.newVacancies}` : ''}`
+        : `Вакансий: ${r.vacancies}, все без плана`);
+    }
     if (r.otherBranch) lines.push(`Строк другого филиала пропущено: ${r.otherBranch}`);
 
     const nodes: Node[] = [h('div', { role: 'status' }, ...lines.map((t) => h('p', {}, t)))];
     if (r.wrongMonth) nodes.push(h('p', { class: 'warn', 'data-memo-month': true }, `Это служебка не на ${month} — планы из неё не подойдут. Даты приёма записать можно.`));
     nodes.push(columnPicker(r));
     nodes.push(...lists(r));
+    if (r.planColumn !== null) nodes.push(totals(r));
     if (r.plans.length) nodes.push(planTable(r));
     nodes.push(...buttons(r));
     report.replaceChildren(...nodes);
@@ -119,12 +125,25 @@ export function memoBlock(deps: MemoDeps): HTMLElement {
     block('Два разных плана у одного человека — не записываем', r.conflicts, 'data-memo-conflicts');
     block('Нашли, но в столбце плана пусто', r.noPlan, 'data-memo-noplan');
     block('В служебке в другой группе — проверьте перевод', r.groupMoved.map((g) => `${g.name}: в служебке ${g.memo}, в штате ${g.staff}`), 'data-memo-moved');
-    block('В штате, но нет в служебке — план прежний (пусто — по норме уровня)',
+    block('В штате, но нет в служебке — план 0: их план внутри итога группы',
       GROUPS.flatMap((g) => {
         const names = r.missing.filter((m) => m.group === g).map((m) => m.name);
         return names.length ? [`${g}: ${names.join('; ')}`] : [];
       }), 'data-memo-missing', r.missing.length);
     return out;
+  }
+
+  /** План групп: итог служебки и сколько выйдет у нас; расхождение — красным, с подсказкой где искать. */
+  function totals(r: MemoReport): Node {
+    const rows = GROUPS.filter((g) => r.groupTotals[g] !== undefined || r.ourTotals[g]).map((g) => {
+      const memo = r.groupTotals[g];
+      const ours = r.ourTotals[g];
+      const same = memo === undefined || Math.abs(memo - ours) < 0.005;
+      return h('tr', { class: same ? '' : 'changed', 'data-memo-total': g }, h('td', {}, g), h('td', {}, memo === undefined ? '—' : plan(memo)), h('td', {}, plan(ours)),
+        h('td', {}, same ? 'сходится' : `не хватает ${plan(Math.round(((memo ?? 0) - ours) * 100) / 100)}: см. «Нет в штате»`));
+    });
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'bulk', 'data-memo-totals': true },
+      h('thead', {}, h('tr', {}, ...['Группа', 'План по служебке', 'Выйдет у нас', ''].map((t) => h('th', {}, t)))), h('tbody', {}, ...rows)));
   }
 
   function planTable(r: MemoReport): Node {
@@ -138,9 +157,9 @@ export function memoBlock(deps: MemoDeps): HTMLElement {
   function buttons(r: MemoReport): Node[] {
     const dates = r.patches.filter((p) => p.hireDate !== undefined).map((p) => ({ name: p.name, hireDate: p.hireDate }));
     const sure = h('input', { type: 'checkbox', 'data-memo-sure': true, onchange: () => { all.disabled = !r.patches.length || (r.wrongMonth && !sure.checked); } });
-    const all = h('button', { type: 'button', 'data-confirm': 'memo', disabled: !r.patches.length || r.wrongMonth, onclick: () => void run(r.patches, all) },
+    const all = h('button', { type: 'button', 'data-confirm': 'memo', disabled: !r.patches.length || r.wrongMonth, onclick: () => void run(r.patches, all, r.newVacancies) },
       `Записать планы и даты (${r.patches.length})`);
-    const onlyDates = h('button', { type: 'button', 'data-confirm': 'memo-dates', disabled: !dates.length, onclick: () => void run(dates, onlyDates) },
+    const onlyDates = h('button', { type: 'button', 'data-confirm': 'memo-dates', disabled: !dates.length, onclick: () => void run(dates, onlyDates, 0) },
       `Записать только даты приёма (${dates.length})`);
     const out: Node[] = [];
     if (r.wrongMonth) out.push(h('label', {}, sure, ` Всё равно записать планы из этой служебки на ${MONTH_NAME[Number(deps.start().slice(5, 7)) - 1]}`));
@@ -148,15 +167,16 @@ export function memoBlock(deps: MemoDeps): HTMLElement {
     return out;
   }
 
-  async function run(patches: StaffPatch[], button: HTMLButtonElement): Promise<void> {
+  async function run(patches: StaffPatch[], button: HTMLButtonElement, newVacancies: number): Promise<void> {
     button.disabled = true;
     alert.textContent = '';
     try {
       const done = await deps.write(patches);
       rows = null;
       // планы пишутся только тем, кто уже в штате, под их ФИО: новый сотрудник здесь — ошибка разбора
-      const extra = done.added ? ` Внимание: сервер добавил новых сотрудников — ${done.added}. Проверьте штат.` : '';
-      report.replaceChildren(h('div', { role: 'status' }, h('p', {}, `Записано: ${done.updated}.${extra}`)));
+      const extra = done.added > newVacancies ? ` Внимание: сервер добавил новых сотрудников — ${done.added - newVacancies}. Проверьте штат.` : '';
+      const vac = Math.min(done.added, newVacancies);
+      report.replaceChildren(h('div', { role: 'status' }, h('p', {}, `Записано: ${done.updated}${vac ? `; вакансий добавлено: ${vac}` : ''}.${extra}`)));
     } catch (e) {
       alert.textContent = errorText(e);
       button.disabled = false;

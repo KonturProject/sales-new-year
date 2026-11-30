@@ -48,6 +48,12 @@ export function isPresent(e: Employee, d: DateStr, absences: Absence[]): boolean
   return !absences.some((a) => a.employeeId === e.id && a.from <= d && (a.to === null || d <= a.to));
 }
 
+/**
+ * Вакансия служебки (решение владельца 30.11): строка штата «Вакансия СР1-1» несёт план оплат вакансии — он входит
+ * в план группы, — но людей за ней нет: нормы воронки она не добавляет, в рейтинг не попадает (скрыта из рейтинга).
+ */
+export const isVacancy = (e: Pick<Employee, 'name'>): boolean => /^вакансия(\s|$)/i.test(e.name.trim());
+
 export function countsInRating(e: Employee, d: DateStr, absences: Absence[]): boolean {
   return isPresent(e, d, absences) && !e.hiddenFromRating;
 }

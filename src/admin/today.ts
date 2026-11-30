@@ -1,3 +1,4 @@
+import { isVacancy } from '@/engine/staff';
 import { serverToday, type Snapshot } from '@/data/api';
 import { configOf } from '@/data/config';
 import { buildFacts, type Facts } from '@/data/facts';
@@ -21,7 +22,7 @@ export interface TodayTask {
  */
 export function todayTasks(s: Snapshot): TodayTask[] {
   const today = serverToday(s);
-  const active = s.staff.filter((e) => !e.fireDate || today < e.fireDate);
+  const active = s.staff.filter((e) => (!e.fireDate || today < e.fireDate) && !isVacancy(e));
   if (!active.length) return [{ done: false, text: 'Штата нет: Импорт → воронка, из неё добавятся сотрудники' }];
   const tasks: TodayTask[] = [{ done: true, text: `Штат: ${active.length}` }];
   const undated = active.filter((e) => e.baseLevel !== 'experienced' && !e.hireDate).length;

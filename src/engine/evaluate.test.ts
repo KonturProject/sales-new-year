@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { novemberConfig as cfg } from './testkit';
 import { evaluateDay, groupPlan, paymentPlanCents, type FunnelDay } from './evaluate';
-import type { Absence, Employee } from './staff';
+import { isVacancy, type Absence, type Employee } from './staff';
 
 const emp = (id: string, o: Partial<Employee> = {}): Employee => ({
   id, name: id, shortName: id, group: 'СР1', hireDate: null, fireDate: null,
@@ -172,5 +172,21 @@ describe('личный план оплат на месяц: × 105% по раб�
   test('сумма дробных сотых — целые сотые: восемь планов по 5 дают ровно 42 оплаты', () => {
     const eight = Array.from({ length: 8 }, (_, i) => emp(`p${i}`, { paymentPlan: 5 }));
     expect(groupPlan('СР1', D, eight, [], () => cfg, cfg).gameCents).toBe(4200);
+  });
+});
+
+describe('вакансии служебки (решение владельца 30.11): в плане оплат группы есть, в нормах воронки — нет', () => {
+  const people = [emp('a', { group: 'СР1', paymentPlan: 6 }), emp('v', { name: 'Вакансия СР1-1', group: 'СР1', paymentPlan: 2, hiddenFromRating: true })];
+  test('план оплат группы на день включает вакансию', () => {
+    const d = cfg.startDate;
+    expect(paymentPlanCents('СР1', d, people, [], cfg)).toBeCloseTo(paymentPlanCents('СР1', d, [people[0]!], [], cfg) * (8 / 6), 6);
+  });
+  test('нормы воронки вакансия не добавляет', () => {
+    const d = cfg.startDate;
+    expect(evaluateDay('СР1', d, people, [], [], cfg)).toEqual(evaluateDay('СР1', d, [people[0]!], [], [], cfg));
+  });
+  test('isVacancy — по имени «Вакансия …»', () => {
+    expect(isVacancy(people[1]!)).toBe(true);
+    expect(isVacancy(people[0]!)).toBe(false);
   });
 });

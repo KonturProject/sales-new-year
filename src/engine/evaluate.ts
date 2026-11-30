@@ -1,6 +1,6 @@
 import { workingDaysBetween } from './calendar';
 import type { Config } from './config';
-import { groupOn, isPresent, levelOn, type Absence, type Employee } from './staff';
+import { groupOn, isPresent, isVacancy, levelOn, type Absence, type Employee } from './staff';
 import type { DateStr, GroupCode } from './types';
 
 /** Показатели воронки сотрудника за день: качественные счета и разговоры от 20 минут. */
@@ -27,7 +27,8 @@ export interface DayResult {
 export function evaluateDay(
   group: GroupCode, date: DateStr, staff: Employee[], absences: Absence[], funnel: FunnelDay[], cfg: Config,
 ): DayResult {
-  const present = staff.filter((e) => groupOn(e, date) === group && isPresent(e, date, absences));
+  // вакансия служебки несёт только план оплат: норм воронки за ней нет
+  const present = staff.filter((e) => groupOn(e, date) === group && isPresent(e, date, absences) && !isVacancy(e));
   // нормы дробные (до 0,01): копим в целых сотых, чтобы 0,1 + 0,2 не давали ошибок округления
   let qualityCents = 0, longCents = 0, factQuality = 0, factLong = 0;
   for (const e of present) {

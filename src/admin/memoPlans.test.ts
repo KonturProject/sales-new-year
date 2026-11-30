@@ -47,7 +47,8 @@ describe('readMemo: планы из служебки', () => {
       { name: 'Гаммов Опыт Опытович', group: 'СР3', plan: 2, was: null },
       { name: 'Дельтов Пример Примерович', group: 'СР3', plan: 6, was: null },
     ]);
-    expect(r.patches.every((p) => staff.some((e) => e.name === p.name))).toBe(true);
+    // кроме вакансий, все записи — под именем из штата: незнакомое ФИО setStaff добавил бы новым сотрудником
+    expect(r.patches.filter((p) => !p.name.startsWith('Вакансия')).every((p) => staff.some((e) => e.name === p.name))).toBe(true);
   });
 
   test('строки групп, вакансии и итоги не становятся людьми', () => {
@@ -135,6 +136,42 @@ describe('rowsFromText: таблица, вставленная из Excel', () =
     expect(rows).toEqual([['Группа', '', 'Дата приема', 'План, шт.'], ['1', 'Альфов Тест Тестович', '09.12.2025', '5,5']]);
     const r = readMemo(rows, staff, { start: START });
     expect(r.plans).toEqual([{ name: 'Альфов Тест Тестович', group: 'СР2', plan: 5.5, was: null }]);
-    expect(r.patches).toEqual([{ name: 'Альфов Тест Тестович', paymentPlan: 5.5, hireDate: '2025-12-09' }]);
+    expect(r.patches.find((p) => p.name === 'Альфов Тест Тестович')).toEqual({ name: 'Альфов Тест Тестович', paymentPlan: 5.5, hireDate: '2025-12-09' });
+  });
+});
+
+describe('вакансии и план группы = итог служебки (решение владельца 30.11)', () => {
+  test('вакансия с планом — строка штата «Вакансия СР2-1»: план в плане группы, скрыта из рейтинга; без плана — нет', () => {
+    const r = readMemo([...memo, ['', 'Вакансия', '', '', '', '', 0]], staff, { start: START });
+    expect(r.vacancyPlans).toEqual([{ group: 'СР2', plan: 2 }]);
+    expect(r.patches.find((p) => p.name === 'Вакансия СР2-1')).toEqual({
+      name: 'Вакансия СР2-1', group: 'СР2', baseLevel: 'experienced', paymentPlan: 2, hiddenFromRating: true, hiddenReason: 'вакансия по служебке',
+    });
+    expect(r.newVacancies).toBe(1);
+  });
+
+  test('кого нет в служебке — план 0: их план внутри итога группы', () => {
+    const r = readMemo(memo, staff, { start: START });
+    expect(r.patches.find((p) => p.name === 'Эпсилонов Новый Новович')).toEqual({ name: 'Эпсилонов Новый Новович', paymentPlan: 0 });
+    expect(r.patches.some((p) => p.name === 'Ушедший Старый Старович')).toBe(false);
+  });
+
+  test('итоги групп: по служебке и сколько выйдет у нас', () => {
+    const r = readMemo(memo, staff, { start: START });
+    expect(r.groupTotals).toEqual({ СР2: 50, СР3: 40 });
+    expect(r.ourTotals).toMatchObject({ СР2: 13.5, СР3: 8 });
+  });
+
+  test('повторная загрузка: те же вакансии обновляются, лишние получают план 0', () => {
+    const withVac = [...staff,
+      emp('v1', 'Вакансия СР2-1', 'СР2', { paymentPlan: 1, hiddenFromRating: true }),
+      emp('v2', 'Вакансия СР2-2', 'СР2', { paymentPlan: 2, hiddenFromRating: true })];
+    const r = readMemo(memo, withVac, { start: START });
+    expect(r.patches.filter((p) => p.name.startsWith('Вакансия'))).toEqual([
+      { name: 'Вакансия СР2-1', paymentPlan: 2 },
+      { name: 'Вакансия СР2-2', paymentPlan: 0 },
+    ]);
+    expect(r.newVacancies).toBe(0);
+    expect(r.missing.some((m) => m.name.startsWith('Вакансия'))).toBe(false);
   });
 });

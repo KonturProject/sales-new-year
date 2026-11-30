@@ -1,4 +1,4 @@
-import { groupOn, levelOn, normalizeName, type Employee } from '@/engine/staff';
+import { groupOn, isVacancy as isVacancyRow, levelOn, normalizeName, type Employee } from '@/engine/staff';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { StaffPatch } from './staffForm';
 
@@ -7,7 +7,14 @@ import type { StaffPatch } from './staffForm';
  * вида «…_Тверь_СР2_…» с планом группы, под ней люди (номер, ФИО, дата приёма, стаж, план), «Вакансия», итоги внизу.
  * Разбор — по содержимому строк: человек — строка, где ФИО совпало со штатом; строка группы и итоги людьми не становятся.
  * Пишем только тех, кто уже в штате, и под именем из штата: `setStaff` добавил бы незнакомое ФИО новым сотрудником.
+ * План группы = итог служебки (решение владельца 30.11): вакансии с планом становятся строками штата «Вакансия СР1-1»
+ * (план в плане группы, норм воронки и рейтинга нет — `isVacancy` движка), кого нет в служебке — план 0.
  */
+
+/** Запись `setStaff` от служебки: новой вакансии нужна группа и уровень. */
+export type MemoPatch = StaffPatch & { group?: GroupCode };
+export const VACANCY_REASON = 'вакансия по служебке';
+const vacancyName = (g: GroupCode, i: number) => `Вакансия ${g}-${i}`;
 
 /** Филиал игры: если у групп служебки указан город, группы других городов пропускаются. */
 const CITY = 'Тверь';
@@ -49,14 +56,27 @@ export interface MemoReport {
   rookiesWithoutDate: number;
   /** новичков, которые с датой из служебки к старту уже опытные (правило 2+2 недели) */
   becomeExperienced: number;
-  /** тело `setStaff`: только изменения, ключ — ФИО из штата */
-  patches: StaffPatch[];
+  /** вакансии с планом по группам, в порядке служебки */
+  vacancyPlans: { group: GroupCode; plan: number }[];
+  /** сколько строк вакансий добавится в штат (остальные уже есть и обновятся) */
+  newVacancies: number;
+  /** итог группы из строки группы служебки */
+  groupTotals: Partial<Record<GroupCode, number>>;
+  /** план группы на месяц после записи: люди из служебки + вакансии (кого нет в служебке — 0) */
+  ourTotals: Record<GroupCode, number>;
+  /** тело `setStaff`: только изменения, ключ — ФИО из штата (у новой вакансии — её имя) */
+  patches: MemoPatch[];
 }
 
 const cellText = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const words = (s: string): string[] => normalizeName(s).split(' ').filter(Boolean);
 const looksLikeName = (s: string): boolean => /^[А-ЯЁ][а-яё-]+(\s+[А-ЯЁ][а-яё.-]*){1,3}$/.test(s);
 const isVacancy = (s: string): boolean => /^ваканс/i.test(s);
+/** Итог группы: любое число (у группы бывает больше 50). */
+const numberOf = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.trim().replace(',', '.')) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
 const ruNumber = (n: number): string => String(n).replace('.', ',');
 
 /** Серийная дата Excel → `yyyy-MM-dd`, как `excelDate` в `@/import/xlsx` (тот модуль тянет библиотеку xlsx в чанк админки). */
@@ -103,9 +123,11 @@ export function rowsFromText(text: string): string[][] {
 export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: DateStr; planColumn?: number | null }): MemoReport {
   const { start } = opts;
   const active = staff.filter((e) => !e.fireDate || e.fireDate >= start);
+  // люди — без строк вакансий: вакансии служебки сверяются по номеру в группе, а не по ФИО
+  const people = active.filter((e) => !isVacancyRow(e));
   const index = (key: (w: string[]) => string) => {
     const m = new Map<string, Employee[]>();
-    for (const e of active) {
+    for (const e of people) {
       const k = key(words(e.name));
       m.set(k, [...(m.get(k) ?? []), e]);
     }
@@ -157,6 +179,8 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
   const ambiguous: string[] = [];
   const columns = new Map<number, MemoColumn>();
   let vacancies = 0;
+  const vacancyPlans: MemoReport['vacancyPlans'] = [];
+  const groupTotals: MemoReport['groupTotals'] = {};
   let otherBranch = 0;
   let group: GroupCode | null = null;
   let other = false;
@@ -167,6 +191,8 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
       const code = GROUPS.find((g) => g === label.code) ?? null;
       other = code === null || (cityGiven && !label.label.includes(CITY));
       group = other ? null : code;
+      const total = planColumn === null ? null : numberOf(row[planColumn]);
+      if (group && total !== null) groupTotals[group] = total;
       continue;
     }
     if (row.every((v) => v === '' || v === null || v === undefined)) continue;
@@ -186,7 +212,11 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
       if (at < 0) continue;
       const text = cellText(row[at]);
       const plan = planColumn === null ? row.slice(at + 1).some((v) => planOf(v) !== null) : planOf(row[planColumn]) !== null;
-      if (isVacancy(text)) vacancies++;
+      if (isVacancy(text)) {
+        vacancies++;
+        const p = planColumn === null ? null : planOf(row[planColumn]);
+        if (group && p) vacancyPlans.push({ group, plan: p });
+      }
       else if (plan && row !== header) {
         const same = bySurname.get(words(text)[0] ?? '') ?? [];
         unknown.push({ text, hint: same.length === 1 ? same[0]!.name : null });
@@ -219,7 +249,7 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
   const noPlan: string[] = [];
   const conflicts: string[] = [];
   const groupMoved: MemoReport['groupMoved'] = [];
-  const patches: StaffPatch[] = [];
+  const patches: MemoPatch[] = [];
   const filled = new Set<string>();
   let becomeExperienced = 0;
   let hireDiffers = 0;
@@ -251,6 +281,35 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
     if (Object.keys(patch).length > 1) patches.push(patch);
   }
 
+  const missing = people.filter((e) => !seen.has(e.id));
+  let newVacancies = 0;
+  const ourTotals = Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
+  if (planColumn !== null) {
+    // кого нет в служебке — план 0: их план уже внутри итога группы (решение владельца 30.11). Кроме подсказок к
+    // ненайденным ФИО: это, скорее всего, тот же человек с опечаткой — ему план ставят руками, ноль его затёр бы
+    const hinted = new Set(unknown.map((u) => u.hint).filter((h): h is string => h !== null));
+    for (const e of missing) if (!hinted.has(e.name) && (e.paymentPlan ?? null) !== 0) patches.push({ name: e.name, paymentPlan: 0 });
+    for (const g of GROUPS) {
+      const mine = vacancyPlans.filter((v) => v.group === g);
+      const existing = active.filter((e) => isVacancyRow(e) && e.group === g);
+      const named = new Set<string>();
+      mine.forEach((v, i) => {
+        const name = vacancyName(g, i + 1);
+        named.add(normalizeName(name));
+        const had = existing.find((e) => normalizeName(e.name) === normalizeName(name));
+        if (had) {
+          if ((had.paymentPlan ?? null) !== v.plan) patches.push({ name: had.name, paymentPlan: v.plan });
+        } else {
+          newVacancies++;
+          patches.push({ name, group: g, baseLevel: 'experienced', paymentPlan: v.plan, hiddenFromRating: true, hiddenReason: VACANCY_REASON });
+        }
+      });
+      // прошлые вакансии, которых в этой служебке нет, — план 0
+      for (const e of existing) if (!named.has(normalizeName(e.name)) && (e.paymentPlan ?? null) !== 0) patches.push({ name: e.name, paymentPlan: 0 });
+      ourTotals[g] = Math.round((plans.filter((p) => p.group === g).reduce((s, p) => s + p.plan, 0) + mine.reduce((s, v) => s + v.plan, 0)) * 100) / 100;
+    }
+  }
+
   return {
     period,
     wrongMonth,
@@ -263,11 +322,15 @@ export function readMemo(rows: unknown[][], staff: Employee[], opts: { start: Da
     unknown,
     vacancies,
     otherBranch,
-    missing: active.filter((e) => !seen.has(e.id)).map((e) => ({ name: e.name, group: groupOn(e, start) })),
+    missing: missing.map((e) => ({ name: e.name, group: groupOn(e, start) })),
+    vacancyPlans,
+    newVacancies,
+    groupTotals,
+    ourTotals,
     groupMoved,
     hireFilled: filled.size,
     hireDiffers,
-    rookiesWithoutDate: active.filter((e) => e.baseLevel !== 'experienced' && !e.hireDate && !filled.has(e.id)).length,
+    rookiesWithoutDate: people.filter((e) => e.baseLevel !== 'experienced' && !e.hireDate && !filled.has(e.id)).length,
     becomeExperienced,
     patches,
   };
