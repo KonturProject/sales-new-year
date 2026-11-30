@@ -9,7 +9,8 @@ import type { Mascot, Token } from '../Mascot';
 import type { Planned } from '../queue';
 import { hasFrame, TEX } from '../textures';
 import { houseScene } from './house';
-import { namePlate, tween, wait, type SceneKit } from './kit';
+import { shopDialog } from '../dialog';
+import { bubble, namePlate, tween, wait, type SceneKit } from './kit';
 
 type Mode = Planned['mode'];
 
@@ -63,7 +64,7 @@ async function fullToy(kit: SceneKit, h: Hung, price: number): Promise<void> {
   rig.look(m.x, m.y - 150, 1.8, 2.6);
   await wait(scene, 900);
   await m.hop(54, t);
-  await shopVisit(kit, m, t, price);
+  await shopVisit(kit, m, t, price, h.purchaseId);
   if (!m.owns(t)) return;
   // к ёлке с коробкой
   rig.follow(m, 1.7);
@@ -91,8 +92,8 @@ async function fullToy(kit: SceneKit, h: Hung, price: number): Promise<void> {
   await wait(scene, 1400);
 }
 
-/** Прилавок: Круэлла встречает, монетки летят, коробка прилетает в руки. */
-async function shopVisit(kit: SceneKit, m: Mascot, t: Token, price: number, art = 'gift-m'): Promise<void> {
+/** Прилавок: маскот делится хорошей новостью, Валя-Круэлла радуется и подпрыгивает, монетки летят, коробка в руки. */
+async function shopVisit(kit: SceneKit, m: Mascot, t: Token, price: number, seed: number, art = 'gift-m'): Promise<void> {
   const { scene, rig, weather, lead } = kit;
   rig.follow(m, 1.75);
   await m.go(pts(TO_SHOP[m.group]), 545, t);
@@ -101,8 +102,18 @@ async function shopVisit(kit: SceneKit, m: Mascot, t: Token, price: number, art 
   m.pose(POSE.joy);
   const c = P(...SHOP.counter);
   rig.look(c.x, c.y + 20, 2, 2.6);
+  // разговор: реплики по номеру покупки — на всех экранах одинаковые
+  const talk = shopDialog(seed);
+  // гость левее, хозяйка правее и после гостя: пузыри не наезжают друг на друга
+  bubble(scene, m.x - 40, m.y - 250, talk.guest, 1300);
+  await wait(scene, 1500);
+  if (!m.owns(t)) return;
+  const host = P(...SHOP.lead);
   lead.pose('wave');
-  await wait(scene, 380);
+  bubble(scene, host.x + 30, host.y - 236, talk.host, 1900);
+  await lead.joy();
+  lead.pose('wave');
+  await wait(scene, 700);
   for (let i = 0; i < Math.min(6, price); i++) {
     const coin = scene.add.image(m.x, m.y - 130, 'coin').setScale(0.85).setDepth(DEPTH.fx);
     scene.tweens.add({ targets: coin, x: c.x, y: { value: c.y - 10, ease: 'Back.in' }, scale: 0.45, duration: 520, delay: i * 110, onComplete: () => coin.destroy() });
@@ -197,7 +208,7 @@ async function giftScene(kit: SceneKit, p: Purchase, price: number, mode: Mode):
   const t = m.own();
   rig.look(m.x, m.y - 150, 1.8, 2.6);
   await wait(scene, 700);
-  await shopVisit(kit, m, t, price, art);
+  await shopVisit(kit, m, t, price, p.id, art);
   if (!m.owns(t)) return;
   rig.follow(m, 1.6);
   await m.go([...pts(TO_TREE), { x: spot.x - 70, y: spot.y + 20 }], 510, t);

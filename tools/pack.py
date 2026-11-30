@@ -121,13 +121,14 @@ def icon(key, im, size=112):
 
 
 # ---------------------------------------------------------------- маскоты
-MASCOT = {'sr1': 'lion-sheet-001', 'sr2': 'sheet-sr2-001', 'sr3': 'sheet-sr3-001', 'sr5': 'sheet-sr5-001', 'sr6': 'sheet-sr6-001', 'sr9': 'sheet-sr9-001'}
+MASCOT = {'sr1': 'lion-sheet-001', 'sr2': 'sheet-sr2-001', 'sr3': 'grinch-redhat-a2', 'sr5': 'sheet-sr5-001', 'sr6': 'sheet-sr6-001', 'sr9': 'sheet-sr9-001'}
 for key, job in MASCOT.items():
     im = sheet(job)
     cells = figure_cells(grid(im, 4, 2), 4, 4, airborne=(6,))
     if key == 'sr5' and (solo := sheet('yoda-002')):
         cells[4] = figure_cells([clean(solo)], 1, 0)[0]
-    if key == 'sr3' and (extra := sheet('grinch-002')):
+    # СР3: листы с красной шапкой (замечание РГ 30.11), перерисованы Codex из sheet-sr3-001 и grinch-002
+    if key == 'sr3' and (extra := sheet('grinch-redhat-b')):
         more = figure_cells(grid(extra, 4, 2), 4, 7)
         cells[4] = more[6]  # стоит со снежкометалкой
         cells += more

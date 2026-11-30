@@ -40,7 +40,7 @@ const steps = (page, ms) => page.evaluate((t) => new Promise((done) => {
   const f0 = sq.ticks;
   setTimeout(() => done(((sq.ticks - f0) * 1000) / t), t);
 }), ms);
-const settled = (page) => page.waitForFunction(() => !window.__square.busy && Object.values(window.__square.kit.mascots).every((m) => m.atHome), null, { timeout: 60_000 });
+const settled = (page) => page.waitForFunction(() => window.__square.settledForChecks, null, { timeout: 60_000 });
 const replay = (page) => page.evaluate(() => {
   const s = window.__square.prev.snapshot;
   const now = window.__square.kit.now();

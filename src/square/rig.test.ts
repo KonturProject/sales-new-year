@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { H, W } from './layout';
-import { MAX_ZOOM, Rig } from './rig';
+import { MAX_ZOOM, planRect, Rig } from './rig';
 
 const cam = () => {
   const c = { zoom: 1, cx: 0, cy: 0, setZoom(z: number) { c.zoom = z; return c; }, centerOn(x: number, y: number) { c.cx = x; c.cy = y; return c; } };
@@ -13,14 +13,36 @@ describe('Rig: камера площади', () => {
     const c = cam();
     const r = new Rig(c, () => ({ width: 1920, height: 1080 }));
     settle(r);
-    expect(c.zoom).toBeCloseTo(Math.max(1920 / W, 1080 / H), 3);
+    expect(c.zoom).toBeCloseTo(Math.min(1920 / W, 1080 / H), 3);
     expect(c.cx).toBeCloseTo(W / 2, 0);
+  });
+
+  test('широкое низкое окно ноутбука: площадь целиком, поля по бокам, ничего не срезано', () => {
+    const c = cam();
+    const r = new Rig(c, () => ({ width: 1604, height: 760 }));
+    settle(r);
+    expect(c.zoom).toBeCloseTo(760 / H, 4);
+    expect(c.cx).toBeCloseTo(W / 2, 0);
+    expect(c.cy).toBeCloseTo(H / 2, 0);
+    const rect = planRect(1604, 760);
+    expect(rect.top).toBeCloseTo(0, 3);
+    expect(rect.bottom).toBeCloseTo(0, 3);
+    expect(rect.left).toBeCloseTo((1604 - W * (760 / H)) / 2, 3);
+    expect(rect.right).toBeCloseTo(rect.left, 3);
+  });
+
+  test('окно 4:3: площадь по ширине, сверху и снизу поля', () => {
+    const rect = planRect(1024, 768);
+    expect(rect.left).toBeCloseTo(0, 3);
+    expect(rect.right).toBeCloseTo(0, 3);
+    expect(rect.top).toBeGreaterThan(0);
+    expect(rect.top + rect.bottom + H * (1024 / W)).toBeCloseTo(768, 3);
   });
 
   test(`наезд не больше ×${MAX_ZOOM} от общего плана`, () => {
     const c = cam();
     const r = new Rig(c, () => ({ width: 1920, height: 1080 }));
-    const fit = Math.max(1920 / W, 1080 / H);
+    const fit = Math.min(1920 / W, 1080 / H);
     r.look(1000, 800, 2.6);
     settle(r);
     expect(c.zoom).toBeCloseTo(fit * MAX_ZOOM, 3);

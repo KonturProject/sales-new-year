@@ -13,7 +13,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 
 /* Резная вывеска: дерево, тонкое золото, шапка снега */
 .sign {
-  position: fixed; top: 24px; right: 20px; z-index: 2;
+  position: fixed; top: calc(var(--pic-top, 0px) + 24px); right: calc(var(--pic-right, 0px) + 20px); z-index: 2;
   padding: 10px 22px 13px; text-align: center; pointer-events: none;
   background: linear-gradient(#5a3723, var(--wood-2)); border: 2px solid var(--gold); border-radius: 14px;
   box-shadow: 0 6px 0 #1c1009;
@@ -39,14 +39,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 
 /* Строка свежести внизу, мелко */
 .fresh {
-  position: fixed; right: 16px; bottom: 10px; z-index: 2; pointer-events: none; text-align: right;
+  position: fixed; right: calc(var(--pic-right, 0px) + 16px); bottom: calc(var(--pic-bottom, 0px) + 10px); z-index: 2; pointer-events: none; text-align: right;
   font-size: clamp(12px, 0.8vw, 15px); font-weight: 700; color: #fff3dccc;
   text-shadow: 0 1px 3px #141a3a, 0 0 6px #141a3a;
 }
 
 /* Надпись состояния: до старта, выходной, после игры, ключ */
 .state {
-  position: fixed; left: 50%; top: 9%; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  position: fixed; left: 50%; top: calc(var(--pic-top, 0px) + 9vh); transform: translateX(-50%); z-index: 3; pointer-events: none;
   padding: 14px 30px 16px; text-align: center; max-width: min(92vw, 760px);
   background: linear-gradient(#5a3723, var(--wood-2)); border: 2px solid var(--gold); border-radius: 16px; box-shadow: 0 6px 0 #1c1009;
 }
@@ -56,7 +56,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .state[data-kind='key'], .state[data-kind='loading'], .state[data-kind='unset'] { top: 40%; }
 
 .offline {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 3; pointer-events: none;
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--pic-bottom, 0px) + 10px); z-index: 3; pointer-events: none;
   padding: 4px 12px; border-radius: 10px; background: #8a2c22e6; color: #fff3dc; font-size: clamp(12px, 0.8vw, 15px); font-weight: 800;
 }
 
@@ -67,7 +67,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 
 /* Свиток у нижнего края: выезжает на 15 с; ёлку и таблички не закрывает */
 .scroll {
-  position: fixed; left: 50%; bottom: 1.2vh; z-index: 2; pointer-events: none;
+  position: fixed; left: 50%; bottom: calc(var(--pic-bottom, 0px) + 1.2vh); z-index: 2; pointer-events: none;
   width: min(40vw, 760px); padding: 0.7vw 1.4vw 0.8vw;
   background: linear-gradient(#fff6e2, #f1dfb8); color: #3a2414; border: 2px solid var(--gold); border-radius: 12px;
   box-shadow: 0 6px 0 #1c1009, inset 0 0 0 4px #f8ecd0;

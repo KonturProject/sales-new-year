@@ -46,7 +46,7 @@ async function scenario(name, viewport, fn) {
 
 const ready = (page) => page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
 const settled = (page, timeout = 45_000) => page.waitForFunction(
-  () => !window.__square.busy && Object.values(window.__square.kit.mascots).every((m) => m.atHome), null, { timeout },
+  () => window.__square.settledForChecks, null, { timeout },
 );
 
 /** Места внутри контура ёлки; таблички — прямоугольники в мире; вывеска и строка свежести — тоже в мире. */

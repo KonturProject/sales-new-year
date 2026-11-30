@@ -68,6 +68,18 @@ export function say(scene: Phaser.Scene, x: number, y: number, text: string, ms 
   scene.tweens.add({ targets: t, alpha: 0, delay: ms, duration: 400, onComplete: () => t.destroy() });
 }
 
+/** Пузырь реплики над головой персонажа (низ пузыря — `y`): светлый, с хвостиком вниз, сам исчезает через `ms`. */
+export function bubble(scene: Phaser.Scene, x: number, y: number, text: string, ms = 2000): void {
+  const t = scene.add.text(x, y - 12, text, {
+    fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '30px', fontStyle: '900', color: '#4a2c1c',
+    backgroundColor: '#fff6e2', padding: { x: 16, y: 8 }, resolution: 1.5,
+  }).setOrigin(0.5, 1).setDepth(DEPTH.top).setAlpha(0).setScale(0.6);
+  const tail = scene.add.triangle(x, y - 6, 0, 0, 22, 0, 6, 16, 0xfff6e2).setOrigin(0.5, 0).setDepth(DEPTH.top).setAlpha(0);
+  scene.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 260, ease: 'Back.out' });
+  scene.tweens.add({ targets: tail, alpha: 1, duration: 260 });
+  scene.tweens.add({ targets: [t, tail], alpha: 0, delay: ms, duration: 300, onComplete: () => { t.destroy(); tail.destroy(); } });
+}
+
 /** Плашка над игрушкой: «Фамилия И.» на 3 секунды. */
 export function namePlate(scene: Phaser.Scene, x: number, y: number, text: string): void {
   const t = scene.add.text(x, y - 34, text, {

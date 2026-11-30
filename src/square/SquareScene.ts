@@ -69,6 +69,7 @@ export class SquareScene extends Phaser.Scene {
   /** Гринч на экране: сцены меняют его в момент действия; когда очередь пуста — ровно по фактам */
   private grinchShown: GrinchState | null = null;
   private scrollN = 0;
+  private life!: Life;
   private scrollTimer: Phaser.Time.TimerEvent | null = null;
 
   constructor(private readonly feed: Feed, private readonly hud: Hud) {
@@ -97,7 +98,7 @@ export class SquareScene extends Phaser.Scene {
       shownGrinch: () => this.grinchShown ?? this.prev!.grinch,
       now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
     };
-    new Life(this.kit, () => !this.director.busy && this.prev !== null);
+    this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
     this.director = new Director((p) => this.play(p), () => this.settle());
     reloadLost(this, (keys) => {
@@ -113,6 +114,11 @@ export class SquareScene extends Phaser.Scene {
   }
 
   /** Новый снимок, связь или тик часов: пересчитать вид и поставить сцены разницы в очередь. */
+  /** Для проверок: сцен нет, каждый маскот дома или занят жизнью площади (каток, гости, снежки). */
+  get settledForChecks(): boolean {
+    return !this.director.busy && Object.values(this.kit.mascots).every((m) => m.atHome || this.life.holds(m));
+  }
+
   private refresh(): void {
     const now = this.feed.now() ?? this.snapshot?.serverNow ?? null;
     const st = screenState({ snapshot: this.snapshot, link: this.link, nowIso: now, unset: this.feed.unset });
@@ -184,7 +190,11 @@ export class SquareScene extends Phaser.Scene {
   private async play(p: Planned): Promise<void> {
     const e = p.event;
     if (e.kind === 'purchase') await purchaseScene(this.kit, e.purchase, e.slot, p.mode);
-    else if (e.kind === 'payment') await paymentScene(this.kit, e.group);
+    else if (e.kind === 'payment') {
+      await paymentScene(this.kit, e.group);
+      // соседи поздравляют, гость приходит кружиться — как только площадь свободна (замечание РГ 30.11)
+      this.life.celebrate(e.group);
+    }
     else if (e.kind === 'tier') await tierScene(this.kit, e.tier);
     else if (e.kind === 'week') await weekScene(this.kit, e.n, e.winners);
     else if (e.kind === 'morning') await morningScene(this.kit, e.flakes, e.keys);

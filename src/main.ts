@@ -10,6 +10,7 @@ import { DEMOS, demoSnapshot, type DemoName } from '@/demo/demo';
 import { createHud } from '@/hud/hud';
 import { startStats } from '@/hud/stats';
 import { SquareScene, type Feed } from '@/square/SquareScene';
+import { planRect } from '@/square/rig';
 
 const query = new URLSearchParams(location.search);
 const low = query.get('quality') === 'low';
@@ -95,7 +96,16 @@ async function start(): Promise<void> {
     fps: { target: 60, limit: 60 },
     scene: new SquareScene(feedFor(), hud),
   });
-  addEventListener('resize', () => phaser.scale.resize(innerWidth * dpr, innerHeight * dpr));
+  // вывеска, свиток и строка свежести стоят у краёв картинки, а не окна: на широком окне по бокам поля
+  const placeHud = () => {
+    const r = planRect(innerWidth, innerHeight);
+    for (const [k, v] of Object.entries(r)) document.documentElement.style.setProperty(`--pic-${k}`, `${Math.max(0, Math.round(v))}px`);
+  };
+  placeHud();
+  addEventListener('resize', () => {
+    phaser.scale.resize(innerWidth * dpr, innerHeight * dpr);
+    placeHud();
+  });
   if (query.has('stats')) startStats(phaser);
   watchBuild((b) => reloadForBuild(b));
 }

@@ -7,6 +7,9 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 type Flake = Phaser.GameObjects.Image & { v: number; w: number; p: number; sw: number };
 
 /** Снег (всегда, лёгкий), дым из труб, свет окон и фонарей с мерцанием, цвет суток умножением на всю сцену. */
+/** На сколько снег выходит за площадь с каждой стороны: на полях широкого окна тоже идёт снег. */
+const SNOW_SIDE = W * 0.2;
+
 export class Weather {
   private readonly flakes: Flake[] = [];
   private readonly halos: Phaser.GameObjects.Image[] = [];
@@ -19,9 +22,10 @@ export class Weather {
     for (const [x, y] of WINDOWS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(0.72 * TEXEL.halo).setData('k', 0.34)); }
     for (const h of this.halos) h.setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.halo);
     this.tint = scene.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 1).setDepth(DEPTH.tint).setBlendMode(Phaser.BlendModes.MULTIPLY);
-    for (let i = 0; i < (low ? 160 : 480); i++) {
+    // снег шире площади: на широком окне по бокам поля, и они тоже в снегу (плотность та же — снежинок больше)
+    for (let i = 0; i < (low ? 224 : 672); i++) {
       const near = i % 9 === 0;
-      const f = scene.add.image(rnd(-60, W + 60), rnd(-40, H), 'flake').setDepth(DEPTH.snow)
+      const f = scene.add.image(rnd(-SNOW_SIDE, W + SNOW_SIDE), rnd(-40, H), 'flake').setDepth(DEPTH.snow)
         .setScale(near ? rnd(0.48, 0.8) : rnd(0.18, 0.42)).setAlpha(near ? 0.75 : rnd(0.55, 0.95)) as Flake;
       f.v = near ? rnd(105, 150) : rnd(42, 92);
       f.w = rnd(0.5, 1.3);
@@ -92,7 +96,7 @@ export class Weather {
     for (const f of this.flakes) {
       f.y += f.v * s;
       f.x += Math.sin(t * f.w + f.p) * f.sw * s - 12 * s;
-      if (f.y > H + 20) { f.y = -20; f.x = rnd(-40, W + 60); }
+      if (f.y > H + 20) { f.y = -20; f.x = rnd(-SNOW_SIDE, W + SNOW_SIDE); }
     }
   }
 }

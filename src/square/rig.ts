@@ -3,6 +3,23 @@ import { H, W } from './layout';
 /** Наезд камеры — не больше ×2 от общего плана: дальше картинка площади мылится. */
 export const MAX_ZOOM = 2.0;
 
+/** Масштаб общего плана: площадь всегда видна целиком; лишнее место окна — поля цвета ночи по бокам или сверху и снизу. */
+export const fitScale = (width: number, height: number): number => Math.min(width / W, height / H);
+
+/** Центр кадра по высоте: при полях сверху и снизу площадь чуть выше середины — внизу место для свитка и строки свежести. */
+const centerY = (height: number, zoom: number): number => {
+  const hh = height / 2 / zoom;
+  return hh * 2 >= H ? H / 2 + (hh - H / 2) * 0.35 : H / 2;
+};
+
+/** Где площадь лежит в окне на общем плане: отступы от краёв окна (в тех же единицах, что и размер окна). Для HUD. */
+export function planRect(width: number, height: number): { left: number; top: number; right: number; bottom: number } {
+  const zoom = fitScale(width, height);
+  const left = width / 2 - (W / 2) * zoom;
+  const top = height / 2 - centerY(height, zoom) * zoom;
+  return { left, top, right: width - left - W * zoom, bottom: height - top - H * zoom };
+}
+
 export interface CameraLike {
   setZoom(z: number): unknown;
   centerOn(x: number, y: number): unknown;
@@ -15,7 +32,7 @@ export interface Followed {
 
 /**
  * Камера площади: общий план, «посмотреть на точку», «следить за маскотом». Движение мягкое (экспонента с жёсткостью
- * `stiff`), площадь всегда заполняет экран, за края камера не выезжает.
+ * `stiff`), на общем плане площадь видна целиком, при наезде камера не выезжает за её края.
  */
 export class Rig {
   private x = W / 2;
@@ -30,10 +47,9 @@ export class Rig {
 
   constructor(private readonly cam: CameraLike, private readonly size: () => { width: number; height: number }) {}
 
-  /** Масштаб общего плана: узкое окно — вся площадь по ширине, иначе площадь заполняет экран. */
   fit(): number {
     const { width, height } = this.size();
-    return width / height < 1.5 ? width / W : Math.max(width / W, height / H);
+    return fitScale(width, height);
   }
 
   wide(stiff = 1.5): void {
@@ -78,7 +94,7 @@ export class Rig {
     const hw = width / 2 / zoom;
     const hh = height / 2 / zoom;
     const cx = hw * 2 >= W ? W / 2 : Math.min(Math.max(this.x, hw), W - hw);
-    const cy = hh * 2 >= H ? H / 2 + (hh - H / 2) * 0.35 : Math.min(Math.max(this.y, hh), H - hh);
+    const cy = hh * 2 >= H ? centerY(height, zoom) : Math.min(Math.max(this.y, hh), H - hh);
     this.cam.setZoom(zoom);
     this.cam.centerOn(cx, cy);
   }
