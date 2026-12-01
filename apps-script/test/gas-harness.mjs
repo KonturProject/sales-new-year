@@ -142,12 +142,14 @@ export function loadBackend({ startAt = Date.parse('2026-12-12T10:00:00+03:00'),
   if (screenKey) props.set('SCREEN_KEY', screenKey);
   let opened = 0;
   const cacheStore = new Map();
+  /** порядок записи и снятия блокировки: 'flush' / 'release' */
+  const lockLog = [];
 
   const sandbox = {
     console,
     Date: FakeDate,
     Logger: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, openById: () => { opened++; return spreadsheet; } },
+    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, openById: () => { opened++; return spreadsheet; }, flush: () => { lockLog.push('flush'); } },
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (props.has(k) ? props.get(k) : null),
@@ -166,7 +168,7 @@ export function loadBackend({ startAt = Date.parse('2026-12-12T10:00:00+03:00'),
         remove: (k) => { cacheStore.delete(k); },
       }),
     },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() { lockLog.push('release'); } }) },
     ContentService: {
       MimeType: { JSON: 'application/json' },
       createTextOutput: (text) => ({ setMimeType() { return this; }, getContent: () => text }),
@@ -201,6 +203,8 @@ export function loadBackend({ startAt = Date.parse('2026-12-12T10:00:00+03:00'),
     props,
     /** Сколько раз Code.gs открыл таблицу через openById. */
     opened: () => opened,
+    /** Журнал `SpreadsheetApp.flush` и `releaseLock` по порядку. */
+    lockLog: () => [...lockLog],
     sheet: (name) => sheets.get(name) ?? null,
   };
 }

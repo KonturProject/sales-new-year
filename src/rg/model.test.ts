@@ -4,7 +4,7 @@ import { buildFacts } from '@/data/facts';
 import { emptySnapshot } from '@/data/testkit';
 import { itemByCode } from '@/engine/catalog';
 import { buy, person } from '@/engine/testkit';
-import { askAccepted, buyError, confirmText, dayCard, employeesOf, houseCards, paymentState, rareCard, treeCards } from './model';
+import { anywhereTarget, askAccepted, noteError, buyError, confirmText, dayCard, employeesOf, houseCards, paymentState, rareCard, treeCards } from './model';
 
 // СР1: двое с планом 11 → 1 оплата ≈ 4,5 монеты
 const staff = [person({ id: 'a', name: 'Иванов Иван', shortName: 'Иванов И.', paymentPlan: 11 }), person({ id: 'b', name: 'Петров Пётр', shortName: 'Петров П.', paymentPlan: 11 })];
@@ -130,6 +130,24 @@ describe('волна 2а: серия, редкая, игрушка дня', () =
     expect(dayCard(late, facts(late), 'СР1')).toMatchObject({ card: null, state: { status: 'gone' } });
     const bought = rich({ purchases: [buy(1, 'СР5', 502, 30, { date: '2026-12-10' })] });
     expect(dayCard(bought, facts(bought), 'СР1')).toMatchObject({ card: null, state: { status: 'bought', group: 'СР5' } });
+  });
+
+  test('игрушка дня и редкая на полной ёлке: место не нужно, ляжет подарком под ёлку', () => {
+    expect(anywhereTarget([3, 40], null)).toBeNull();
+    expect(anywhereTarget([3, 40], 40)).toEqual({ slot: 40, gift: false });
+    expect(anywhereTarget([3, 40], 5)).toBeNull();
+    // серверу нужно место 1…66; движок на полной ёлке всё равно кладёт игрушку подарком
+    expect(anywhereTarget([], null)).toEqual({ slot: 1, gift: true });
+    expect(confirmText(itemByCode(504)!, { slot: 1, gift: true })).toBe('Купить игрушку дня «Жар-птица» за 14 монет? Ёлка полная — она ляжет подарком под ёлку.');
+    expect(confirmText(itemByCode(416)!, { slot: 1, gift: true })).toBe('Купить редкую «Царская мантия» за 14 монет? Ёлка полная — она ляжет подарком под ёлку.');
+  });
+
+  test('записка: как на сервере — до 60 знаков и не начинается с = + - @', () => {
+    expect(noteError('За первую оплату декабря!')).toBeNull();
+    expect(noteError('')).toBeNull();
+    expect(noteError('  +1 к карме')).toBe('Записка не может начинаться с = + − @');
+    expect(noteError('=1+1')).toBe('Записка не может начинаться с = + − @');
+    expect(noteError('я'.repeat(61))).toBe('Записка длиннее 60 знаков');
   });
 
   test('вопрос и ошибки волны 2а', () => {

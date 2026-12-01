@@ -13,6 +13,11 @@ export class Showcase {
   private readonly sign: Phaser.GameObjects.Text;
   private shown = false;
   private code = 0;
+  /**
+   * Игрушка, которую Круэлла сняла с витрины в сцене покупки. Пока сцена идёт, покупка в фактах ещё «впереди» и витрина
+   * по фактам снова «в продаже» — эту игрушку не возвращаем, пока не сменятся статус или игрушка.
+   */
+  private taken = 0;
 
   constructor(private readonly scene: Phaser.Scene) {
     const c = P(...SHOP.counter);
@@ -34,7 +39,8 @@ export class Showcase {
   get item(): number { return this.code; }
 
   sync(state: ToyOfDayState): void {
-    const open = state.status === 'open';
+    if (state.status !== 'open' || state.item !== this.taken) this.taken = 0;
+    const open = state.status === 'open' && this.taken === 0;
     if (open && state.item !== this.code) {
       const art = itemByCode(state.item)?.art;
       if (this.toy && art && hasFrame(this.scene, TEX.toys, art)) this.toy.setFrame(art).setScale((TOY_SIZE * 1.6) / this.toy.frame.height);
@@ -48,6 +54,7 @@ export class Showcase {
   /** Круэлла сняла игрушку с витрины и отдаёт её покупателю. */
   take(): void {
     if (!this.shown) return;
+    this.taken = this.code;
     this.shown = false;
     this.fade(false);
   }

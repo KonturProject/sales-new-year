@@ -225,6 +225,12 @@ try {
       return id;
     }, show.item);
     check(await page.evaluate(() => window.__square.busy), 'сцена игрушки дня не началась');
+    // Круэлла сняла игрушку с витрины; тик часов посреди сцены не должен вернуть её на витрину
+    await page.waitForFunction(() => !window.__square.showcase.visible, null, { timeout: 30_000 });
+    await page.evaluate(() => window.__square.refresh());
+    await page.waitForTimeout(800);
+    const back = await page.evaluate(() => ({ busy: window.__square.busy, visible: window.__square.showcase.visible }));
+    check(!back.busy || !back.visible, 'посреди сцены игрушка дня вернулась на витрину');
     await settled(page);
     check(await page.evaluate((n) => window.__square.kit.tree.isShown(n), id), 'игрушка дня не на ёлке');
     check(!(await page.evaluate(() => window.__square.showcase.visible)), 'после покупки витрина не опустела');

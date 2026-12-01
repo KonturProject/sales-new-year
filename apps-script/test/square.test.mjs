@@ -382,6 +382,14 @@ describe('волна 2а: серии, редкая, игрушка дня, за�
   const TODAY_TOY = 502;
   const H = 60 * MIN;
 
+  test('покупка дописывается в таблицу до снятия блокировки: следующий запрос видит её (первый покупатель игрушки дня)', () => {
+    const { b, rg } = setup();
+    expect(rg('СР1', 'buy', toy({ item: 1, slot: 3 })).ok).toBe(true);
+    const log = b.lockLog();
+    expect(log.at(-1)).toBe('release');
+    expect(log.at(-2)).toBe('flush');
+  });
+
   test('чужая серия — отказ, своя — можно', () => {
     const { rg } = setup();
     expect(rg('СР1', 'buy', toy({ item: 421, slot: 3 }))).toEqual(bad);
@@ -447,6 +455,8 @@ describe('волна 2а: серии, редкая, игрушка дня, за�
     expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: 'я'.repeat(61) }))).toEqual(bad);
     expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: 5 }))).toEqual(bad);
     expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: '   ' })).ok).toBe(true);
+    // записка не становится формулой в таблице: как причина отмены, не начинается с = + - @
+    for (const note of ['=HYPERLINK("x")', '+1 к карме', '-5', '@all', '  =1+1']) expect(rg('СР1', 'buy', toy({ slot: 7, employeeId: who, note }))).toEqual(bad);
     expect(b.get().purchases[1].note).toBeNull();
   });
 

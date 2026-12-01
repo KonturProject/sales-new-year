@@ -9,7 +9,7 @@ import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem, type Currency } fro
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { ART, iconPath } from '@/square/art';
 import { treeSlots, type SlotPoint } from '@/square/slots';
-import { amount, askAccepted, buyError, confirmText, dayCard, employeesOf, giftCards, houseCards, paymentState, rareCard, treeCards, type Card } from './model';
+import { amount, anywhereTarget, askAccepted, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, houseCards, paymentState, rareCard, treeCards, type Card } from './model';
 import { createSpender } from './spend';
 
 const NAMES: Record<GroupCode, string> = { СР1: 'Лев', СР2: 'Скрудж', СР3: 'Гринч', СР5: 'Йода', СР6: 'Знайка', СР9: 'Смурфетта' };
@@ -117,6 +117,13 @@ function showWork(group: GroupCode, groupPin: string): void {
 
   async function run(key: string, question: string | null): Promise<void> {
     if (spender.busy) return;
+    // записку проверяем до вопроса: сервер откажет такой без объяснений
+    const bad = key.startsWith('tree:') && employee ? noteError(memo) : null;
+    if (bad) {
+      note = bad;
+      status.textContent = bad;
+      return;
+    }
     if (question && !(await ask(question))) return;
     note = '';
     try {
@@ -178,17 +185,22 @@ function showWork(group: GroupCode, groupPin: string): void {
     });
     const who = () => people.find((e) => e.id === employee);
     const whoName = () => { const w = who(); return w ? w.shortName || w.name : undefined; };
-    const buyAnywhere = (c: Card) => void run(`tree:${c.item.code}:${slot}`, confirmText(c.item, { slot: slot!, employee: whoName(), note: memo.trim() }));
+    // игрушка дня и редкая: любое свободное место; ёлка полная — без места, ляжет подарком под ёлку
+    const target = anywhereTarget(day.free, slot);
+    const full = day.free.length === 0;
+    const buyAnywhere = (c: Card) => {
+      if (target) void run(`tree:${c.item.code}:${target.slot}`, confirmText(c.item, { slot: target.slot, gift: target.gift, employee: whoName(), note: memo.trim() }));
+    };
     const dayEl = h('div', { class: 'day' },
       h('h3', {}, 'Игрушка дня у Круэллы'),
       day.card
-        ? h('div', { class: 'day-row' }, cardEl(day.card, () => buyAnywhere(day.card!), slot === null),
-          h('p', { class: 'muted' }, `Одна на весь филиал — достанется первой группе. До 18:00. ${slot === null ? 'Выберите любое свободное место на ёлке.' : `Повесим на место ${slot}.`}`))
+        ? h('div', { class: 'day-row' }, cardEl(day.card, () => buyAnywhere(day.card!), target === null),
+          h('p', { class: 'muted' }, `Одна на весь филиал — достанется первой группе. До 18:00. ${full ? 'Ёлка полная — игрушка ляжет подарком под ёлку.' : target === null ? 'Выберите любое свободное место на ёлке.' : `Повесим на место ${target.slot}.`}`))
         : h('p', { class: 'muted' }, day.state.status === 'bought' ? `Сегодня её купила ${day.state.group}. Новая — завтра утром.`
           : day.state.status === 'gone' ? 'Игрушка дня ушла в 18:00 — новая завтра утром.' : 'Сегодня выходной — витрина Круэллы закрыта.'));
     const rareEl = h('div', { class: 'day' }, h('h3', {}, 'Редкая игрушка серии'),
-      h('div', { class: 'day-row' }, cardEl(rare, () => buyAnywhere(rare), slot === null),
-        h('p', { class: 'muted' }, 'Одна на группу за всю игру. Вешается на любое свободное место.')));
+      h('div', { class: 'day-row' }, cardEl(rare, () => buyAnywhere(rare), target === null),
+        h('p', { class: 'muted' }, full ? 'Одна на группу за всю игру. Ёлка полная — ляжет подарком под ёлку.' : 'Одна на группу за всю игру. Вешается на любое свободное место.')));
     const memoInput = h('input', {
       type: 'text', maxlength: 60, value: memo, placeholder: 'Записка (видна на ТВ, до 60 знаков)', 'aria-label': 'Записка к игрушке',
       oninput: (e) => { memo = (e.target as HTMLInputElement).value; },
@@ -199,7 +211,7 @@ function showWork(group: GroupCode, groupPin: string): void {
     memoEl = memoInput;
     const shopEl = h('section', { class: 'panel' },
       h('h2', {}, 'Лавка игрушек'),
-      tree.tier === null ? h('p', {}, 'Ярусы наряжены! Остались места для игрушки дня и редкой — или подарки под ёлку.')
+      tree.tier === null ? h('p', {}, full ? 'Ёлка наряжена целиком! Игрушка дня и редкая лягут подарками под ёлку.' : 'Ярусы наряжены! Остались места для игрушки дня и редкой — или подарки под ёлку.')
         : h('p', { class: 'muted' }, `Открыт ${tree.tier}-й ярус, свободно мест: ${tree.free.length}. ${slot === null ? 'Нажмите место на ёлке.' : `Выбрано место ${slot}${onTier ? '' : ' — не на открытом ярусе: сюда только игрушка дня или редкая'}.`}`),
       day.free.length ? picker : null,
       day.free.length ? h('label', { class: 'who' }, 'Посвятить сотруднику',

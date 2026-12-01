@@ -43,6 +43,11 @@ describe('purchaseLines: журнал покупок', () => {
   test('фильтр по группе', () => {
     expect(purchaseLines(s, {}, 'СР6').map((l) => l.id)).toEqual([2]);
   });
+
+  test('записка РГ к игрушке видна в строке: неуместную координатор находит и отменяет', () => {
+    const withNote = emptySnapshot(1, { staff: s.staff, purchases: [buy(4, 'СР3', 1, 15, { employeeId: 'a1', note: 'За первую оплату!' })] });
+    expect(purchaseLines(withNote, {})[0]!.text).toMatch(/ · для Альфов Т\. · записка: «За первую оплату!»$/);
+  });
 });
 
 describe('grantPlan: выдача валюты', () => {

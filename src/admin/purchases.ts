@@ -51,6 +51,9 @@ export function purchaseLines(s: Snapshot, reasons: Record<string, string>, grou
       if (p.slot !== null) parts.push(`место ${p.slot}`);
       const who = p.employeeId ? names.get(p.employeeId) : undefined;
       if (who) parts.push(`для ${who}`);
+      // записка РГ видна на ТВ — координатор должен её видеть, чтобы найти и отменить неуместную
+      const memo = (p.note ?? '').trim();
+      if (memo) parts.push(`записка: «${memo}»`);
       return {
         id: p.id,
         group: p.group,

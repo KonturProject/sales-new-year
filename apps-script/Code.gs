@@ -87,6 +87,8 @@ function withLock_(fn) {
   try {
     return fn();
   } finally {
+    // записи — в таблицу до снятия блокировки: следующий запрос (вторая группа за игрушкой дня) читает уже их
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
@@ -1005,7 +1007,8 @@ function buyAction_(body, auth) {
   const rawNote = body.note === undefined || body.note === null ? '' : body.note;
   if (typeof rawNote !== 'string') fail_();
   const note = rawNote.trim();
-  if (note.length > NOTE_MAX || (note !== '' && employeeId === null)) fail_();
+  // как причина отмены: в ячейке таблицы записка не станет формулой
+  if (note.length > NOTE_MAX || (note !== '' && employeeId === null) || /^[=+\-@]/.test(note)) fail_();
   const ref = ref_(body.ref);
   const group = auth.group;
   // серия — только своя группа

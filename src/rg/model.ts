@@ -102,12 +102,30 @@ export function amount(n: number, c: Currency): string {
   return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
 }
 
-export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number; employee?: string; note?: string; replaces?: CatalogItem | null }): string {
+/** Записка к именной игрушке: как `NOTE_MAX` и проверка в `buyAction_` (Code.gs) — до 60 знаков, в таблице не формула. */
+export function noteError(text: string): string | null {
+  const t = text.trim();
+  if (t.length > 60) return 'Записка длиннее 60 знаков';
+  if (/^[=+\-@]/.test(t)) return 'Записка не может начинаться с = + − @';
+  return null;
+}
+
+/**
+ * Куда повесить игрушку дня или редкую: на выбранное свободное место. Ёлка полная — место не выбирают: сервер требует
+ * номер 1…66, а движок без свободных мест кладёт игрушку подарком под ёлку.
+ */
+export function anywhereTarget(free: readonly number[], slot: number | null): { slot: number; gift: boolean } | null {
+  if (!free.length) return { slot: 1, gift: true };
+  return slot !== null && free.includes(slot) ? { slot, gift: false } : null;
+}
+
+export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number; gift?: boolean; employee?: string; note?: string; replaces?: CatalogItem | null }): string {
   const price = amount(item.price, CURRENCY_OF[item.shop]);
   const tail = o.replaces ? ` Встанет вместо «${o.replaces.name}».` : '';
   const who = `${o.employee ? ` Посвящение: ${o.employee}` : ''}${o.employee && o.note ? `; записка: «${o.note}»` : ''}`;
   switch (item.shop) {
     case 'tree':
+      if (o.gift && (item.kind === 'day' || item.kind === 'rare')) return `Купить ${item.kind === 'day' ? 'игрушку дня' : 'редкую'} «${item.name}» за ${price}? Ёлка полная — она ляжет подарком под ёлку.`;
       if (item.kind === 'day') return `Повесить игрушку дня «${item.name}» за ${price} на место ${o.slot}?${who}`;
       if (item.kind === 'rare') return `Повесить редкую «${item.name}» за ${price} на место ${o.slot}?${who}`;
       return `Повесить «${item.name}» за ${price} на ${o.tier}-й ярус?${who}`;
