@@ -50,6 +50,8 @@ export class Tree {
   /** когда лента показывалась последний раз (номер смены): дольше всех не показанные идут первыми */
   private readonly ribbonTurn = new Map<number, number>();
   private turn = 0;
+  /** облёт ёлки: у этой игрушки открыт свиток — её лента спрятана и в смену лент не идёт */
+  private spot: number | null = null;
 
   constructor(private readonly scene: Phaser.Scene) {
     const base = P(TREE.cx, TREE.baseY);
@@ -154,6 +156,15 @@ export class Tree {
 
   isShown(purchaseId: number): boolean { return this.shown.has(purchaseId); }
 
+  /** Облёт ёлки: у игрушки открыт свиток — прячем её ленту, пока он открыт; `null` — ленты снова как обычно. */
+  spotlight(purchaseId: number | null): void {
+    this.spot = purchaseId;
+    const r = purchaseId === null ? null : this.shown.get(purchaseId)?.ribbon;
+    if (!r) return;
+    this.scene.tweens.killTweensOf(r);
+    r.setAlpha(0).setVisible(false);
+  }
+
   /** Лента с фамилией под именной игрушкой; имя появилось позже (штат догрузился) — лента тоже. */
   private ensureRibbon(s: Shown): void {
     if (s.ribbon || !s.employeeId) return;
@@ -170,7 +181,7 @@ export class Tree {
    */
   turnRibbons(animate = true): number[] {
     this.turn++;
-    const all = [...this.shown.values()].filter((s) => s.ribbon && s.toy.visible);
+    const all = [...this.shown.values()].filter((s) => s.ribbon && s.toy.visible && s.purchaseId !== this.spot);
     all.sort((a, b) => (this.ribbonTurn.get(a.purchaseId) ?? -1) - (this.ribbonTurn.get(b.purchaseId) ?? -1) || a.purchaseId - b.purchaseId);
     const taken: Phaser.Geom.Rectangle[] = [];
     const on = new Set<number>();

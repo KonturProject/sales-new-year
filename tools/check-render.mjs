@@ -238,6 +238,35 @@ try {
     check(!(await page.evaluate(() => window.__square.showcase.visible)), 'после 18:00 витрина видна');
   });
 
+  await scenario('облёт ёлки (волна 2а): в час загрузки нет; в 11:30 проходит ярусы и свитки до общего плана, все дома, второй раз за час нет', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    check(!(await page.evaluate(() => window.__square.busy)), 'облёт в час загрузки экрана');
+    const stops = await page.evaluate(() => window.__square.tourStops());
+    check(stops.length === 5 && stops[0].note !== '', `остановки облёта: ${JSON.stringify(stops.map((s) => [s.purchaseId, s.note.length]))}`);
+    // часы на 11:30 того же дня: облёт должен встать в очередь сам
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      window.__push({ ...s, version: s.version + 1, serverNow: `${s.serverNow.slice(0, 10)}T11:30:00+03:00` });
+    });
+    await page.waitForFunction(() => window.__square.director.playing()?.kind === 'tour', null, { timeout: 40_000 });
+    // свиток у первой игрушки: контейнер поверх всего
+    await page.waitForFunction(() => window.__square.children.list.some((o) => o.type === 'Container' && o.depth === 90040 && o.alpha > 0.9), null, { timeout: 40_000 });
+    if (OUT) await page.screenshot({ path: `${OUT}/tour-scroll.png` });
+    await settled(page, 90_000);
+    const r = await page.evaluate(() => {
+      const sq = window.__square;
+      return { zoom: sq.cameras.main.zoom, fit: sq.kit.rig.fit(), home: Object.values(sq.kit.mascots).every((m) => m.atHome || sq.life.holds(m)) };
+    });
+    await page.waitForTimeout(2500); // камера доезжает до общего плана
+    const zoom = await page.evaluate(() => window.__square.cameras.main.zoom / window.__square.kit.rig.fit());
+    check(Math.abs(zoom - 1) < 0.02, `после облёта камера не на общем плане: ×${zoom.toFixed(3)}`);
+    check(r.home, 'после облёта не все дома');
+    await page.evaluate(() => window.__square.refresh());
+    check(!(await page.evaluate(() => window.__square.busy)), 'облёт второй раз за час');
+  });
+
   await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await ready(page);

@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import type { Snapshot } from '@/data/api';
 import { freshLine } from '@/data/metrics';
 import type { LinkStatus } from '@/data/store';
+import { isWorkingDay } from '@/engine/calendar';
 import { TIER_SIZES } from '@/engine/catalog';
 import type { GrinchState } from '@/engine/grinch';
 import { GROUPS, type GroupCode } from '@/engine/types';
@@ -28,6 +29,8 @@ import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
 import { tierScene } from './scenes/tier';
+import { tourScene, type TourStop } from './scenes/tour';
+import { tourDue, tourPicks } from './tour';
 import { weekScene } from './scenes/week';
 import { loadArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
 import { Tree } from './Tree';
@@ -73,6 +76,8 @@ export class SquareScene extends Phaser.Scene {
   private scrollN = 0;
   private life!: Life;
   private scrollTimer: Phaser.Time.TimerEvent | null = null;
+  /** когда облёт ёлки поставлен в очередь (ISO сервера); экран включили посреди часа — этот час уже не облетаем */
+  private lastTourAt: string | null = null;
 
   constructor(private readonly feed: Feed, private readonly hud: Hud) {
     super('square');
@@ -144,6 +149,14 @@ export class SquareScene extends Phaser.Scene {
     // Гринч на экране: пока его сцены впереди — прежний, иначе — по фактам
     if (!this.director.busy) this.grinchShown = events.some((e) => GRINCH_KINDS.includes(e.kind)) ? this.prev?.grinch ?? view.grinch : view.grinch;
     if (events.length) this.hideScroll();
+    // облёт ёлки раз в час — только когда площадь свободна; ставим один раз: час запомнен в момент постановки
+    if (first) this.lastTourAt = now;
+    const working = this.kind === 'game' && !this.snapshot.finale && isWorkingDay(view.today, view.facts.rank.cfg);
+    if (!events.length && !this.director.busy && tourDue(now, this.lastTourAt, working)) {
+      this.lastTourAt = now;
+      this.hideScroll();
+      events.push({ kind: 'tour' });
+    }
     this.prev = view;
     if (first && this.feed.seen.get() === null) {
       const last = Math.max(0, ...this.snapshot.purchases.map((p) => p.id));
@@ -231,8 +244,25 @@ export class SquareScene extends Phaser.Scene {
       else if (e.command === 'opening') await openingScene(this.kit);
       else if (e.command === 'finale') await finaleScene(this.kit, true);
     } else if (e.kind === 'finale') await finaleScene(this.kit, false);
+    // облёт прерывает любая сцена, вставшая в очередь: она важнее
+    else if (e.kind === 'tour') await tourScene(this.kit, this.tourStops(), () => this.director.upcoming().length > 0);
     // полная церемония (ночь, номинации) — отдельный план после старта
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
+  }
+
+  /** Остановки облёта: именные игрушки, которые сейчас висят на экране (не унесены Гринчем), с запиской — первыми. */
+  private tourStops(): TourStop[] {
+    const v = this.prev;
+    if (!v) return [];
+    const stolen = new Set((this.grinchShown ?? v.grinch).stolen);
+    const staff = new Map(v.snapshot.staff.map((e) => [e.id, e]));
+    const hung = v.facts.tree.hung.filter((h) => h.employeeId !== null && staff.has(h.employeeId) && !stolen.has(h.purchaseId) && this.kit.tree.isShown(h.purchaseId));
+    const note = new Map(v.snapshot.purchases.map((p) => [p.id, (p.note ?? '').trim()]));
+    return tourPicks(hung, v.snapshot.purchases).map((id) => {
+      const h = hung.find((x) => x.purchaseId === id)!;
+      const e = staff.get(h.employeeId!)!;
+      return { purchaseId: id, slot: h.slot, name: e.shortName || e.name, note: note.get(id) ?? '' };
+    });
   }
 
   get busy(): boolean { return this.director.busy; }
