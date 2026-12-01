@@ -28,7 +28,8 @@ export function treeCards(s: Snapshot, f: Facts, g: GroupCode): { tier: Tier | n
   return {
     tier, balance,
     free: slotsOfTier(tier).filter((sl) => f.tree.free.includes(sl)),
-    options: CATALOG.filter((i) => i.tier === tier).map((i) => card(i, balance, s)),
+    // общие игрушки яруса; серия группы и игрушка дня — волна 2а, Task 8
+    options: CATALOG.filter((i) => i.tier === tier && i.kind === 'common').map((i) => card(i, balance, s)),
   };
 }
 

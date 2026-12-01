@@ -1,9 +1,13 @@
+import type { GroupCode } from './types';
+
 /** Магазины: лавка игрушек, подарки под ёлку, чердак (счета 6+), подвал (счета 20+). */
 export type Shop = 'tree' | 'gift' | 'attic' | 'cellar';
 export type Currency = 'coins' | 'flakes' | 'keys';
 export type Tier = 1 | 2 | 3 | 4 | 5;
 /** Места домика: пять фасадных (чердак) и пять дворовых (подвал). На месте одна вещь. */
 export type HousePlace = 'door' | 'window' | 'eave' | 'roof' | 'porch' | 'left' | 'right' | 'path' | 'big' | 'live';
+/** Игрушки ёлки: общие (1–30), серия группы (4GK), редкая серии (4G6), игрушка дня из коллекции Круэллы (501–508). */
+export type ToyKind = 'common' | 'series' | 'rare' | 'day';
 
 export interface CatalogItem {
   /** постоянный код: хранится в журнале покупок, не меняется и не переиспользуется */
@@ -17,6 +21,10 @@ export interface CatalogItem {
   tier?: Tier;
   /** место домика, только у чердака и подвала */
   place?: HousePlace;
+  /** вид игрушки ёлки (волна 2а) */
+  kind?: ToyKind;
+  /** чья серия: такую игрушку покупает только эта группа */
+  group?: GroupCode;
 }
 
 export const TIERS: readonly Tier[] = [1, 2, 3, 4, 5];
@@ -26,8 +34,34 @@ export const TREE_SLOTS = TIER_SIZES.reduce((s, n) => s + n, 0);
 
 const toy = (tier: Tier, i: number, name: string, price: number): CatalogItem => {
   const code = (tier - 1) * 6 + i;
-  return { code, shop: 'tree', name, price, art: `toy-${String(code).padStart(2, '0')}`, tier };
+  return { code, shop: 'tree', name, price, art: `toy-${String(code).padStart(2, '0')}`, tier, kind: 'common' };
 };
+
+/** Цифра группы в коде серии `4GK`: сервер узнаёт хозяина серии по коду, без таблицы. */
+export const GROUP_DIGIT: Record<GroupCode, number> = { СР1: 1, СР2: 2, СР3: 3, СР5: 5, СР6: 6, СР9: 9 };
+export const seriesCode = (g: GroupCode, k: 1 | 2 | 3 | 4 | 5 | 6): number => 400 + GROUP_DIGIT[g] * 10 + k;
+/** Цены серии — средняя цена яруса; редкая (6-я) — на пятом ярусе, верхняя цена ёлки, одна на группу. */
+const SERIES_PRICE = [5, 6, 7, 9, 12, 14] as const;
+const SERIES_NAMES: Record<GroupCode, readonly [string, string, string, string, string, string]> = {
+  СР1: ['Шар с гривой', 'Львиный бубенец', 'Корона', 'Лапка', 'Золотой лев', 'Царская мантия'],
+  СР2: ['Монетка', 'Мешочек монет', 'Цилиндр', 'Сундучок', 'Золотой слиток', 'Монетный дождь'],
+  СР3: ['Зелёный носок', 'Мешок с подарками', 'Колпак Гринча', 'Хитрая улыбка', 'Украденная звезда', 'Ёлка наоборот'],
+  СР5: ['Звёздный шар', 'Свиток мудрости', 'Фонарь-светляк', 'Планета с кольцом', 'Созвездие', 'Звёздная карта'],
+  СР6: ['Шар-глобус', 'Книжка', 'Очки', 'Колба', 'Телескоп', 'Глобус знаний'],
+  СР9: ['Голубой шар', 'Гриб-домик', 'Цветок', 'Бантик', 'Корзинка', 'Волшебная палочка'],
+};
+const SERIES_GROUPS = Object.keys(SERIES_NAMES) as GroupCode[];
+const seriesItems = (g: GroupCode): CatalogItem[] => SERIES_NAMES[g].map((name, i) => {
+  const k = (i + 1) as 1 | 2 | 3 | 4 | 5 | 6;
+  const code = seriesCode(g, k);
+  return { code, shop: 'tree', name, price: SERIES_PRICE[i]!, art: `toy-${code}`, tier: (k === 6 ? 5 : k) as Tier, kind: k === 6 ? 'rare' : 'series', group: g };
+});
+
+/** Коллекция Круэллы — игрушки дня: без яруса (вешаются на любое свободное место), верхняя цена ёлки. */
+export const DAY_POOL: readonly number[] = [501, 502, 503, 504, 505, 506, 507, 508];
+export const DAY_PRICE = 14;
+const DAY_NAMES = ['Хрустальный олень', 'Музыкальная шкатулка', 'Фарфоровая балерина', 'Жар-птица', 'Серебряные сани', 'Звездочёт', 'Ледяной дворец', 'Рубиновое сердце'];
+const dayItems = (): CatalogItem[] => DAY_POOL.map((code, i) => ({ code, shop: 'tree', name: DAY_NAMES[i]!, price: DAY_PRICE, art: `toy-${code}`, kind: 'day' }));
 const thing = (code: number, shop: 'attic' | 'cellar', place: HousePlace, name: string, price: number): CatalogItem => ({
   code, shop, name, price, art: `decor-${code}`, place,
 });
@@ -76,7 +110,13 @@ export const CATALOG: readonly CatalogItem[] = [
   thing(311, 'cellar', 'big', 'Ледяная арка', 30),
   thing(312, 'cellar', 'live', 'Костёр с какао', 20),
   thing(313, 'cellar', 'live', 'Снежный кот', 18),
+
+  ...SERIES_GROUPS.flatMap(seriesItems),
+  ...dayItems(),
 ];
+
+/** Серия группы: 6 игрушек по порядку K (1–5 — ярусы, 6 — редкая). */
+export const seriesOf = (g: GroupCode): CatalogItem[] => CATALOG.filter((i) => i.group === g);
 
 const BY_CODE = new Map(CATALOG.map((i) => [i.code, i]));
 export const itemByCode = (code: number): CatalogItem | undefined => BY_CODE.get(code);

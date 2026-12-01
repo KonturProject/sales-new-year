@@ -1,16 +1,37 @@
 import { expect, test } from 'vitest';
-import { CATALOG, CURRENCY_OF, itemByCode, slotsOfTier, tierOfSlot, TIERS, TREE_SLOTS } from './catalog';
+import { CATALOG, CURRENCY_OF, DAY_POOL, DAY_PRICE, itemByCode, seriesCode, seriesOf, slotsOfTier, tierOfSlot, TIERS, TREE_SLOTS } from './catalog';
 import { balances, wallet } from './coins';
 
-test('каталог: 59 товаров, коды не повторяются, по 6 игрушек на ярус', () => {
-  expect(CATALOG).toHaveLength(30 + 3 + 13 + 13);
+test('каталог: 59 товаров старта + 36 серий групп + 8 игрушек дня, коды не повторяются, по 6 общих игрушек на ярус', () => {
+  expect(CATALOG).toHaveLength(30 + 3 + 13 + 13 + 36 + 8);
   expect(new Set(CATALOG.map((i) => i.code)).size).toBe(CATALOG.length);
-  for (const t of TIERS) expect(CATALOG.filter((i) => i.tier === t)).toHaveLength(6);
-  expect(CATALOG.filter((i) => i.tier === 5).map((i) => i.price)).toEqual([10, 12, 14, 10, 12, 14]);
+  const common = CATALOG.filter((i) => i.kind === 'common');
+  for (const t of TIERS) expect(common.filter((i) => i.tier === t)).toHaveLength(6);
+  expect(common.filter((i) => i.tier === 5).map((i) => i.price)).toEqual([10, 12, 14, 10, 12, 14]);
+});
+
+test('серии: коды 4GK, ярусы 1–5 и редкая на пятом, цены 5/6/7/9/12/14', () => {
+  expect(seriesOf('СР5').map((i) => [i.code, i.tier, i.price, i.kind])).toEqual([
+    [451, 1, 5, 'series'], [452, 2, 6, 'series'], [453, 3, 7, 'series'], [454, 4, 9, 'series'], [455, 5, 12, 'series'], [456, 5, 14, 'rare'],
+  ]);
+  expect(seriesCode('СР9', 6)).toBe(496);
+  expect(itemByCode(411)?.group).toBe('СР1');
+  expect(seriesOf('СР3').every((i) => i.shop === 'tree' && i.group === 'СР3' && i.art === `toy-${i.code}`)).toBe(true);
+});
+
+test('коллекция Круэллы: 501–508, магазин ёлки, без яруса, цена 14', () => {
+  expect(DAY_POOL).toEqual([501, 502, 503, 504, 505, 506, 507, 508]);
+  expect(DAY_PRICE).toBe(14);
+  expect(DAY_POOL.map((c) => itemByCode(c)).every((i) => i?.shop === 'tree' && i.tier === undefined && i.price === 14 && i.kind === 'day' && i.art === `toy-${i.code}`)).toBe(true);
+});
+
+test('старые коды и цены не изменились (цены после старта не меняются)', () => {
+  const old = [[1,4],[2,5],[3,6],[4,4],[5,5],[6,6],[7,5],[8,6],[9,7],[10,5],[11,6],[12,7],[13,6],[14,7],[15,9],[16,6],[17,7],[18,9],[19,8],[20,9],[21,11],[22,8],[23,9],[24,11],[25,10],[26,12],[27,14],[28,10],[29,12],[30,14],[101,5],[102,10],[103,20],[201,10],[202,12],[203,14],[204,12],[205,13],[206,15],[207,18],[208,20],[209,22],[210,22],[211,26],[212,12],[213,14],[301,14],[302,16],[303,12],[304,18],[305,14],[306,16],[307,15],[308,17],[309,28],[310,26],[311,30],[312,20],[313,18]];
+  expect(old.map(([c]) => [c, itemByCode(c!)?.price])).toEqual(old);
 });
 
 test('коды яруса идут подряд', () => {
-  expect(CATALOG.filter((i) => i.tier === 2).map((i) => i.code)).toEqual([7, 8, 9, 10, 11, 12]);
+  expect(CATALOG.filter((i) => i.tier === 2 && i.kind === 'common').map((i) => i.code)).toEqual([7, 8, 9, 10, 11, 12]);
 });
 
 test('у каждой вещи домика есть место, у чердака и подвала по пять', () => {

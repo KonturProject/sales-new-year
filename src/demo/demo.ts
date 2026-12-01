@@ -116,7 +116,7 @@ function retime(list: Purchase[], now: string): Purchase[] {
 function shop(s: Snapshot, days: DateStr[], rnd: () => number): Purchase[] {
   const out: Purchase[] = [];
   const spent: Record<GroupCode, Record<'coins' | 'flakes' | 'keys', number>> = Object.fromEntries(GROUPS.map((g) => [g, { coins: 0, flakes: 0, keys: 0 }])) as never;
-  const toys = CATALOG.filter((i) => i.shop === 'tree');
+  const toys = CATALOG.filter((i) => i.shop === 'tree' && i.kind === 'common');
   const things = CATALOG.filter((i) => i.shop === 'attic' || i.shop === 'cellar');
   const owned: Record<GroupCode, Set<string>> = Object.fromEntries(GROUPS.map((g) => [g, new Set<string>()])) as never;
   let id = 1;
