@@ -1,9 +1,11 @@
-import type { Snapshot } from '@/data/api';
+import { ApiError, type Snapshot } from '@/data/api';
+import { DAY_POOL, itemByCode } from '@/engine/catalog';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { ask, errorText, h } from './dom';
 import { cancelBody, CURRENCY_TITLE, grantPlan, purchaseLines } from './purchases';
 import { signed } from './resultsText';
+import { replaceToyBody, toyOfDayRows, type ToyOfDayRow } from './toyOfDay';
 
 interface Private {
   cancelReasons: Record<string, string>;
@@ -154,9 +156,52 @@ export async function purchasesTab(ctx: AdminCtx): Promise<HTMLElement> {
       h('span', { class: 'muted' }, priv.grantReasons[String(g.id)] ?? ''))) : [h('li', { class: 'muted' }, 'Выдач пока нет')]));
   }
 
+  // ── игрушка дня (волна 2а): сегодня и завтра; замена, пока не купили
+  const toyList = h('ul', { class: 'log', 'data-toy-days': true });
+  const toyAlert = h('p', { role: 'alert', 'data-alert': 'toy-day' });
+  const toyStatus = h('p', { role: 'status', 'data-status': 'toy-day' });
+  const toyName = (code: number) => itemByCode(code)?.name ?? `№${code}`;
+  function paintToy(): void {
+    toyList.replaceChildren(...toyOfDayRows(snap).map((r) => {
+      const li = h('li', { 'data-toy-day': r.date },
+        h('span', {}, `${r.title} · «${r.name}»`), h('span', { class: 'muted' }, ` · ${r.status}`));
+      if (r.canReplace) {
+        const pick = h('select', { 'aria-label': `Игрушка дня ${r.title}`, 'data-toy-pick': r.date },
+          ...DAY_POOL.map((c) => h('option', { value: c, selected: c === r.item }, toyName(c))));
+        li.append(' ', pick, ' ', h('button', { type: 'button', 'data-toy-save': r.date, onclick: () => void replaceToy(r, Number(pick.value)) }, 'Заменить'));
+      }
+      return li;
+    }));
+  }
+  async function replaceToy(row: ToyOfDayRow, item: number): Promise<void> {
+    toyAlert.textContent = '';
+    toyStatus.textContent = '';
+    const plan = replaceToyBody(row, item);
+    if ('error' in plan) {
+      toyAlert.textContent = plan.error;
+      return;
+    }
+    if (!(await ask(`${row.title}: вместо «${row.name}» в витрине Круэллы будет «${toyName(item)}». Заменить?`, 'Заменить'))) return;
+    try {
+      await ctx.session.call('setToyOfDay', plan.body);
+      await load();
+      paintToy();
+      toyStatus.textContent = `Готово: ${row.title.toLowerCase()} — «${toyName(item)}»`;
+    } catch (e) {
+      toyAlert.textContent = e instanceof ApiError && e.code === 'taken' ? 'Эту игрушку дня уже купили — заменить нельзя' : errorText(e);
+      await load();
+      paintToy();
+    }
+  }
+
+  paintToy();
   paintList();
   paintGrants();
   return h('div', {},
+    h('section', { class: 'panel' },
+      h('h2', {}, 'Игрушка дня'),
+      h('p', { class: 'muted' }, 'Одна на филиал в витрине Круэллы, до 18:00. Игра выбирает её по кругу из восьми; заменить можно на сегодня или завтра, пока её не купили.'),
+      toyAlert, toyStatus, toyList),
     h('section', { class: 'panel' },
       h('h2', {}, 'Покупки'),
       h('p', { class: 'muted' }, 'Новые сверху. Отмена убирает вещь и возвращает валюту группе; запись остаётся с причиной. Причины видны только здесь.'),

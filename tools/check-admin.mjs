@@ -273,6 +273,38 @@ try {
     check(!JSON.stringify(after).includes('Проверка выдачи W3'), 'причина выдачи попала в публичный снимок');
   });
 
+  await scenario('игрушка дня: замена на завтра видна в снимке; купленную сегодня заменить нельзя', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'purchases');
+    const rows = await page.$$eval('[data-toy-day]', (es) => es.map((e) => e.textContent ?? ''));
+    check(rows.length === 2 && rows[0].includes('Сегодня') && rows[1].includes('Завтра'), `строки игрушки дня: ${rows.join(' | ')}`);
+    check(rows[0].includes('в продаже до 18:00'), `сегодня: ${rows[0]}`);
+    const before = await snapshotOf(mock);
+    const tomorrow = (await page.$$eval('[data-toy-day]', (es) => es.map((e) => e.dataset.toyDay)))[1];
+    const current = Number(await page.$eval(`select[data-toy-pick="${tomorrow}"]`, (s) => s.value));
+    const next = [501, 502, 503, 504, 505, 506, 507, 508].find((c) => c !== current);
+    await page.selectOption(`select[data-toy-pick="${tomorrow}"]`, String(next));
+    await page.click(`button[data-toy-save="${tomorrow}"]`);
+    await answerYes(page);
+    check((await waitForText(page, '[data-status="toy-day"]', 'Готово')).includes('Готово'), 'замена не записалась');
+    const after = await snapshotOf(mock);
+    check(after.toyOfDay?.[tomorrow] === next, `в снимке на ${tomorrow}: ${JSON.stringify(after.toyOfDay)}`);
+    check(after.version > before.version, 'версия снимка не выросла');
+    // сегодняшнюю покупает СР1 — после этого у сегодняшней строки нет выбора
+    const today = after.serverNow.slice(0, 10);
+    const item = (await snapshotOf(mock)).toyOfDay?.[today] ?? Number(await page.$eval(`select[data-toy-pick="${today}"]`, (s) => s.value));
+    const used = new Set(after.purchases.filter((p) => p.shop === 'tree' && p.cancelledAt === null).map((p) => p.slot));
+    const free = Array.from({ length: 66 }, (_, i) => 66 - i).find((n) => !used.has(n));
+    await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'grant', pin: MOCK_ADMIN_PIN, group: 'СР1', kind: 'coins', delta: 30, reason: 'проверка игрушки дня', ref: 'check-toy-grant' }) });
+    const bought = await (await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'buy', group: 'СР1', groupPin: mock.groupPins['СР1'], shop: 'tree', item, slot: free, ref: 'check-toy-buy' }) })).json();
+    check(bought.ok === true, `покупка игрушки дня на моке: ${bought.error}`);
+    await openTab(page, 'results');
+    await openTab(page, 'purchases');
+    const todayRow = await textOf(page, `[data-toy-day="${today}"]`);
+    check(todayRow.includes('купила СР1'), `сегодня после покупки: ${todayRow}`);
+    check(!(await page.$(`select[data-toy-pick="${today}"]`)), 'купленную игрушку дня можно заменить');
+  });
+
   await scenario('Гринч: тишина 29 и 481 — отказ, 30 и 480 — сохраняются; кнопка «Украсть»', async ({ page, check, url, mock }) => {
     await login(page, url);
     await openTab(page, 'grinch');
