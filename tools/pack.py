@@ -202,6 +202,8 @@ if small:
     from PIL import ImageFilter
     plaza = plaza.filter(ImageFilter.UnsharpMask(1.6, 70, 2))
 plaza.save(f'{OUT}/plaza.jpg', quality=90, optimize=True, progressive=True)
+# лёгкий режим (01.12): та же площадь вдвое меньше по сторонам
+plaza.resize((plaza.width // 2, plaza.height // 2), Image.LANCZOS).save(f'{OUT}/plaza-half.jpg', quality=88, optimize=True, progressive=True)
 print(f'площадь из {src}')
 total += plaza.width * plaza.height * 4 / 1048576
 print(f'площадь {plaza.width}×{plaza.height}; текстуры всего {total:.1f} МБ (бюджет 64)')

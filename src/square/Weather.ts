@@ -17,9 +17,11 @@ export class Weather {
   private haloK = 1;
   private sky: Sky | null = null;
 
-  constructor(private readonly scene: Phaser.Scene, low: boolean) {
+  /** лёгкий режим: без подсветки окон, мерцания огней и следов, реже дым, меньше снега и искр */
+  constructor(private readonly scene: Phaser.Scene, readonly low: boolean) {
     for (const [x, y] of LAMPS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(1.35 * TEXEL.halo).setData('k', 0.5)); }
-    for (const [x, y] of WINDOWS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(0.72 * TEXEL.halo).setData('k', 0.34)); }
+    // подсветка окон — большие пятна с наложением ADD, самое тяжёлое для слабой видеокарты; окна на картинке и так горят
+    if (!low) for (const [x, y] of WINDOWS) { const p = P(x, y); this.halos.push(scene.add.image(p.x, p.y, 'halo').setScale(0.72 * TEXEL.halo).setData('k', 0.34)); }
     for (const h of this.halos) h.setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.halo);
     this.tint = scene.add.rectangle(W / 2, H / 2, W, H, 0xffffff, 1).setDepth(DEPTH.tint).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // снег шире площади: на широком окне по бокам поля, и они тоже в снегу (снежинок столько же — чуть реже, кадр не дороже)
@@ -33,8 +35,9 @@ export class Weather {
       f.sw = rnd(12, 38);
       this.flakes.push(f);
     }
-    scene.time.addEvent({ delay: 620, loop: true, callback: () => this.smoke() });
-    scene.time.addEvent({ delay: 700, loop: true, callback: () => {
+    scene.time.addEvent({ delay: low ? 2000 : 620, loop: true, callback: () => this.smoke() });
+    // мерцание огней; в лёгком режиме огни светят ровно
+    if (!low) scene.time.addEvent({ delay: 700, loop: true, callback: () => {
       const h = Phaser.Utils.Array.GetRandom(this.halos) as Phaser.GameObjects.Image;
       scene.tweens.add({ targets: h, alpha: (h.getData('k') as number) * this.haloK * rnd(0.75, 1.15), duration: 600 });
     } });
@@ -74,13 +77,15 @@ export class Weather {
   }
 
   footprint(x: number, y: number, dx: number, dy: number): void {
+    if (this.low) return;
     const f = this.scene.add.image(x, y, 'print').setDepth(DEPTH.prints).setAlpha(0.42).setScale(1.16).setRotation(Math.atan2(dy * 0.5, dx));
     this.scene.tweens.add({ targets: f, alpha: 0, delay: 9000, duration: 5000, onComplete: () => f.destroy() });
   }
 
   /** Россыпь снежинок или искр. */
   puff(x: number, y: number, n = 10, spread = 70, up = 46, key = 'flake', scale: [number, number] = [0.4, 0.9]): void {
-    for (let i = 0; i < n; i++) {
+    const count = this.low ? Math.ceil(n / 2) : n;
+    for (let i = 0; i < count; i++) {
       const s = this.scene.add.image(x, y, key).setDepth(DEPTH.fx).setScale(rnd(...scale)).setRotation(rnd(0, 6));
       const a = rnd(-Math.PI, 0);
       this.scene.tweens.add({

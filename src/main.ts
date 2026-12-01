@@ -8,12 +8,16 @@ import { createClock } from '@/data/clock';
 import { createStore, type LinkStatus } from '@/data/store';
 import { DEMOS, demoSnapshot, type DemoName } from '@/demo/demo';
 import { createHud } from '@/hud/hud';
+import { lightButton, lightMode, toggleLight } from '@/hud/light';
 import { startStats } from '@/hud/stats';
 import { SquareScene, type Feed } from '@/square/SquareScene';
 import { planRect } from '@/square/rig';
 
 const query = new URLSearchParams(location.search);
-const low = query.get('quality') === 'low';
+const readStore = (k: string) => localStorage.getItem(k);
+const writeStore = (k: string, v: string | null) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); };
+/** лёгкий режим: `?quality=low` или кнопка «Лёгкий режим» (выбор запоминается на этом компьютере) */
+const low = lightMode(query, readStore);
 const demo = (DEMOS as readonly string[]).includes(query.get('demo') ?? '') ? (query.get('demo') as DemoName) : null;
 const clock = createClock();
 
@@ -82,6 +86,15 @@ async function start(): Promise<void> {
   game.id = 'game';
   document.body.prepend(game);
   const hud = createHud(root);
+  lightButton(root, low, () => {
+    const next = toggleLight(readStore, writeStore);
+    // выбор не запомнился (приватное окно) — переносим его в адрес; иначе адрес без ?quality, чтобы решал выбор
+    const url = new URL(location.href);
+    url.searchParams.delete('quality');
+    if (lightMode(url.searchParams, readStore) !== next) url.searchParams.set('quality', next ? 'low' : 'high');
+    if (url.href === location.href) location.reload();
+    else location.replace(url.href);
+  });
   // шрифты табличек рисует Phaser: ждём их, иначе надписи встанут запасным шрифтом
   await Promise.race([
     Promise.all([document.fonts.load("900 29px 'Nunito Variable'"), document.fonts.load('30px Marmelad')]),

@@ -8,8 +8,12 @@ export const mascotKey = (g: string) => `mascot-${g}`;
 
 type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas'; data?: string };
 
+/** Лёгкий режим: площадь из половинной картинки (6 МБ видеопамяти вместо 25). Задаётся до `loadArt`. */
+let halfPlaza = false;
+export function useHalfPlaza(on: boolean): void { halfPlaza = on; }
+
 const files = (): File[] => [
-  { key: TEX.plaza, url: ART.plaza, kind: 'image' },
+  { key: TEX.plaza, url: halfPlaza ? ART.plazaHalf : ART.plaza, kind: 'image' },
   { key: TEX.tree, url: ART.tree, kind: 'image' },
   { key: TEX.toys, url: ART.toys.image, kind: 'atlas', data: ART.toys.frames },
   { key: TEX.things, url: ART.things.image, kind: 'atlas', data: ART.things.frames },

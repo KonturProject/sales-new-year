@@ -3,6 +3,8 @@ import type { GroupCode } from '@/engine/types';
 /** Все картинки площади. Собирает их `tools/pack.py`; код знает только эти пути. */
 export const ART = {
   plaza: 'assets/plaza.jpg',
+  /** лёгкий режим: площадь вдвое меньше по сторонам (на ноутбуке её и так показывают в 40–50 % размера) */
+  plazaHalf: 'assets/plaza-half.jpg',
   tree: 'assets/tree.webp',
   toys: { image: 'assets/toys.webp', frames: 'assets/toys.json' },
   things: { image: 'assets/things.webp', frames: 'assets/things.json' },
@@ -24,5 +26,5 @@ export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 export const iconPath = (art: string) => `assets/icons/${art}.webp`;
 
 export const artPaths = (): string[] => [
-  ART.plaza, ART.tree, ART.toys.image, ART.toys.frames, ART.things.image, ART.things.frames, ART.lead, ...Object.values(ART.mascots),
+  ART.plaza, ART.plazaHalf, ART.tree, ART.toys.image, ART.toys.frames, ART.things.image, ART.things.frames, ART.lead, ...Object.values(ART.mascots),
 ];

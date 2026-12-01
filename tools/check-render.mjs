@@ -174,6 +174,30 @@ try {
     if (OUT) await page.screenshot({ path: `${OUT}/canvas-1366.png` });
   });
 
+  await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    const opacity = () => page.evaluate(() => getComputedStyle(document.querySelector('.light-toggle')).opacity);
+    check(await opacity() === '0', 'кнопка видна без движения мыши (на ТВ её быть не должно)');
+    await page.mouse.move(300, 500);
+    await page.mouse.move(330, 520);
+    await page.waitForTimeout(400);
+    check(await opacity() === '1', 'кнопка не появилась после движения мыши');
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('.light-toggle')]);
+    await ready(page);
+    await page.waitForTimeout(15_000);
+    const r = await page.evaluate(() => ({
+      low: window.__square.feed.low, stored: localStorage.getItem('squareLight'),
+      plaza: window.__square.textures.get('plaza').source[0].width,
+      flakes: window.__square.children.list.filter((o) => o.texture?.key === 'flake').length,
+      prints: window.__square.children.list.filter((o) => o.texture?.key === 'print').length,
+    }));
+    check(r.low && r.stored === '1', `режим не включился или не запомнился: ${JSON.stringify(r)}`);
+    check(r.plaza === 1672, `площадь не половинная: ${r.plaza}`);
+    check(r.flakes <= 170 && r.prints === 0, `снег ${r.flakes}, следов ${r.prints}`);
+    await page.evaluate(() => localStorage.removeItem('squareLight'));
+  });
+
   await scenario('перезагрузка посреди сцены (мок, настоящий Code.gs): игрушка на месте, сцена не повторяется', SIZES[1], async ({ page, check }) => {
     const mock = await startMockBackend({ port: 0, demo: 'middle' });
     try {

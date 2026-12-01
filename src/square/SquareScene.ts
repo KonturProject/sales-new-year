@@ -27,7 +27,7 @@ import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
 import { tierScene } from './scenes/tier';
 import { weekScene } from './scenes/week';
-import { loadArt, makeTextures, mascotKey, reloadLost, TEX } from './textures';
+import { loadArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
 import { Tree } from './Tree';
 import { Weather } from './Weather';
 
@@ -77,6 +77,7 @@ export class SquareScene extends Phaser.Scene {
   }
 
   preload(): void {
+    useHalfPlaza(this.feed.low);
     loadArt(this);
   }
 

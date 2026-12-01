@@ -84,7 +84,8 @@ try {
       const hidden = await steps(page, 3000);
       await other.close();
       console.log(`вкладка в фоне: ${hidden.toFixed(1)} к/с`);
-      check(hidden <= 1, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
+      // Chrome будит фоновую вкладку раз в секунду; в окно 3 с иногда попадает 4 тика — 1,3 к/с. Смысл — «почти не рисует»
+      check(hidden <= 2, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
     }
     check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
     await page.close();

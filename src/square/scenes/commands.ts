@@ -22,19 +22,21 @@ export async function saluteScene(kit: SceneKit): Promise<void> {
   const { scene, rig } = kit;
   rig.wide(2);
   for (let k = 0; k < 9; k++) {
-    burst(scene, rnd(W * 0.15, W * 0.85), rnd(120, 520), COLORS[k % COLORS.length]!);
+    burst(scene, rnd(W * 0.15, W * 0.85), rnd(120, 520), COLORS[k % COLORS.length]!, kit.weather.low);
     await wait(scene, 520);
   }
   await wait(scene, 1200);
 }
 
-function burst(scene: Phaser.Scene, x: number, y: number, color: number): void {
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2;
+/** Залп салюта; в лёгком режиме вдвое меньше искр и без светящихся ореолов (ADD тяжёл для слабой видеокарты). */
+function burst(scene: Phaser.Scene, x: number, y: number, color: number, low = false): void {
+  const n = low ? 13 : 26;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
     const s = scene.add.image(x, y, 'spark').setDepth(DEPTH.fx).setTint(color).setScale(rnd(0.5, 0.9));
-    const glow = scene.add.image(x, y, 'halo').setDepth(DEPTH.halo).setTint(color).setScale(0.2 * TEXEL.halo).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6);
+    const glow = low ? null : scene.add.image(x, y, 'halo').setDepth(DEPTH.halo).setTint(color).setScale(0.2 * TEXEL.halo).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.6);
     const r = rnd(150, 230);
-    scene.tweens.add({ targets: [s, glow], x: x + Math.cos(a) * r, y: { value: y + Math.sin(a) * r + 70, ease: 'Sine.in' }, alpha: 0, duration: rnd(1000, 1400), ease: 'Cubic.out', onComplete: () => { s.destroy(); glow.destroy(); } });
+    scene.tweens.add({ targets: glow ? [s, glow] : [s], x: x + Math.cos(a) * r, y: { value: y + Math.sin(a) * r + 70, ease: 'Sine.in' }, alpha: 0, duration: rnd(1000, 1400), ease: 'Cubic.out', onComplete: () => { s.destroy(); glow?.destroy(); } });
   }
 }
 

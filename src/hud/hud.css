@@ -37,6 +37,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .tier { width: clamp(36px, 2.8vw, 54px); height: 12px; border-radius: 8px; background: #23140a; overflow: hidden; border: 1px solid #7d5a38; }
 .tier i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f3b64b, #ffe08a); transition: width .6s cubic-bezier(.2,.8,.2,1); }
 
+/* Кнопка «Лёгкий режим»: видна только после движения мыши (на ТВ её нет), левый нижний угол картинки */
+.light-toggle {
+  position: fixed; left: calc(var(--pic-left, 0px) + 14px); bottom: calc(var(--pic-bottom, 0px) + 12px); z-index: 4;
+  padding: 7px 14px; border-radius: 10px; border: 2px solid var(--gold); cursor: pointer;
+  background: linear-gradient(#5a3723, var(--wood-2)); color: var(--cream); box-shadow: 0 4px 0 #1c1009;
+  font: 800 clamp(12px, 0.85vw, 15px) 'Nunito Variable', Nunito, sans-serif;
+  opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+.light-toggle.show { opacity: 1; pointer-events: auto; }
+.light-toggle:focus-visible { opacity: 1; pointer-events: auto; outline: 2px solid var(--cream); outline-offset: 2px; }
+.light-toggle[data-light='on'] { background: linear-gradient(#2f5a3a, #1d3a24); }
+
 /* Строка свежести внизу, мелко */
 .fresh {
   position: fixed; right: calc(var(--pic-right, 0px) + 16px); bottom: calc(var(--pic-bottom, 0px) + 10px); z-index: 2; pointer-events: none; text-align: right;
