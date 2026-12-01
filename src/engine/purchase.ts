@@ -14,6 +14,8 @@ export interface Purchase {
   slot: number | null;
   /** кому посвящена игрушка */
   employeeId: string | null;
+  /** записка РГ к именной игрушке (волна 2а): видна на ТВ при облёте ёлки; у старых записей и вещей домика — нет */
+  note?: string | null;
   cancelledAt: string | null;
 }
 

@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { loadBackend, TEST_ADMIN_PIN as PIN, TEST_SCREEN_KEY as KEY } from './gas-harness.mjs';
+import { toyOfDayItem } from '../../src/engine/toyOfDay';
 
 // «Сегодня» — 2026-12-10, 10:00 по Москве; все ФИО вымышленные.
 const DAY = '2026-12-10';
@@ -173,7 +174,7 @@ describe('покупки', () => {
     const r = rg('СР1', 'buy', toy({ employeeId: id['Иванов Иван'] }));
     expect(r).toMatchObject({ ok: true, id: 1 });
     expect(b.get().purchases).toEqual([
-      { id: 1, at: `${DAY}T10:00:00+03:00`, date: DAY, group: 'СР1', shop: 'tree', item: 1, slot: 5, employeeId: id['Иванов Иван'], cancelledAt: null },
+      { id: 1, at: `${DAY}T10:00:00+03:00`, date: DAY, group: 'СР1', shop: 'tree', item: 1, slot: 5, employeeId: id['Иванов Иван'], cancelledAt: null, note: null },
     ]);
   });
 
@@ -374,4 +375,87 @@ test('старых действий питомцев нет', () => {
   const { b, rg } = setup();
   for (const a of ['useItem', 'vacation', 'setOverride']) expect(rg('СР1', a, { ref: ref() }).error).toBe('bad_request');
   expect(b.get()).not.toHaveProperty('overrides');
+});
+
+describe('волна 2а: серии, редкая, игрушка дня, записки', () => {
+  // 10.12 — десятый день игры: по кругу коллекции (9 mod 8 = 1) это 502
+  const TODAY_TOY = 502;
+  const H = 60 * MIN;
+
+  test('чужая серия — отказ, своя — можно', () => {
+    const { rg } = setup();
+    expect(rg('СР1', 'buy', toy({ item: 421, slot: 3 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ item: 411, slot: 3 })).ok).toBe(true);
+    expect(rg('СР1', 'buy', toy({ item: 417, slot: 3 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ item: 441, slot: 3 }))).toEqual(bad);
+  });
+
+  test('редкая — одна на группу; после отмены — снова можно', () => {
+    const { b, rg } = setup();
+    expect(rg('СР1', 'buy', toy({ item: 416, slot: 60 })).ok).toBe(true);
+    expect(rg('СР1', 'buy', toy({ item: 416, slot: 61 }))).toEqual({ ok: false, error: 'owned' });
+    expect(rg('СР5', 'buy', toy({ item: 456, slot: 61 })).ok).toBe(true);
+    admin(b, 'cancelPurchase', { id: 1, reason: 'проверка' });
+    expect(rg('СР1', 'buy', toy({ item: 416, slot: 62 })).ok).toBe(true);
+  });
+
+  test('игрушка дня: купила первая группа, вторая получает taken', () => {
+    const { b, rg } = setup();
+    expect(rg('СР2', 'buy', toy({ item: TODAY_TOY, slot: 40 })).ok).toBe(true);
+    expect(rg('СР5', 'buy', toy({ item: TODAY_TOY, slot: 41 }))).toEqual({ ok: false, error: 'taken' });
+    expect(b.get().purchases.filter((p) => p.item === TODAY_TOY)).toHaveLength(1);
+  });
+
+  test('после 18:00 и в выходной — ушла', () => {
+    const { b, rg } = setup();
+    b.advance(8 * H);
+    expect(rg('СР2', 'buy', toy({ item: TODAY_TOY, slot: 40 }))).toEqual({ ok: false, error: 'gone' });
+    const w = setup();
+    admin(w.b, 'setNonWorking', { nonWorking: [DAY] });
+    expect(w.rg('СР2', 'buy', toy({ item: TODAY_TOY, slot: 40 }))).toEqual({ ok: false, error: 'gone' });
+  });
+
+  test('не сегодняшняя игрушка — changed; после замены покупается новая', () => {
+    const { b, rg } = setup();
+    expect(rg('СР2', 'buy', toy({ item: 503, slot: 40 }))).toEqual({ ok: false, error: 'changed' });
+    expect(admin(b, 'setToyOfDay', { date: DAY, item: 506 }).ok).toBe(true);
+    expect(rg('СР2', 'buy', toy({ item: TODAY_TOY, slot: 40 }))).toEqual({ ok: false, error: 'changed' });
+    expect(rg('СР2', 'buy', toy({ item: 506, slot: 40 })).ok).toBe(true);
+  });
+
+  test('замена: сегодня или завтра, рабочий день, из коллекции, пока не купили; видна в снимке', () => {
+    const { b, rg } = setup();
+    admin(b, 'setNonWorking', { nonWorking: ['2026-12-12'] });
+    expect(admin(b, 'setToyOfDay', { date: '2026-12-09', item: 506 })).toEqual(bad);
+    expect(admin(b, 'setToyOfDay', { date: '2026-12-12', item: 506 })).toEqual(bad);
+    expect(admin(b, 'setToyOfDay', { date: '2026-12-12', item: 506 })).toEqual(bad);
+    expect(admin(b, 'setToyOfDay', { date: DAY, item: 499 })).toEqual(bad);
+    expect(admin(b, 'setToyOfDay', { date: '2026-12-11', item: 507 }).ok).toBe(true);
+    expect(b.get().toyOfDay).toEqual({ '2026-12-11': 507 });
+    expect(rg('СР2', 'buy', toy({ item: TODAY_TOY, slot: 40 })).ok).toBe(true);
+    expect(admin(b, 'setToyOfDay', { date: DAY, item: 506 })).toEqual({ ok: false, error: 'taken' });
+    expect(rg('СР1', 'groupLogin').ok).toBe(true);
+    expect(rg('СР1', 'setToyOfDay', { date: DAY, item: 506 }).ok).toBe(false);
+  });
+
+  test('записка: только с сотрудником, без пробелов по краям, до 60 знаков', () => {
+    const { b, id, rg } = setup();
+    const who = id['Иванов Иван'];
+    expect(rg('СР1', 'buy', toy({ employeeId: who, note: '  За лучший декабрь!  ' })).ok).toBe(true);
+    expect(b.get().purchases[0].note).toBe('За лучший декабрь!');
+    expect(rg('СР1', 'buy', toy({ slot: 6, note: 'без сотрудника' }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: 'я'.repeat(61) }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: 5 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ slot: 6, employeeId: who, note: '   ' })).ok).toBe(true);
+    expect(b.get().purchases[1].note).toBeNull();
+  });
+
+  test('паритет: сервер выбирает игрушку дня так же, как игра', () => {
+    const { b } = setup();
+    for (let d = 1; d <= 30; d++) {
+      const date = `2026-12-${String(d).padStart(2, '0')}`;
+      expect(b.run('toyOfDay_', date, {})).toBe(toyOfDayItem(date, {}));
+    }
+    expect(b.run('toyOfDay_', '2026-12-04', { '2026-12-04': 506 })).toBe(506);
+  });
 });

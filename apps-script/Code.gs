@@ -29,6 +29,15 @@ const REASON_MAX = 200;
 /** Коды товаров по магазинам (каталог клиента `src/engine/catalog.ts`); у ёлки ещё место 1..TREE_SLOTS. */
 const SHOPS = { tree: [1, 30], gift: [101, 103], attic: [201, 213], cellar: [301, 313] };
 const TREE_SLOTS = 66;
+/** Волна 2а (каталог клиента `src/engine/catalog.ts`, `toyOfDay.ts`): серии групп 4GK, коллекция Круэллы 501–508. */
+const GROUP_DIGITS = { 'СР1': 1, 'СР2': 2, 'СР3': 3, 'СР5': 5, 'СР6': 6, 'СР9': 9 };
+const DAY_POOL = [501, 502, 503, 504, 505, 506, 507, 508];
+const DAY_UNTIL = '18:00';
+const DAY_FIRST = '2026-12-01';
+/** Выходные по умолчанию — как `defaultConfig.nonWorking` клиента, пока админ не задал свои. */
+const DEFAULT_NON_WORKING = ['2026-12-05', '2026-12-06', '2026-12-12', '2026-12-13', '2026-12-19', '2026-12-20', '2026-12-26', '2026-12-27'];
+/** Записка РГ к именной игрушке: видна на ТВ при облёте ёлки. */
+const NOTE_MAX = 60;
 const MAX_BUYS_PER_DAY = 40;
 /** Платёжки РГ: сколько может стоять за день и сколько раз в день можно нажать. */
 const MAX_PAYMENTS_PER_DAY = 15;
@@ -60,7 +69,7 @@ const SHEETS = {
   Staff: ['id', 'name', 'shortName', 'group', 'hireDate', 'fireDate', 'baseLevel', 'hiddenFromRating', 'transfers', 'hiddenReason', 'paymentPlan'],
   Absences: ['employeeId', 'kind', 'from', 'to'],
   PaymentLog: ['id', 'at', 'date', 'group', 'delta', 'source', 'ref'],
-  Purchases: ['id', 'at', 'date', 'group', 'shop', 'item', 'slot', 'employeeId', 'ref', 'cancelledAt', 'reason'],
+  Purchases: ['id', 'at', 'date', 'group', 'shop', 'item', 'slot', 'employeeId', 'ref', 'cancelledAt', 'reason', 'note'],
   Grants: ['id', 'date', 'group', 'kind', 'delta', 'reason', 'ref'],
   Corrections: ['id', 'date', 'employeeId', 'kind', 'delta', 'base', 'ref'],
   Settings: ['key', 'value'],
@@ -343,7 +352,7 @@ function readPurchases_() {
     .map(function (r) {
       return {
         id: Number(r[0]) || 0, at: r[1], date: r[2], group: r[3], shop: r[4], item: Number(r[5]),
-        slot: r[6] === '' ? null : Number(r[6]), employeeId: r[7] || null, cancelledAt: r[9] || null,
+        slot: r[6] === '' ? null : Number(r[6]), employeeId: r[7] || null, cancelledAt: r[9] || null, note: r[11] || null,
       };
     })
     .sort(function (a, b) {
@@ -940,15 +949,67 @@ function removeConfigChangeAction_(body) {
   return { ok: true, version: bump_({ configChanges: JSON.stringify(kept) }), configChanges: kept };
 }
 
+/** Код игрушки ёлки: общие 1–30, серия группы 4GK (G — цифра группы, K — 1…6), коллекция Круэллы 501–508. */
+function isTreeItem_(code) {
+  if (isIntIn_(code, SHOPS.tree[0], SHOPS.tree[1]) || DAY_POOL.indexOf(code) >= 0) return true;
+  if (!isIntIn_(code, 411, 496)) return false;
+  const digit = Math.floor(code / 10) % 10;
+  const k = code % 10;
+  return k >= 1 && k <= 6 && Object.keys(GROUP_DIGITS).some(function (g) { return GROUP_DIGITS[g] === digit; });
+}
+
+function addDaysTo_(date, n) {
+  return Utilities.formatDate(new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000), 'UTC', 'yyyy-MM-dd');
+}
+
+function isWorkingDay_(date, settings) {
+  const config = parseConfig_(settings.config);
+  const off = Array.isArray(config.nonWorking) ? config.nonWorking : DEFAULT_NON_WORKING;
+  return off.indexOf(date) < 0;
+}
+
+/** Замены игрушки дня координатором: { "2026-12-04": 506 }. */
+function readToyOverrides_(settings) {
+  const raw = parseJson_(settings.toyOfDay, {});
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    Object.keys(raw).forEach(function (d) {
+      if (isDate_(d) && DAY_POOL.indexOf(raw[d]) >= 0) out[d] = raw[d];
+    });
+  }
+  return out;
+}
+
+/** Игрушка дня — как `toyOfDayItem` клиента: замена, иначе по кругу коллекции с первого дня игры. */
+function toyOfDay_(date, overrides) {
+  if (overrides && DAY_POOL.indexOf(overrides[date]) >= 0) return overrides[date];
+  const days = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(DAY_FIRST + 'T00:00:00Z')) / 86400000);
+  const n = DAY_POOL.length;
+  return DAY_POOL[((days % n) + n) % n];
+}
+
+/** Сегодня уже куплена игрушка дня (неотменённая покупка из коллекции)? */
+function dayToyBought_(rows, date) {
+  return rows.some(function (r) {
+    return r[2] === date && r[4] === 'tree' && DAY_POOL.indexOf(Number(r[5])) >= 0 && r[9] === '';
+  });
+}
+
 /** Покупка РГ. Монеты сервер не знает (их считает движок); группа — из проверенного PIN, дата — сегодня на сервере. */
 function buyAction_(body, auth) {
   const range = typeof body.shop === 'string' && Object.prototype.hasOwnProperty.call(SHOPS, body.shop) ? SHOPS[body.shop] : null;
-  if (!range || !isIntIn_(body.item, range[0], range[1])) fail_();
+  if (!range || !(body.shop === 'tree' ? isTreeItem_(body.item) : isIntIn_(body.item, range[0], range[1]))) fail_();
   const slot = body.slot === undefined ? null : body.slot;
   if (body.shop === 'tree' ? !isIntIn_(slot, 1, TREE_SLOTS) : slot !== null) fail_();
   const employeeId = body.employeeId === undefined ? null : body.employeeId;
+  const rawNote = body.note === undefined || body.note === null ? '' : body.note;
+  if (typeof rawNote !== 'string') fail_();
+  const note = rawNote.trim();
+  if (note.length > NOTE_MAX || (note !== '' && employeeId === null)) fail_();
   const ref = ref_(body.ref);
   const group = auth.group;
+  // серия — только своя группа
+  if (body.shop === 'tree' && isIntIn_(body.item, 411, 496) && Math.floor(body.item / 10) % 10 !== GROUP_DIGITS[group]) fail_();
   const rows = readRows_('Purchases');
   const same = rows.filter(function (r) {
     return r[3] === group && r[8] === ref;
@@ -966,10 +1027,40 @@ function buyAction_(body, auth) {
     return r[2] === date && r[3] === group;
   }).length;
   if (bought >= MAX_BUYS_PER_DAY) fail_();
+  // редкая игрушка серии — одна на группу за игру (отменённая не в счёт)
+  if (body.shop === 'tree' && isIntIn_(body.item, 411, 496) && body.item % 10 === 6) {
+    const owned = rows.some(function (r) {
+      return r[3] === group && Number(r[5]) === body.item && r[9] === '';
+    });
+    if (owned) return { ok: false, error: 'owned' };
+  }
+  // игрушка дня: рабочий день до 18:00, сегодняшняя, первая покупка филиала
+  if (body.shop === 'tree' && DAY_POOL.indexOf(body.item) >= 0) {
+    const settings = readSettings_();
+    if (!isWorkingDay_(date, settings) || now_().slice(11, 16) >= DAY_UNTIL) return { ok: false, error: 'gone' };
+    if (body.item !== toyOfDay_(date, readToyOverrides_(settings))) return { ok: false, error: 'changed' };
+    if (dayToyBought_(rows, date)) return { ok: false, error: 'taken' };
+  }
   const id = nextId_(rows);
-  rows.push([String(id), now_(), date, group, body.shop, String(body.item), slot === null ? '' : String(slot), employeeId || '', ref, '', '']);
+  rows.push([String(id), now_(), date, group, body.shop, String(body.item), slot === null ? '' : String(slot), employeeId || '', ref, '', '', note]);
   writeRows_('Purchases', rows);
   return { ok: true, version: bump_({}), id: id };
+}
+
+/** Замена игрушки дня координатором: сегодня или завтра, рабочий день, из коллекции, пока её не купили. */
+function setToyOfDayAction_(body) {
+  const today = today_();
+  if (!isDate_(body.date) || (body.date !== today && body.date !== addDaysTo_(today, 1))) fail_();
+  if (DAY_POOL.indexOf(body.item) < 0) fail_();
+  const settings = readSettings_();
+  if (!isWorkingDay_(body.date, settings)) fail_();
+  if (dayToyBought_(readRows_('Purchases'), body.date)) return { ok: false, error: 'taken' };
+  const overrides = readToyOverrides_(settings);
+  Object.keys(overrides).forEach(function (d) {
+    if (d < today) delete overrides[d];
+  });
+  overrides[body.date] = body.item;
+  return { ok: true, version: bump_({ toyOfDay: JSON.stringify(overrides) }), toyOfDay: overrides };
 }
 
 /** Отмена покупки админом: запись остаётся с причиной, вещь и валюта возвращаются при пересчёте. */
@@ -1178,6 +1269,7 @@ const ACTIONS_ = {
   addPayment: { who: 'group', run: addPaymentAction_ },
   buy: { who: 'group', run: buyAction_ },
   cancelPurchase: { who: 'admin', run: cancelPurchaseAction_ },
+  setToyOfDay: { who: 'admin', run: setToyOfDayAction_ },
   grant: { who: 'admin', run: grantAction_ },
   setGrinch: { who: 'admin', run: setGrinchAction_ },
   grinchCommand: { who: 'admin', run: grinchCommandAction_ },
@@ -1267,6 +1359,7 @@ function doGet(e) {
       lastPaymentAt: settings.lastPaymentAt || null,
       grinch: readGrinch_(settings),
       finale: readFinale_(settings),
+      toyOfDay: readToyOverrides_(settings),
       commands: readScreenCommands_(),
       corrections: readCorrections_().map(function (c) {
         return { id: c.id, date: c.date, employeeId: c.employeeId, kind: c.kind, delta: c.delta, base: c.base };

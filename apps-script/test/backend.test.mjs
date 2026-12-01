@@ -183,6 +183,7 @@ describe('GET', () => {
       lastPaymentAt: null,
       grinch: { auto: true, quietMin: 120, commands: [] },
       finale: null,
+      toyOfDay: {},
       commands: [],
       corrections: [],
     });

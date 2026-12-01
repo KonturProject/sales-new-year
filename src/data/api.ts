@@ -55,6 +55,8 @@ export interface Snapshot {
   lastPaymentAt: string | null;
   grinch: GrinchSettings & { commands: GrinchCommand[] };
   finale: { cutoff: DateStr; at: string } | null;
+  /** замены игрушки дня координатором `{ дата: код }` (волна 2а); у сервера без этой возможности поля нет */
+  toyOfDay?: Record<DateStr, number>;
   /** команды экрану за последние 10 минут */
   commands: ScreenCommand[];
 }
