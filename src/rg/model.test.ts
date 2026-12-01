@@ -48,9 +48,9 @@ describe('домик', () => {
       purchases: [buy(1, 'СР1', 201, null, { shop: 'attic' })],
     });
     const cards = houseCards(s, facts(s), 'СР1', 'attic');
-    expect(cards.map((c) => c.place)).toEqual(['door', 'window', 'eave', 'roof', 'porch']);
+    expect(cards.map((c) => c.place)).toEqual(['wall', 'window', 'light', 'rug', 'smalls']);
     expect(cards[0]!.owned?.code).toBe(201);
-    expect(cards[0]!.options.map((o) => o.state)).toEqual(['owned', 'buy', 'poor']);
+    expect(cards[0]!.options.map((o) => o.state)).toEqual(['owned', 'buy', 'poor', 'poor', 'poor']);
   });
 });
 
@@ -82,7 +82,7 @@ describe('тексты', () => {
     expect(confirmText(itemByCode(26)!, { tier: 5 })).toBe('Повесить «Щелкунчик» за 12 монет на 5-й ярус?');
     expect(confirmText(itemByCode(26)!, { tier: 5, employee: 'Иванов И.' })).toBe('Повесить «Щелкунчик» за 12 монет на 5-й ярус? Посвящение: Иванов И.');
     expect(confirmText(itemByCode(203)!, { replaces: itemByCode(201) })).toBe('Достать с чердака «Большой бант» за 14 снежинок? Встанет вместо «Еловый венок».');
-    expect(confirmText(itemByCode(309)!, {})).toBe('Достать из подвала «Ледяной фонтан» за 28 ключиков?');
+    expect(confirmText(itemByCode(309)!, {})).toBe('Достать из подвала «Камин с изразцами» за 28 ключиков?');
     expect(confirmText(itemByCode(101)!, {})).toBe('Положить под ёлку «Маленький подарок» за 5 монет?');
   });
 
@@ -99,7 +99,7 @@ describe('тексты', () => {
 });
 
 test('замена во дворе: нейтральный текст без рода', () => {
-  expect(confirmText(itemByCode(302)!, { replaces: itemByCode(301) })).toBe('Достать из подвала «Деревянный олень» за 16 ключиков? Встанет вместо «Снеговик».');
+  expect(confirmText(itemByCode(302)!, { replaces: itemByCode(301) })).toBe('Достать из подвала «Полка с оленями» за 16 ключиков? Встанет вместо «Полка со снеговиками».');
 });
 
 describe('волна 2а: серия, редкая, игрушка дня', () => {

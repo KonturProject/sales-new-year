@@ -183,7 +183,6 @@ export class SquareScene extends Phaser.Scene {
     this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
     this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
     this.syncShowcase(pending);
-    for (const g of GROUPS) this.kit.houses[g].syncThings(v.facts.groups[g].house, pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
     const now = this.feed.now() ?? v.snapshot.serverNow;

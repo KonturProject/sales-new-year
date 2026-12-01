@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { CATALOG, CURRENCY_OF, DAY_POOL, DAY_PRICE, itemByCode, seriesCode, seriesOf, slotsOfTier, tierOfSlot, TIERS, TREE_SLOTS } from './catalog';
+import { CATALOG, colorOf, CURRENCY_OF, DAY_POOL, DAY_PRICE, itemByCode, PALETTE_OF, PALETTES, PLACE_SHOP, PLACE_TITLE, ROOM_PLACES, seriesCode, seriesOf, slotsOfTier, tierOfSlot, TIERS, TREE_SLOTS } from './catalog';
 import { balances, wallet } from './coins';
 
-test('каталог: 59 товаров старта + 36 серий групп + 8 игрушек дня, коды не повторяются, по 6 общих игрушек на ярус', () => {
-  expect(CATALOG).toHaveLength(30 + 3 + 13 + 13 + 36 + 8);
+test('каталог: 33 товара ёлки и подарков + 51 вещь комнаты + 36 серий групп + 8 игрушек дня, коды не повторяются, по 6 общих игрушек на ярус', () => {
+  expect(CATALOG).toHaveLength(30 + 3 + 25 + 26 + 36 + 8);
   expect(new Set(CATALOG.map((i) => i.code)).size).toBe(CATALOG.length);
   const common = CATALOG.filter((i) => i.kind === 'common');
   for (const t of TIERS) expect(common.filter((i) => i.tier === t)).toHaveLength(6);
@@ -34,13 +34,38 @@ test('коды яруса идут подряд', () => {
   expect(CATALOG.filter((i) => i.tier === 2 && i.kind === 'common').map((i) => i.code)).toEqual([7, 8, 9, 10, 11, 12]);
 });
 
-test('у каждой вещи домика есть место, у чердака и подвала по пять', () => {
-  const places = (shop: string) => [...new Set(CATALOG.filter((i) => i.shop === shop).map((i) => i.place))];
-  expect(places('attic')).toEqual(['door', 'window', 'eave', 'roof', 'porch']);
-  expect(places('cellar')).toEqual(['left', 'right', 'path', 'big', 'live']);
+test('room places have at least five items each: 10 мест комнаты, вещи места — из магазина места', () => {
+  expect(ROOM_PLACES).toEqual(['wall', 'window', 'light', 'rug', 'smalls', 'sofa', 'fireplace', 'corner', 'table', 'shelves']);
+  expect(ROOM_PLACES.map((p) => PLACE_SHOP[p])).toEqual([...Array(5).fill('attic'), ...Array(5).fill('cellar')]);
+  for (const place of ROOM_PLACES) {
+    const items = CATALOG.filter((i) => i.place === place);
+    expect(items.length, place).toBeGreaterThanOrEqual(5);
+    expect(items.every((i) => i.shop === PLACE_SHOP[place] && i.art === `thing-${i.code}`), place).toBe(true);
+  }
+  expect(PLACE_TITLE.corner).toBe('Угол комнаты');
+  expect(CATALOG.filter((i) => i.shop === 'attic' || i.shop === 'cellar').every((i) => i.place !== undefined)).toBe(true);
 });
 
-test('цена полного чердака 74–91, полного подвала 85–101', () => {
+test('old exterior codes keep price and shop: старые вещи домика переехали в комнату с теми же ценами', () => {
+  const moved = [[201, 'wall'], [204, 'window'], [207, 'light'], [210, 'smalls'], [212, 'light'], [213, 'smalls'],
+    [301, 'shelves'], [303, 'corner'], [304, 'table'], [305, 'corner'], [309, 'fireplace'], [310, 'sofa'], [311, 'table'], [312, 'fireplace'], [313, 'shelves']] as const;
+  expect(moved.map(([c]) => [c, itemByCode(c)?.place])).toEqual(moved);
+  expect([201, 213, 301, 313].map((c) => itemByCode(c)?.shop)).toEqual(['attic', 'attic', 'cellar', 'cellar']);
+  expect([214, 225, 314, 326].map((c) => itemByCode(c)?.shop)).toEqual(['attic', 'attic', 'cellar', 'cellar']);
+  expect(itemByCode(226)).toBeUndefined();
+  expect(itemByCode(327)).toBeUndefined();
+});
+
+test('palettes have five colors: тёплая, огоньки, дерево', () => {
+  for (const k of ['warm', 'lights', 'wood'] as const) expect(PALETTES[k]).toHaveLength(5);
+  expect(PALETTE_OF.light).toBe('lights');
+  expect(PALETTE_OF.table).toBe('wood');
+  expect(colorOf(itemByCode(314)!, 1)).toEqual({ name: 'изумрудный', hex: '#2f6b4a' });
+  expect(colorOf(itemByCode(207)!, 2)).toEqual({ name: 'ледяной', hex: '#8fd3ff' });
+  expect(colorOf(itemByCode(324)!, 0)).toEqual({ name: 'орех', hex: '#7a4a24' });
+});
+
+test('полная комната: уют 57–100 снежинок, большое 74–136 ключиков', () => {
   const sum = (shop: string, pick: (p: number[]) => number) => {
     const byPlace = new Map<string, number[]>();
     for (const i of CATALOG) if (i.shop === shop) byPlace.set(i.place!, [...(byPlace.get(i.place!) ?? []), i.price]);
@@ -48,7 +73,7 @@ test('цена полного чердака 74–91, полного подва�
   };
   const min = (p: number[]) => Math.min(...p);
   const max = (p: number[]) => Math.max(...p);
-  expect([sum('attic', min), sum('attic', max), sum('cellar', min), sum('cellar', max)]).toEqual([74, 91, 85, 101]);
+  expect([sum('attic', min), sum('attic', max), sum('cellar', min), sum('cellar', max)]).toEqual([57, 100, 74, 136]);
 });
 
 test('места ярусов', () => {
@@ -59,7 +84,7 @@ test('места ярусов', () => {
 
 test('валюта магазина', () => {
   expect(CURRENCY_OF).toEqual({ tree: 'coins', gift: 'coins', attic: 'flakes', cellar: 'keys' });
-  expect(itemByCode(309)).toMatchObject({ shop: 'cellar', price: 28, place: 'big' });
+  expect(itemByCode(309)).toMatchObject({ shop: 'cellar', price: 28, place: 'fireplace' });
   expect(itemByCode(999)).toBeUndefined();
 });
 

@@ -79,8 +79,8 @@ test('незнакомый код товара пропускается', () => 
 
 test('домик: последняя вещь места, отмена возвращает прежнюю', () => {
   const p = [thing(1, 'СР5', 201), thing(2, 'СР5', 203)];
-  expect(houseState('СР5', p).door).toEqual({ purchaseId: 2, item: 203 });
-  expect(houseState('СР5', [p[0]!, { ...p[1]!, cancelledAt: 'x' }]).door).toEqual({ purchaseId: 1, item: 201 });
+  expect(houseState('СР5', p).wall).toEqual({ purchaseId: 2, item: 203, color: 0 });
+  expect(houseState('СР5', [p[0]!, { ...p[1]!, cancelledAt: 'x' }]).wall).toEqual({ purchaseId: 1, item: 201, color: 0 });
 });
 
 test('домик: чужие вещи и другой магазин не попадают', () => {

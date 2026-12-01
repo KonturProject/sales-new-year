@@ -1,6 +1,6 @@
 import { ApiError, serverToday, type Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
-import { CATALOG, CURRENCY_OF, itemByCode, seriesOf, slotsOfTier, type CatalogItem, type Currency, type HousePlace, type Tier } from '@/engine/catalog';
+import { CATALOG, CURRENCY_OF, itemByCode, PLACE_TITLE, seriesOf, slotsOfTier, type CatalogItem, type Currency, type Tier } from '@/engine/catalog';
 import { toyOfDayState, type ToyOfDayState } from '@/engine/toyOfDay';
 import { isPresent, groupOn, type Employee } from '@/engine/staff';
 import type { GroupCode } from '@/engine/types';
@@ -56,10 +56,6 @@ export function giftCards(s: Snapshot, f: Facts, g: GroupCode): Card[] {
   return CATALOG.filter((i) => i.shop === 'gift').map((i) => card(i, balance, s));
 }
 
-export const PLACE_TITLE: Record<HousePlace, string> = {
-  door: 'Дверь', window: 'Окна', eave: 'Карниз', roof: 'Крыша', porch: 'Крыльцо',
-  left: 'Двор слева', right: 'Двор справа', path: 'Дорожка', big: 'Главное во дворе', live: 'Уютный уголок',
-};
 
 /** Чердак или подвал: по местам, что стоит сейчас и что можно достать. */
 export function houseCards(s: Snapshot, f: Facts, g: GroupCode, shop: 'attic' | 'cellar') {

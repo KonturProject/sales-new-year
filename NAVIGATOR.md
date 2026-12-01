@@ -35,7 +35,7 @@
 | HUD: вывеска, свежесть, состояния, свиток, `?stats=1` | `src/hud/*` |
 | Сервер (Apps Script) и его тесты | `apps-script/Code.gs`, `apps-script/test` |
 | Мок сервера на настоящем `Code.gs` | `tools/mock-backend.mjs` |
-| Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs`, `tools/shot-houses.mjs` |
+| Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs` |
 | Пробная площадь (автопоказ, `?stats=1`) | `public/trial` |
 | Сборка графики из листов | `tools/pack.py` |
 | Проверка перед коммитом и публикацией | `tools/audit-publish.mjs`, `tools/deploy-guard.mjs` |

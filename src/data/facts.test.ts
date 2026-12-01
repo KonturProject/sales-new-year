@@ -83,7 +83,7 @@ describe('домик, ёлка, недели', () => {
   test('вещи домика по группам', () => {
     const s = base({ purchases: [buy(1, 'СР1', 201, null, { shop: 'attic' }), buy(2, 'СР5', 309, null, { shop: 'cellar' })] });
     const f = buildFacts(s, '2026-12-02');
-    expect([f.groups['СР1'].house.door?.item, f.groups['СР5'].house.big?.item]).toEqual([201, 309]);
+    expect([f.groups['СР1'].house.wall?.item, f.groups['СР5'].house.fireplace?.item]).toEqual([201, 309]);
   });
 
   test('гирлянда первой недели зажигается, когда загружена её пятница', () => {

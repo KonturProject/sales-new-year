@@ -1,13 +1,9 @@
 import * as Phaser from 'phaser';
-import { itemByCode, type HousePlace } from '@/engine/catalog';
-import type { HouseState } from '@/engine/house';
 import type { GroupCode } from '@/engine/types';
-import { DEPTH, GROUP_STYLE, HOUSE_ANCHORS, K, P } from './layout';
-import { hasFrame, segment, TEX, TEXEL } from './textures';
+import { DEPTH, GROUP_STYLE, P } from './layout';
 
 const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
 const FONT = { fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '29px', fontStyle: '900', resolution: 1.5 } as const;
-const ON_WALL: readonly HousePlace[] = ['door', 'window', 'eave', 'roof', 'porch'];
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -36,7 +32,7 @@ function canvasPill(scene: Phaser.Scene, color: number, w: number): string {
   return key;
 }
 
-/** Домик группы: табличка (название, монеты, полоска процента плана) и вещи чердака и подвала. */
+/** Домик группы: табличка (название, монеты, полоска процента плана). Вещи с волны 2б — в комнате, снаружи их нет. */
 export class House {
   readonly plate: Phaser.GameObjects.Container;
   private readonly coinsText: Phaser.GameObjects.Text;
@@ -45,7 +41,6 @@ export class House {
   private readonly barW: number;
   private coinsShown = 0;
   private percent = 0;
-  private readonly things = new Map<HousePlace, { purchaseId: number; img: Phaser.GameObjects.Container }>();
 
   constructor(private readonly scene: Phaser.Scene, readonly group: GroupCode) {
     const st = GROUP_STYLE[group];
@@ -100,94 +95,4 @@ export class House {
 
   /** Монеты на табличке ± (сцена покупки списывает цену), полоска не меняется. */
   addCoins(delta: number): void { this.syncPlate(this.coinsShown + delta, this.percent, true); }
-
-  /** Вещи по фактам; `pending` — покупки, чья сцена ещё не сыграна. */
-  syncThings(state: HouseState, pending: ReadonlySet<number>): void {
-    for (const [place, v] of Object.entries(state) as [HousePlace, { purchaseId: number; item: number }][]) {
-      if (pending.has(v.purchaseId)) continue;
-      if (this.things.get(place)?.purchaseId === v.purchaseId) continue;
-      this.put(place, v.purchaseId, v.item);
-    }
-    for (const [place, v] of this.things) {
-      if (state[place]?.purchaseId === v.purchaseId) continue;
-      v.img.destroy();
-      this.things.delete(place);
-    }
-  }
-
-  /**
-   * Поставить вещь на её место (прежняя уходит); возвращает контейнер с нулём в точке места — сцена может его
-   * анимировать. Вещи на стене — позади маскота, дворовые — по глубине земли и со сугробиком у основания.
-   */
-  put(place: HousePlace, purchaseId: number, item: number): Phaser.GameObjects.Container | null {
-    const art = itemByCode(item)?.art;
-    if (!art) return null;
-    this.things.get(place)?.img.destroy();
-    this.things.delete(place);
-    const box = place === 'eave' ? this.eave(item) : this.thing(place, art);
-    if (!box) return null;
-    this.things.set(place, { purchaseId, img: box });
-    return box;
-  }
-
-  private thing(place: Exclude<HousePlace, 'eave'>, art: string): Phaser.GameObjects.Container | null {
-    if (!hasFrame(this.scene, TEX.things, art)) return null;
-    const a = HOUSE_ANCHORS[this.group][place];
-    const at = P(a.x, a.y);
-    const wall = ON_WALL.includes(place);
-    const box = this.scene.add.container(at.x, at.y).setDepth(wall ? at.y - 120 : at.y);
-    const img = this.scene.add.image(0, 0, TEX.things, art).setOrigin(0.5, 0.95);
-    img.setScale((a.h * K) / img.frame.height);
-    if (!wall) box.add(this.scene.add.image(0, -4, 'mound').setScale(((img.displayWidth * 1.25) / 640) * TEXEL.mound, 0.26 * TEXEL.mound).setAlpha(0.95));
-    box.add(img);
-    return box;
-  }
-
-  /** Карниз: тёплая гирлянда (207), разноцветная (208) или сосульки (209) по ломаной края крыши. */
-  private eave(item: number): Phaser.GameObjects.Container {
-    const line = HOUSE_ANCHORS[this.group].eave.map(([x, y]) => P(x, y));
-    const box = this.scene.add.container(0, 0).setDepth(Math.max(...line.map((p) => p.y)) - 100);
-    const points: { x: number; y: number }[] = [];
-    for (let i = 1; i < line.length; i++) {
-      const p0 = line[i - 1]!;
-      const p1 = line[i]!;
-      const n = Math.max(1, Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y) / 30));
-      for (let k = i === 1 ? 0 : 1; k <= n; k++) points.push({ x: p0.x + ((p1.x - p0.x) * k) / n, y: p0.y + ((p1.y - p0.y) * k) / n });
-    }
-    if (item === 209) {
-      points.forEach((p, i) => {
-        const len = 16 + ((i * 7) % 3) * 8;
-        box.add(this.scene.add.image(p.x, p.y, 'icicle').setOrigin(0.5, 0).setScale(0.95, len / 34));
-      });
-      return box;
-    }
-    for (let i = 1; i < line.length; i++) box.add(segment(this.scene, { x: line[i - 1]!.x, y: line[i - 1]!.y + 4 }, { x: line[i]!.x, y: line[i]!.y + 4 }, 4, 0x2a1d12));
-    const colors = item === 207 ? [0xffd35c, 0xffb347] : [0xffd35c, 0xff6a5a, 0x6ecbff, 0x8fe07a, 0xd79bff];
-    points.forEach((p, i) => {
-      const col = colors[i % colors.length]!;
-      box.add(this.scene.add.image(p.x, p.y + 14, 'bulb').setTint(col).setScale(0.9));
-      const h = this.scene.add.image(p.x, p.y + 14, 'halo').setTint(col).setScale(0.26 * TEXEL.halo).setAlpha(0.55).setBlendMode(Phaser.BlendModes.ADD);
-      box.add(h);
-    });
-    return box;
-  }
-
-  /** Где стоит вещь места (для камеры сцены), в мире. */
-  spot(place: HousePlace): { x: number; y: number } {
-    if (place === 'eave') {
-      const line = HOUSE_ANCHORS[this.group].eave;
-      const mid = line[Math.floor(line.length / 2)]!;
-      return P(mid[0], mid[1]);
-    }
-    const a = HOUSE_ANCHORS[this.group][place];
-    return P(a.x, a.y);
-  }
-
-  hasThing(purchaseId: number): boolean { return [...this.things.values()].some((t) => t.purchaseId === purchaseId); }
-  get thingCount(): number { return this.things.size; }
-
-  /** Рамки вещей в мире (проверка «не выходит за сцену»). */
-  thingBounds(): { place: HousePlace; x: number; y: number; w: number; h: number }[] {
-    return [...this.things].map(([place, t]) => { const b = t.img.getBounds(); return { place, x: b.x, y: b.y, w: b.width, h: b.height }; });
-  }
 }

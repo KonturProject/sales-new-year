@@ -1,4 +1,3 @@
-import type { HousePlace } from '@/engine/catalog';
 import type { GroupCode } from '@/engine/types';
 
 /**
@@ -84,7 +83,9 @@ export const SMOKE: readonly XY[] = [[253, 72], [122, 560], [1342, 48], [1578, 1
  * лампочки и сосульки на ней рисует код.
  */
 export type ThingAnchor = { x: number; y: number; h: number };
-type HouseAnchors = Record<Exclude<HousePlace, 'eave'>, ThingAnchor> & { eave: readonly XY[] };
+/** Точки снаружи домика (до волны 2б там стояли вещи; теперь нужна только крыша — утренняя сцена). */
+type ExteriorSpot = 'door' | 'window' | 'eave' | 'roof' | 'porch' | 'left' | 'right' | 'path' | 'big' | 'live';
+type HouseAnchors = Record<Exclude<ExteriorSpot, 'eave'>, ThingAnchor> & { eave: readonly XY[] };
 const a = (x: number, y: number, h: number): ThingAnchor => ({ x, y, h });
 export const HOUSE_ANCHORS: Record<GroupCode, HouseAnchors> = {
   СР1: {
