@@ -13,7 +13,9 @@ import { Director } from './Director';
 import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
 import { DEPTH, H, W } from './layout';
+import { toyOfDayState } from '@/engine/toyOfDay';
 import { Life } from './life';
+import { Showcase } from './Showcase';
 import { Mascot } from './Mascot';
 import { openingDue } from './opening';
 import { plan, type Planned } from './queue';
@@ -92,7 +94,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig = new Rig(this.cameras.main.setRoundPixels(false), () => this.scale);
     this.rig.snap();
     this.kit = {
-      scene: this, rig: this.rig, tree, weather, lead: new Lead(this), mascots, houses,
+      scene: this, rig: this.rig, tree, weather, lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
@@ -163,13 +165,32 @@ export class SquareScene extends Phaser.Scene {
     const garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
     // звезда — после финала, когда её надели (сцена впереди или идёт — пока без звезды)
     const putting = [this.director.playing(), ...this.director.upcoming()].some((e) => e?.kind === 'finale' || (e?.kind === 'command' && e.command === 'finale'));
+    const staffName = new Map(v.snapshot.staff.map((e) => [e.id, e.name]));
+    this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
     this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
+    this.syncShowcase(pending);
     for (const g of GROUPS) this.kit.houses[g].syncThings(v.facts.groups[g].house, pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
     const now = this.feed.now() ?? v.snapshot.serverNow;
     this.kit.weather.setSky(this.kind === 'rest' ? SKY.ночь : skyAt(now.slice(11, 16)));
   }
+
+  /** Витрина Круэллы: игрушка дня в продаже — на витрине; покупка, чья сцена впереди, витрину ещё не опустошает. */
+  private syncShowcase(pending: ReadonlySet<number>): void {
+    const v = this.prev;
+    if (!v) return;
+    const now = this.feed.now() ?? v.snapshot.serverNow;
+    const date = now.slice(0, 10);
+    const cfg = v.facts.rank.cfg;
+    const working = this.kind === 'game' && date >= cfg.startDate && date <= cfg.endDate && !cfg.nonWorking.includes(date) && !v.snapshot.finale;
+    this.kit.showcase.sync(toyOfDayState({
+      purchases: v.snapshot.purchases.filter((p) => !pending.has(p.id)), date, time: now.slice(11, 16), working, overrides: v.snapshot.toyOfDay ?? {},
+    }));
+  }
+
+  /** Для проверок: витрина Круэллы. */
+  get showcase(): Showcase { return this.kit.showcase; }
 
   /** Очередь пуста: таблички и всё остальное — ровно по фактам. */
   private settle(): void {

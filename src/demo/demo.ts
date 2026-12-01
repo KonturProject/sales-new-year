@@ -1,6 +1,7 @@
 import type { Snapshot } from '@/data/api';
 import { workingDaysBetween } from '@/engine/calendar';
-import { CATALOG, TIERS, slotsOfTier, CURRENCY_OF, type CatalogItem } from '@/engine/catalog';
+import { CATALOG, DAY_PRICE, itemByCode, TIERS, slotsOfTier, CURRENCY_OF, type CatalogItem } from '@/engine/catalog';
+import { toyOfDayItem } from '@/engine/toyOfDay';
 import { defaultConfig as cfg } from '@/engine/config';
 import { wallet } from '@/engine/coins';
 import type { FunnelDay } from '@/engine/evaluate';
@@ -116,7 +117,9 @@ function retime(list: Purchase[], now: string): Purchase[] {
 function shop(s: Snapshot, days: DateStr[], rnd: () => number): Purchase[] {
   const out: Purchase[] = [];
   const spent: Record<GroupCode, Record<'coins' | 'flakes' | 'keys', number>> = Object.fromEntries(GROUPS.map((g) => [g, { coins: 0, flakes: 0, keys: 0 }])) as never;
-  const toys = CATALOG.filter((i) => i.shop === 'tree' && i.kind === 'common');
+  const toys = CATALOG.filter((i) => i.shop === 'tree' && (i.kind === 'common' || i.kind === 'series'));
+  // записки РГ к именным игрушкам (волна 2а) — выдуманные
+  const NOTES = ['За лучший старт месяца!', 'Спасибо за терпение и юмор', 'Наша звезда переговоров', 'За первую оплату декабря', 'С тобой не страшен ни один отказ'];
   const things = CATALOG.filter((i) => i.shop === 'attic' || i.shop === 'cellar');
   const owned: Record<GroupCode, Set<string>> = Object.fromEntries(GROUPS.map((g) => [g, new Set<string>()])) as never;
   let id = 1;
@@ -135,16 +138,24 @@ function shop(s: Snapshot, days: DateStr[], rnd: () => number): Purchase[] {
         const cur = CURRENCY_OF[item.shop];
         left[cur] -= item.price; spent[g][cur] += item.price;
         const hh = String(10 + ((id * 7) % 8)).padStart(2, '0');
-        out.push({ id: id++, at: iso(d, `${hh}:${String((id * 13) % 60).padStart(2, '0')}`), date: d, group: g, shop: item.shop, item: item.code, slot, employeeId: rnd() < 0.5 ? `${g}-${1 + Math.floor(rnd() * 6)}` : null, cancelledAt: null });
+        const employeeId = item.shop === 'tree' && rnd() < 0.5 ? `${g}-${1 + Math.floor(rnd() * 6)}` : null;
+        const note = employeeId && rnd() < 0.4 ? NOTES[Math.floor(rnd() * NOTES.length)]! : null;
+        out.push({ id: id++, at: iso(d, `${hh}:${String((id * 13) % 60).padStart(2, '0')}`), date: d, group: g, shop: item.shop, item: item.code, slot, employeeId, cancelledAt: null, ...(note ? { note } : {}) });
       };
       for (let guard = 0; guard < 6; guard++) {
         const t = treeState(out);
         const tier = t.full ? null : TIERS.find((x) => x <= t.opened && slotsOfTier(x).some((sl) => t.free.includes(sl)));
-        const choices = tier ? toys.filter((i) => i.tier === tier && i.price <= left.coins) : [];
+        // общие игрушки яруса и своя серия группы (кроме редкой)
+        const choices = tier ? toys.filter((i) => i.tier === tier && i.price <= left.coins && (i.kind === 'common' || i.group === g)) : [];
         if (!choices.length) break;
         const item = choices[Math.floor(rnd() * choices.length)]!;
         const free = slotsOfTier(tier!).filter((sl) => t.free.includes(sl));
         buy(item, free[Math.floor(rnd() * free.length)]!);
+      }
+      // игрушка дня прошедших дней: её покупает одна группа по очереди; сегодняшняя остаётся на витрине
+      if (g === GROUPS[n % GROUPS.length] && n < days.length - 1 && left.coins >= DAY_PRICE) {
+        const free = treeState(out).freeAll;
+        if (free.length) buy(itemByCode(toyOfDayItem(d, {}))!, free[Math.floor(rnd() * free.length)]!);
       }
       if (n % 2 === 1) {
         for (const shopName of ['attic', 'cellar'] as const) {

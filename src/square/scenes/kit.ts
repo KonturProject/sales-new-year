@@ -9,6 +9,7 @@ import { CELL } from '../art';
 import { DEPTH, P, SHOP } from '../layout';
 import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
+import type { Showcase } from '../Showcase';
 import { hasFrame, TEX, TEXEL } from '../textures';
 import type { Tree } from '../Tree';
 import type { Weather } from '../Weather';
@@ -20,6 +21,8 @@ export interface SceneKit {
   tree: Tree;
   weather: Weather;
   lead: Lead;
+  /** витрина Круэллы с игрушкой дня (волна 2а) */
+  showcase: Showcase;
   mascots: Record<GroupCode, Mascot>;
   houses: Record<GroupCode, House>;
   latest(): { snapshot: Snapshot; facts: Facts };

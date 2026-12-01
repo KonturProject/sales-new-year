@@ -16,7 +16,18 @@ const hex = (c: string) => Phaser.Display.Color.HexStringToColor(c).color;
 /** Высота звезды на макушке в мире. */
 const STAR_H = 96;
 
-interface Shown { purchaseId: number; toy: Phaser.GameObjects.Image; bow: Phaser.GameObjects.Image; sock: Phaser.GameObjects.Image | null }
+interface Shown { purchaseId: number; toy: Phaser.GameObjects.Image; bow: Phaser.GameObjects.Image; sock: Phaser.GameObjects.Image | null; ribbon: Phaser.GameObjects.Text | null; employeeId: string | null }
+
+/**
+ * Лента под именной игрушкой — фамилия. 66 фамилий на ёлке не помещаются без наложения, поэтому видны только ленты, не
+ * задевающие соседей, и набор сменяется каждые `RIBBON_TURN_MS`: каждая фамилия показывается примерно раз в полминуты.
+ * Полное «Фамилия И.» с запиской — в облёте ёлки и в свитке «Игрушки в честь…».
+ */
+const RIBBON_TURN_MS = 6000;
+const RIBBON_STYLE = {
+  fontFamily: "'Nunito Variable', Nunito, 'Trebuchet MS', sans-serif", fontSize: '22px', fontStyle: '800', color: '#fff6e2',
+  backgroundColor: '#6b2418d9', padding: { x: 6, y: 1 }, resolution: 1,
+} as const;
 
 /** Ёлка: 66 мест (те же, что на странице РГ), игрушки с бантом группы, носки на месте украденных, гирлянды, звезда, подарки. */
 export class Tree {
@@ -34,6 +45,11 @@ export class Tree {
   private readonly lever: Phaser.GameObjects.Image | null;
   private starOn = false;
   private readonly scale: number;
+  /** ФИО сотрудника по id (из штата снимка, уволенные тоже): лента остаётся, даже если человек ушёл */
+  nameOf: (employeeId: string) => string | null = () => null;
+  /** когда лента показывалась последний раз (номер смены): дольше всех не показанные идут первыми */
+  private readonly ribbonTurn = new Map<number, number>();
+  private turn = 0;
 
   constructor(private readonly scene: Phaser.Scene) {
     const base = P(TREE.cx, TREE.baseY);
@@ -54,6 +70,7 @@ export class Tree {
     while (bottom > top && !rowHas(bottom)) bottom--;
     this.scale = (TREE.height * K) / (bottom - top);
     this.image = scene.add.image(base.x, base.y, TEX.tree).setOrigin(0.5, bottom / c.height).setScale(this.scale).setDepth(TREE.footY * K);
+    scene.time.addEvent({ delay: RIBBON_TURN_MS, loop: true, callback: () => void this.turnRibbons() });
     for (const p of treeSlots({ width: c.width, height: c.height, solid })) {
       this.slots.push({ x: base.x + (p.x - c.width / 2) * this.scale, y: base.y + (p.y - bottom) * this.scale });
     }
@@ -92,11 +109,18 @@ export class Tree {
       if (pending.has(h.purchaseId)) continue;
       keep.add(h.purchaseId);
       if (!this.shown.has(h.purchaseId)) this.place(h, false);
+      else {
+        // лента — по фактам: посвящение у записи поменялось (правка) — лента тоже
+        const s = this.shown.get(h.purchaseId)!;
+        if (s.employeeId !== h.employeeId) { s.ribbon?.destroy(); s.ribbon = null; s.employeeId = h.employeeId; }
+        this.ensureRibbon(s);
+      }
     }
     for (const [id, s] of this.shown) {
       if (keep.has(id)) continue;
-      s.toy.destroy(); s.bow.destroy(); s.sock?.destroy();
+      s.toy.destroy(); s.bow.destroy(); s.sock?.destroy(); s.ribbon?.destroy();
       this.shown.delete(id);
+      this.ribbonTurn.delete(id);
     }
     for (const [id, s] of this.shown) this.setStolen(s, grinch.stolen.includes(id));
     this.syncGarlands(garlands, grinch.garlandOff);
@@ -115,8 +139,11 @@ export class Tree {
     const toy = this.scene.add.image(at.x, at.y, TEX.toys, art).setOrigin(0.5, 0.06).setDepth(d);
     toy.setScale(TOY_SIZE / toy.frame.height);
     const bow = this.scene.add.image(at.x, at.y + 6, 'bow').setTint(hex(GROUP_STYLE[h.group].color)).setScale(0.52).setDepth(d + 0.005);
-    this.shown.get(h.purchaseId)?.toy.destroy();
-    this.shown.set(h.purchaseId, { purchaseId: h.purchaseId, toy, bow, sock: null });
+    const old = this.shown.get(h.purchaseId);
+    old?.toy.destroy(); old?.bow.destroy(); old?.ribbon?.destroy();
+    const shown: Shown = { purchaseId: h.purchaseId, toy, bow, sock: null, ribbon: null, employeeId: h.employeeId };
+    this.shown.set(h.purchaseId, shown);
+    this.ensureRibbon(shown);
     if (animate) {
       toy.setRotation(0.5);
       this.scene.tweens.add({ targets: toy, rotation: 0, duration: 1900, ease: 'Elastic.out' });
@@ -126,6 +153,56 @@ export class Tree {
   }
 
   isShown(purchaseId: number): boolean { return this.shown.has(purchaseId); }
+
+  /** Лента с фамилией под именной игрушкой; имя появилось позже (штат догрузился) — лента тоже. */
+  private ensureRibbon(s: Shown): void {
+    if (s.ribbon || !s.employeeId) return;
+    const full = this.nameOf(s.employeeId);
+    const surname = full?.trim().split(/\s+/)[0];
+    if (!surname) return;
+    s.ribbon = this.scene.add.text(s.toy.x, s.toy.y + TOY_SIZE * 0.96, surname, RIBBON_STYLE).setOrigin(0.5, 0).setDepth(this.depth + 2.5).setAlpha(0).setVisible(false);
+    this.ribbonTurn.set(s.purchaseId, -1);
+  }
+
+  /**
+   * Следующая смена лент: дольше всех не показанные — первыми, берём ленту, если она не задевает уже взятые.
+   * Возвращает номера покупок, чьи ленты теперь видны.
+   */
+  turnRibbons(animate = true): number[] {
+    this.turn++;
+    const all = [...this.shown.values()].filter((s) => s.ribbon && s.toy.visible);
+    all.sort((a, b) => (this.ribbonTurn.get(a.purchaseId) ?? -1) - (this.ribbonTurn.get(b.purchaseId) ?? -1) || a.purchaseId - b.purchaseId);
+    const taken: Phaser.Geom.Rectangle[] = [];
+    const on = new Set<number>();
+    for (const s of all) {
+      const b = s.ribbon!.getBounds();
+      const pad = new Phaser.Geom.Rectangle(b.x - 6, b.y - 2, b.width + 12, b.height + 4);
+      if (taken.some((r) => Phaser.Geom.Intersects.RectangleToRectangle(r, pad))) continue;
+      taken.push(pad);
+      on.add(s.purchaseId);
+      this.ribbonTurn.set(s.purchaseId, this.turn);
+    }
+    // скрытая лента не рисуется вовсе (setVisible): прозрачные тексты — отдельные текстуры, они рвали пакетную отрисовку
+    for (const s of all) {
+      const r = s.ribbon!;
+      const show = on.has(s.purchaseId);
+      this.scene.tweens.killTweensOf(r);
+      if (show) r.setVisible(true);
+      if (!animate) { r.setAlpha(show ? 1 : 0).setVisible(show); continue; }
+      if (show === (r.alpha > 0.5) && r.visible === show) continue;
+      this.scene.tweens.add({ targets: r, alpha: show ? 1 : 0, duration: 450, onComplete: () => { if (!show) r.setVisible(false); } });
+    }
+    return [...on];
+  }
+
+  /** Прямоугольники видимых лент в мире (для проверок раскладки). */
+  ribbonBoxes(): { x: number; y: number; w: number; h: number }[] {
+    return [...this.shown.values()].flatMap((s) => {
+      if (!s.ribbon?.visible || s.ribbon.alpha < 0.5) return [];
+      const b = s.ribbon.getBounds();
+      return [{ x: b.x, y: b.y, w: b.width, h: b.height }];
+    });
+  }
 
   /** Где встать маскоту, чтобы дёрнуть рубильник. */
   get leverStand(): Pt { return { x: (this.lever?.x ?? 0) - 64, y: (this.lever?.y ?? 0) + 6 }; }
@@ -148,6 +225,7 @@ export class Tree {
   private setStolen(s: Shown, stolen: boolean): void {
     s.toy.setVisible(!stolen);
     s.bow.setVisible(!stolen);
+    if (stolen) s.ribbon?.setVisible(false);
     if (stolen && !s.sock && hasFrame(this.scene, TEX.things, 'sock')) {
       s.sock = this.scene.add.image(s.toy.x, s.toy.y, TEX.things, 'sock').setOrigin(0.5, 0.06).setDepth(s.toy.depth);
       s.sock.setScale((TOY_SIZE * 1.05) / s.sock.frame.height);

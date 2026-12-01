@@ -10,7 +10,7 @@ import type { Planned } from '../queue';
 import { hasFrame, TEX } from '../textures';
 import { houseScene } from './house';
 import { shopDialog } from '../dialog';
-import { bubble, namePlate, tween, wait, type SceneKit } from './kit';
+import { bubble, namePlate, say, tween, wait, type SceneKit } from './kit';
 
 type Mode = Planned['mode'];
 
@@ -21,9 +21,11 @@ export async function purchaseScene(kit: SceneKit, purchase: Purchase, slot: num
   kit.markSeen(purchase.id);
   if (purchase.shop === 'tree' && slot !== null) {
     const h: Hung = { purchaseId: purchase.id, slot, item: purchase.item, group: purchase.group, employeeId: purchase.employeeId };
+    const day = item.kind === 'day';
+    if (day && mode !== 'full') kit.showcase.take();
     if (mode === 'instant') return instantToy(kit, h);
     if (mode === 'short') return shortToy(kit, h);
-    return fullToy(kit, h, item.price);
+    return fullToy(kit, h, item.price, day);
   }
   if (purchase.shop === 'tree' || purchase.shop === 'gift') return giftScene(kit, purchase, item.price, mode);
   return houseScene(kit, purchase, item.place!, mode);
@@ -57,7 +59,7 @@ async function shortToy(kit: SceneKit, h: Hung): Promise<void> {
 }
 
 /** Полностью: домик → лавка → коробка → ёлка → прыжок → бант и имя → домой (15–18 с). */
-async function fullToy(kit: SceneKit, h: Hung, price: number): Promise<void> {
+async function fullToy(kit: SceneKit, h: Hung, price: number, day = false): Promise<void> {
   const { scene, rig, weather } = kit;
   const m = kit.mascots[h.group];
   const t = m.own();
@@ -66,6 +68,7 @@ async function fullToy(kit: SceneKit, h: Hung, price: number): Promise<void> {
   await m.hop(54, t);
   await shopVisit(kit, m, t, price, h.purchaseId);
   if (!m.owns(t)) return;
+  if (day) await dayFanfare(kit, h.group);
   // к ёлке с коробкой
   rig.follow(m, 1.7);
   const stand = kit.tree.standFor(h.slot);
@@ -222,4 +225,15 @@ async function giftScene(kit: SceneKit, p: Purchase, price: number, mode: Mode):
   rig.wide();
   goHome(m, t, [...pts(TO_HOME[p.group]), m.home]);
   await wait(scene, 1200);
+}
+
+/** Игрушка дня (волна 2а): Круэлла снимает её с витрины, группе — фанфары: конфетти и надпись. */
+async function dayFanfare(kit: SceneKit, group: Hung['group']): Promise<void> {
+  const { scene, weather, lead } = kit;
+  kit.showcase.take();
+  const c = P(...SHOP.counter);
+  say(scene, c.x, c.y - 210, `Игрушка дня — ${group}!`, 2200);
+  for (let i = 0; i < 3; i++) scene.time.delayedCall(i * 240, () => weather.puff(c.x + (i - 1) * 100, c.y - 120, 8, 120, 90, 'spark', [0.4, 0.9]));
+  void lead.joy();
+  await wait(scene, 1300);
 }

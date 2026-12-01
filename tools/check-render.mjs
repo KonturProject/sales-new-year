@@ -17,6 +17,8 @@ const browserPath = [
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 
 const OUT = process.env.OUT;
+/** ONLY=часть названия — прогнать только эти сценарии (при работе над одним) */
+const ONLY = process.env.ONLY;
 if (OUT) mkdirSync(OUT, { recursive: true });
 const DEMOS = ['start', 'early', 'middle', 'late', 'full', 'weekend', 'grinch', 'finale', 'empty'];
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }];
@@ -28,6 +30,7 @@ const base = `http://localhost:${server.httpServer.address().port}/`;
 const browser = await chromium.launch({ executablePath: browserPath });
 
 async function scenario(name, viewport, fn) {
+  if (ONLY && !name.includes(ONLY)) return;
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const fail = (m) => failures.push(`${name}: ${m}`);
@@ -172,6 +175,67 @@ try {
     check(r.type === 1, `рендер не Canvas (${r.type})`);
     check(r.plates, 'у табличек нет подложки');
     if (OUT) await page.screenshot({ path: `${OUT}/canvas-1366.png` });
+  });
+
+  await scenario('ленты имён (волна 2а): на полной ёлке с длинными фамилиями видимые ленты не наезжают, за 12 смен показаны все 66', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=full`, { waitUntil: 'load' });
+    await ready(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const long = ['Снеговиковская', 'Мишуролюбова', 'Гирляндопольская', 'Хлопушкинская', 'Пряниковедова', 'Сосульковская', 'Морозоустойчивая', 'Конфеттиевская'];
+      const staff = s.staff.map((e, i) => ({ ...e, name: `${long[i % long.length]} Тест Тестович` }));
+      const ids = staff.map((e) => e.id);
+      window.__push({ ...s, version: s.version + 1, staff, purchases: s.purchases.map((p, i) => (p.shop === 'tree' ? { ...p, employeeId: ids[i % ids.length] } : p)) });
+    });
+    await page.waitForTimeout(1500);
+    const r = await page.evaluate(() => {
+      const tree = window.__square.kit.tree;
+      const seen = new Set();
+      let worst = 0;
+      for (let k = 0; k < 12; k++) {
+        for (const id of tree.turnRibbons(false)) seen.add(id);
+        const boxes = tree.ribbonBoxes();
+        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]; const b = boxes[j];
+          const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          if (dx > 0 && dy > 0) worst = Math.max(worst, dx / Math.min(a.w, b.w));
+        }
+      }
+      return { seen: seen.size, worst };
+    });
+    check(r.seen === 66, `за 12 смен показано лент ${r.seen} из 66`);
+    check(r.worst === 0, `видимые ленты наезжают на ${Math.round(r.worst * 100)} %`);
+    if (OUT) await page.screenshot({ path: `${OUT}/ribbons-full.png` });
+  });
+
+  await scenario('витрина Круэллы (волна 2а): до 18:00 видна; покупка игрушки дня доигрывает до «все дома», витрина пустеет; после 18:00 витрины нет', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    const show = await page.evaluate(() => ({ visible: window.__square.showcase.visible, item: window.__square.showcase.item }));
+    check(show.visible && show.item >= 501 && show.item <= 508, `витрина: ${JSON.stringify(show)}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/showcase.png` });
+    const id = await page.evaluate((item) => {
+      const s = window.__square.prev.snapshot;
+      const free = window.__square.prev.facts.tree.freeAll;
+      const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
+      const today = s.serverNow.slice(0, 10);
+      window.__push({ ...s, version: s.version + 1, purchases: [...s.purchases, { id, at: s.serverNow, date: today, group: 'СР5', shop: 'tree', item, slot: free[free.length - 1], employeeId: null, cancelledAt: null }] });
+      return id;
+    }, show.item);
+    check(await page.evaluate(() => window.__square.busy), 'сцена игрушки дня не началась');
+    await settled(page);
+    check(await page.evaluate((n) => window.__square.kit.tree.isShown(n), id), 'игрушка дня не на ёлке');
+    check(!(await page.evaluate(() => window.__square.showcase.visible)), 'после покупки витрина не опустела');
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      window.__push({ ...s, version: s.version + 1, serverNow: `${s.serverNow.slice(0, 10)}T18:01:00+03:00` });
+    });
+    await page.waitForTimeout(1500);
+    check(!(await page.evaluate(() => window.__square.showcase.visible)), 'после 18:00 витрина видна');
   });
 
   await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {
