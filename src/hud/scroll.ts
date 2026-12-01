@@ -1,11 +1,12 @@
 import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
+import { itemByCode } from '@/engine/catalog';
 import { groupRanking, heroesOfDay, topOverall, type RankRow } from '@/engine/ranking';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { GROUP_STYLE } from '@/square/layout';
 
 export interface ScrollPage {
-  kind: 'heroes' | 'top' | 'group';
+  kind: 'heroes' | 'top' | 'group' | 'named';
   title: string;
   group: GroupCode | null;
   /** не больше десяти, только с результатом (последних мест не показываем), полные ФИО */
@@ -20,9 +21,29 @@ const payments = (n: number) => {
   return `${n} ${d === 1 && dd !== 11 ? 'оплата' : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? 'оплаты' : 'оплат'}`;
 };
 
-/** Страница свитка `n` по кругу: герои дня, топ-10 декабря, группа (группы по очереди, все шесть). */
+const KINDS = ['heroes', 'top', 'group', 'named'] as const;
+
+/**
+ * «Игрушки в честь…» (волна 2а): именные игрушки, новые первыми — полное ФИО (уволенные тоже: имя на игрушке остаётся)
+ * и название игрушки. Записки к ним показывает облёт ёлки.
+ */
+function namedRows(s: Snapshot): ScrollPage['rows'] {
+  const names = new Map(s.staff.map((e) => [e.id, e.name]));
+  return s.purchases
+    .filter((p) => p.shop === 'tree' && p.employeeId && p.cancelledAt === null && names.has(p.employeeId))
+    .sort((a, b) => b.id - a.id)
+    .slice(0, ROWS)
+    .map((p, i) => ({ place: i + 1, name: names.get(p.employeeId!)!, group: p.group, value: 0, unit: itemByCode(p.item)?.name ?? '' }));
+}
+
+/** Страница свитка `n` по кругу: герои дня, топ-10 декабря, группа (группы по очереди, все шесть), «Игрушки в честь…». */
 export function scrollPage(n: number, s: Snapshot, facts: Facts): ScrollPage {
-  const kind = (['heroes', 'top', 'group'] as const)[n % 3]!;
+  const kind = KINDS[n % KINDS.length]!;
+  if (kind === 'named') {
+    const rows = namedRows(s);
+    // именных игрушек нет — вместо страницы следующая по кругу
+    return rows.length ? { kind, group: null, title: 'Игрушки в честь…', rows } : scrollPage(n + 1, s, facts);
+  }
   const today = s.serverNow.slice(0, 10);
   const start = facts.rank.cfg.startDate;
   const row = (r: RankRow, unit: string) => ({ place: r.place, name: r.name, group: r.group, value: r.value, unit });
@@ -36,7 +57,7 @@ export function scrollPage(n: number, s: Snapshot, facts: Facts): ScrollPage {
   if (kind === 'top') {
     return { kind, group: null, title: 'Топ-10 декабря', rows: topOverall(start, today, facts.rank, ROWS).map((r) => row(r, payments(r.value))) };
   }
-  const g = GROUPS[Math.floor(n / 3) % GROUPS.length]!;
+  const g = GROUPS[Math.floor(n / KINDS.length) % GROUPS.length]!;
   return {
     kind, group: g, title: `${g} · ${GROUP_STYLE[g].name}`,
     rows: groupRanking(g, start, today, facts.rank).filter((r) => r.value > 0).slice(0, ROWS).map((r) => row(r, payments(r.value))),
