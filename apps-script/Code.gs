@@ -27,7 +27,9 @@ const NORM_MAX = 50;
 const REF_MAX = 64;
 const REASON_MAX = 200;
 /** Коды товаров по магазинам (каталог клиента `src/engine/catalog.ts`); у ёлки ещё место 1..TREE_SLOTS. */
-const SHOPS = { tree: [1, 30], gift: [101, 103], attic: [201, 213], cellar: [301, 313] };
+const SHOPS = { tree: [1, 30], gift: [101, 103], attic: [201, 225], cellar: [301, 326] };
+/** Цветов у вещи комнаты (волна 2б): индекс 0…COLORS-1, как `COLORS` в src/engine/catalog.ts. */
+const COLORS = 5;
 const TREE_SLOTS = 66;
 /** Волна 2а (каталог клиента `src/engine/catalog.ts`, `toyOfDay.ts`): серии групп 4GK, коллекция Круэллы 501–508. */
 const GROUP_DIGITS = { 'СР1': 1, 'СР2': 2, 'СР3': 3, 'СР5': 5, 'СР6': 6, 'СР9': 9 };
@@ -69,7 +71,7 @@ const SHEETS = {
   Staff: ['id', 'name', 'shortName', 'group', 'hireDate', 'fireDate', 'baseLevel', 'hiddenFromRating', 'transfers', 'hiddenReason', 'paymentPlan'],
   Absences: ['employeeId', 'kind', 'from', 'to'],
   PaymentLog: ['id', 'at', 'date', 'group', 'delta', 'source', 'ref'],
-  Purchases: ['id', 'at', 'date', 'group', 'shop', 'item', 'slot', 'employeeId', 'ref', 'cancelledAt', 'reason', 'note'],
+  Purchases: ['id', 'at', 'date', 'group', 'shop', 'item', 'slot', 'employeeId', 'ref', 'cancelledAt', 'reason', 'note', 'color'],
   Grants: ['id', 'date', 'group', 'kind', 'delta', 'reason', 'ref'],
   Corrections: ['id', 'date', 'employeeId', 'kind', 'delta', 'base', 'ref'],
   Settings: ['key', 'value'],
@@ -355,6 +357,7 @@ function readPurchases_() {
       return {
         id: Number(r[0]) || 0, at: r[1], date: r[2], group: r[3], shop: r[4], item: Number(r[5]),
         slot: r[6] === '' ? null : Number(r[6]), employeeId: r[7] || null, cancelledAt: r[9] || null, note: r[11] || null,
+        color: r[12] === '' || r[12] === undefined ? null : Number(r[12]),
       };
     })
     .sort(function (a, b) {
@@ -1007,6 +1010,11 @@ function buyAction_(body, auth) {
   const rawNote = body.note === undefined || body.note === null ? '' : body.note;
   if (typeof rawNote !== 'string') fail_();
   const note = rawNote.trim();
+  // цвет — только у вещей комнаты (0…COLORS-1, без цвета — 0); у игрушек и подарков его нет
+  const room = body.shop === 'attic' || body.shop === 'cellar';
+  const rawColor = body.color === undefined || body.color === null ? null : body.color;
+  if (room ? rawColor !== null && !isIntIn_(rawColor, 0, COLORS - 1) : rawColor !== null) fail_();
+  const color = room ? (rawColor === null ? 0 : rawColor) : null;
   // как причина отмены: в ячейке таблицы записка не станет формулой
   if (note.length > NOTE_MAX || (note !== '' && employeeId === null) || /^[=+\-@]/.test(note)) fail_();
   const ref = ref_(body.ref);
@@ -1045,7 +1053,7 @@ function buyAction_(body, auth) {
     if (dayToyBought_(rows, date)) return { ok: false, error: 'taken' };
   }
   const id = nextId_(rows);
-  rows.push([String(id), now_(), date, group, body.shop, String(body.item), slot === null ? '' : String(slot), employeeId || '', ref, '', '', note]);
+  rows.push([String(id), now_(), date, group, body.shop, String(body.item), slot === null ? '' : String(slot), employeeId || '', ref, '', '', note, color === null ? '' : String(color)]);
   writeRows_('Purchases', rows);
   return { ok: true, version: bump_({}), id: id };
 }

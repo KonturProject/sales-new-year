@@ -174,7 +174,7 @@ describe('покупки', () => {
     const r = rg('СР1', 'buy', toy({ employeeId: id['Иванов Иван'] }));
     expect(r).toMatchObject({ ok: true, id: 1 });
     expect(b.get().purchases).toEqual([
-      { id: 1, at: `${DAY}T10:00:00+03:00`, date: DAY, group: 'СР1', shop: 'tree', item: 1, slot: 5, employeeId: id['Иванов Иван'], cancelledAt: null, note: null },
+      { id: 1, at: `${DAY}T10:00:00+03:00`, date: DAY, group: 'СР1', shop: 'tree', item: 1, slot: 5, employeeId: id['Иванов Иван'], cancelledAt: null, note: null, color: null },
     ]);
   });
 
@@ -188,8 +188,8 @@ describe('покупки', () => {
 
   test.each([
     [{ item: 0 }], [{ item: 31 }], [{ item: 1.5 }], [{ item: '1' }], [{ item: 101 }], [{ slot: 0 }], [{ slot: 67 }], [{ slot: null }], [{ slot: 1.5 }],
-    [{ shop: 'gift', item: 101, slot: 5 }], [{ shop: 'gift', item: 104, slot: null }], [{ shop: 'attic', item: 214, slot: null }],
-    [{ shop: 'attic', item: 301, slot: null }], [{ shop: 'cellar', item: 314, slot: null }], [{ shop: 'лавка' }], [{ shop: 'constructor' }],
+    [{ shop: 'gift', item: 101, slot: 5 }], [{ shop: 'gift', item: 104, slot: null }], [{ shop: 'attic', item: 226, slot: null }],
+    [{ shop: 'attic', item: 301, slot: null }], [{ shop: 'cellar', item: 327, slot: null }], [{ shop: 'лавка' }], [{ shop: 'constructor' }],
     [{ employeeId: 'нет такого' }], [{ employeeId: 5 }], [{ ref: '' }], [{ ref: undefined }],
   ])('мусор %j', (extra) => {
     const { b, rg } = setup();
@@ -375,6 +375,44 @@ test('старых действий питомцев нет', () => {
   const { b, rg } = setup();
   for (const a of ['useItem', 'vacation', 'setOverride']) expect(rg('СР1', a, { ref: ref() }).error).toBe('bad_request');
   expect(b.get()).not.toHaveProperty('overrides');
+});
+
+describe('волна 2б: цвет вещи комнаты', () => {
+  const room = (extra = {}) => ({ shop: 'attic', item: 214, slot: null, employeeId: null, ref: ref(), ...extra });
+
+  test('buy attic with color 3 stores 3; cellar without color stores 0', () => {
+    const { b, rg } = setup();
+    expect(rg('СР1', 'buy', room({ color: 3 })).ok).toBe(true);
+    expect(rg('СР1', 'buy', room({ shop: 'cellar', item: 326 })).ok).toBe(true);
+    expect(b.get().purchases.map((p) => [p.item, p.color])).toEqual([[214, 3], [326, 0]]);
+  });
+
+  test.each([[5], [-1], ['1'], [1.5], [true]])('color %j → bad_request', (color) => {
+    const { rg } = setup();
+    expect(rg('СР1', 'buy', room({ color }))).toEqual(bad);
+  });
+
+  test('tree or gift with color → bad_request; null — как без цвета', () => {
+    const { b, rg } = setup();
+    expect(rg('СР1', 'buy', toy({ color: 1 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ shop: 'gift', item: 101, slot: null, color: 0 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', toy({ color: null })).ok).toBe(true);
+    expect(b.get().purchases[0].color).toBeNull();
+  });
+
+  test('codes 225 and 326 accepted, 226 and 327 rejected', () => {
+    const { rg } = setup();
+    expect(rg('СР1', 'buy', room({ item: 225 })).ok).toBe(true);
+    expect(rg('СР1', 'buy', room({ shop: 'cellar', item: 326 })).ok).toBe(true);
+    expect(rg('СР1', 'buy', room({ item: 226 }))).toEqual(bad);
+    expect(rg('СР1', 'buy', room({ shop: 'cellar', item: 327 }))).toEqual(bad);
+  });
+
+  test('old pages without color still buy old codes', () => {
+    const { b, rg } = setup();
+    expect(rg('СР5', 'buy', { shop: 'cellar', item: 309, slot: null, ref: ref() }).ok).toBe(true);
+    expect(b.get().purchases[0]).toMatchObject({ item: 309, color: 0 });
+  });
 });
 
 describe('волна 2а: серии, редкая, игрушка дня, записки', () => {

@@ -30,7 +30,7 @@ function seed(backend, s) {
   const idByName = Object.fromEntries(backend.get({}).staff.map((e) => [e.name, e.id]));
   backend.run('writeRows_', 'Purchases', s.purchases.map((p) => [
     String(p.id), p.at, p.date, p.group, p.shop, String(p.item), p.slot === null ? '' : String(p.slot),
-    p.employeeId ? idByName[nameById[p.employeeId]] ?? '' : '', `seed-${p.id}`, '', '', p.note ?? '',
+    p.employeeId ? idByName[nameById[p.employeeId]] ?? '' : '', `seed-${p.id}`, '', '', p.note ?? '', p.color ?? '',
   ]));
   if (s.finale) must(backend.post(as({ action: 'setFinale', cutoff: s.finale.cutoff })), 'провести финал');
   backend.run('bump_', s.lastPaymentAt ? { lastPaymentAt: s.lastPaymentAt } : {});

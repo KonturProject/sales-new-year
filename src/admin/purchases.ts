@@ -1,6 +1,6 @@
 import { serverToday, type Snapshot } from '@/data/api';
 import { buildFacts } from '@/data/facts';
-import { itemByCode, type Currency, type Shop } from '@/engine/catalog';
+import { colorOf, itemByCode, type Currency, type Shop } from '@/engine/catalog';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { num } from './resultsText';
 
@@ -54,6 +54,7 @@ export function purchaseLines(s: Snapshot, reasons: Record<string, string>, grou
       // записка РГ видна на ТВ — координатор должен её видеть, чтобы найти и отменить неуместную
       const memo = (p.note ?? '').trim();
       if (memo) parts.push(`записка: «${memo}»`);
+      if (item?.place && p.color !== undefined && p.color !== null) parts.push(`цвет: ${colorOf(item, p.color).name}`);
       return {
         id: p.id,
         group: p.group,
