@@ -3,7 +3,7 @@ import type { Snapshot } from '@/data/api';
 import { freshLine } from '@/data/metrics';
 import type { LinkStatus } from '@/data/store';
 import { isWorkingDay } from '@/engine/calendar';
-import { TIER_SIZES } from '@/engine/catalog';
+import { itemByCode, TIER_SIZES } from '@/engine/catalog';
 import type { GrinchState } from '@/engine/grinch';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import type { Hud } from '@/hud/hud';
@@ -105,6 +105,7 @@ export class SquareScene extends Phaser.Scene {
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
       shownGrinch: () => this.grinchShown ?? this.prev!.grinch,
       now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
+      honor: (card, at) => this.hud.honor.show(card, at ? this.toScreen(at) : null),
     };
     this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
@@ -261,8 +262,16 @@ export class SquareScene extends Phaser.Scene {
     return tourPicks(hung, v.snapshot.purchases).map((id) => {
       const h = hung.find((x) => x.purchaseId === id)!;
       const e = staff.get(h.employeeId!)!;
-      return { purchaseId: id, slot: h.slot, name: e.shortName || e.name, note: note.get(id) ?? '' };
+      return { purchaseId: id, slot: h.slot, name: e.shortName || e.name, group: h.group, toy: itemByCode(h.item)?.name ?? 'игрушка', note: note.get(id) ?? '' };
     });
+  }
+
+  /** Точка мира → точка окна (px): откуда слетает свиток облёта. */
+  private toScreen(p: { x: number; y: number }): { x: number; y: number } {
+    const cam = this.cameras.main;
+    const r = this.game.canvas.getBoundingClientRect();
+    const k = r.width / this.scale.width;
+    return { x: r.left + (p.x - cam.worldView.x) * cam.zoom * k, y: r.top + (p.y - cam.worldView.y) * cam.zoom * k };
   }
 
   get busy(): boolean { return this.director.busy; }

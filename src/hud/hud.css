@@ -93,3 +93,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .scroll-list li .who { flex: 1; overflow: hidden; text-overflow: ellipsis; border-left: 4px solid var(--c, #ccc); padding-left: 0.4vw; }
 .scroll-list li .val { color: #7a4a24; }
 .scroll-list li.empty { grid-column: 1 / -1; justify-content: center; color: #7a4a24; }
+
+/* Свиток облёта ёлки (правка владельца 01.12): слетает с игрушки, разворачивается по центру, держится, возвращается */
+.honor { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: grid; place-items: center; }
+.honor[hidden] { display: none; }
+.honor-roll { width: min(62vw, 1180px); display: flex; flex-direction: column; align-items: center; will-change: transform; }
+.honor-rod { position: relative; z-index: 2; display: block; width: 106%; height: auto; margin: -1.2% 0; }
+.honor-paper { position: relative; width: 100%; height: 0; overflow: hidden; }
+.honor-sheet { position: absolute; left: 0; top: 0; display: block; width: 100%; height: auto; }
+.honor-text {
+  position: absolute; left: 0; top: 0; width: 100%; aspect-ratio: 1316 / 565; box-sizing: border-box; padding: 5% 11%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #4a2314;
+}
+.honor-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(18px, 1.7vw, 32px); color: #8a5a2b; }
+.honor-name { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(34px, 3.8vw, 76px); line-height: 1.1; }
+.honor-note { margin-top: 0.5em; font: italic 800 clamp(20px, 2.1vw, 42px)/1.25 'Nunito Variable', Nunito, sans-serif; color: #5a3418; text-wrap: balance; }
+.honor-sign { margin-top: 0.9em; font: 800 clamp(14px, 1.15vw, 22px) 'Nunito Variable', Nunito, sans-serif; color: #8a6a4a; }

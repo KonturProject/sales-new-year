@@ -25,6 +25,9 @@ export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 
 export const iconPath = (art: string) => `assets/icons/${art}.webp`;
 
+/** Свиток облёта ёлки — картинки страницы (HUD), не текстуры Phaser. */
+export const SCROLL_ART = { paper: 'assets/scroll-paper.webp', rod: 'assets/scroll-rod.webp' } as const;
+
 export const artPaths = (): string[] => [
   ART.plaza, ART.plazaHalf, ART.tree, ART.toys.image, ART.toys.frames, ART.things.image, ART.things.frames, ART.lead, ...Object.values(ART.mascots),
 ];

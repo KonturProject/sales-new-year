@@ -193,6 +193,16 @@ if (im := sheet('props-001')):
         props[key] = fit(cell, SIZE[key])
         if key.startswith('gift'):
             icon(key, cell)
+# волна 2а, правка владельца 01.12: свиток облёта и подставка игрушки дня. Бумага и палочка — картинки страницы (свиток
+# поверх площади рисует HUD), не текстуры Phaser; маленький свиток на ёлке и подставка — в атлас предметов
+if (im := sheet('scroll-001')):
+    im = clean(im)
+    w, h = im.size
+    save(fit(im.crop((0, 0, w, int(h * 0.66))), 600, 1340), f'{OUT}/scroll-paper.webp', 88)
+    save(fit(im.crop((0, int(h * 0.7), int(w * 0.72), h)), 96, 1000), f'{OUT}/scroll-rod.webp', 90)
+    props['scroll-mini'] = fit(im.crop((int(w * 0.72), int(h * 0.62), w, h)), 64)
+if (im := sheet('stand-001')):
+    props['stand'] = fit(clean(im), 230)
 if toys:
     atlas('toys', toys)
 if decor or props:

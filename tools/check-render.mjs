@@ -177,36 +177,23 @@ try {
     if (OUT) await page.screenshot({ path: `${OUT}/canvas-1366.png` });
   });
 
-  await scenario('ленты имён (волна 2а): на полной ёлке с длинными фамилиями видимые ленты не наезжают, за 12 смен показаны все 66', SIZES[0], async ({ page, check }) => {
+  await scenario('свиточки (правка 01.12): на полной ёлке у каждой из 66 именных игрушек свиточек, лент с фамилиями нет', SIZES[0], async ({ page, check }) => {
     await page.goto(`${base}?demo=full`, { waitUntil: 'load' });
     await ready(page);
     await page.evaluate(() => {
       const s = window.__square.prev.snapshot;
-      const long = ['Снеговиковская', 'Мишуролюбова', 'Гирляндопольская', 'Хлопушкинская', 'Пряниковедова', 'Сосульковская', 'Морозоустойчивая', 'Конфеттиевская'];
-      const staff = s.staff.map((e, i) => ({ ...e, name: `${long[i % long.length]} Тест Тестович` }));
-      const ids = staff.map((e) => e.id);
-      window.__push({ ...s, version: s.version + 1, staff, purchases: s.purchases.map((p, i) => (p.shop === 'tree' ? { ...p, employeeId: ids[i % ids.length] } : p)) });
+      const ids = s.staff.map((e) => e.id);
+      window.__push({ ...s, version: s.version + 1, purchases: s.purchases.map((p, i) => (p.shop === 'tree' ? { ...p, employeeId: ids[i % ids.length] } : p)) });
     });
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
-      const tree = window.__square.kit.tree;
-      const seen = new Set();
-      let worst = 0;
-      for (let k = 0; k < 12; k++) {
-        for (const id of tree.turnRibbons(false)) seen.add(id);
-        const boxes = tree.ribbonBoxes();
-        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-          const a = boxes[i]; const b = boxes[j];
-          const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-          const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-          if (dx > 0 && dy > 0) worst = Math.max(worst, dx / Math.min(a.w, b.w));
-        }
-      }
-      return { seen: seen.size, worst };
+      const sq = window.__square;
+      const names = new Set(sq.prev.snapshot.staff.map((e) => e.name.split(' ')[0]));
+      return { scrolls: sq.kit.tree.scrollCount, ribbons: sq.children.list.filter((o) => o.type === 'Text' && names.has(o.text)).length };
     });
-    check(r.seen === 66, `за 12 смен показано лент ${r.seen} из 66`);
-    check(r.worst === 0, `видимые ленты наезжают на ${Math.round(r.worst * 100)} %`);
-    if (OUT) await page.screenshot({ path: `${OUT}/ribbons-full.png` });
+    check(r.scrolls === 66, `свиточков на ёлке ${r.scrolls} из 66`);
+    check(r.ribbons === 0, `лент с фамилиями на ёлке: ${r.ribbons}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/scrolls-full.png` });
   });
 
   await scenario('витрина Круэллы (волна 2а): до 18:00 видна; покупка игрушки дня доигрывает до «все дома», витрина пустеет; после 18:00 витрины нет', SIZES[0], async ({ page, check }) => {
@@ -257,8 +244,14 @@ try {
       window.__push({ ...s, version: s.version + 1, serverNow: `${s.serverNow.slice(0, 10)}T11:30:00+03:00` });
     });
     await page.waitForFunction(() => window.__square.director.playing()?.kind === 'tour', null, { timeout: 40_000 });
-    // свиток у первой игрушки: контейнер поверх всего
-    await page.waitForFunction(() => window.__square.children.list.some((o) => o.type === 'Container' && o.depth === 90040 && o.alpha > 0.9), null, { timeout: 40_000 });
+    // свиток первой игрушки развернулся на экране: «В честь», имя из остановки, свиточек на ёлке спрятан
+    await page.waitForFunction(() => {
+      const h = document.querySelector('.honor');
+      return h && !h.hidden && Number(getComputedStyle(document.querySelector('.honor-text')).opacity) > 0.9;
+    }, null, { timeout: 60_000 });
+    const shown = await page.evaluate(() => ({ text: document.querySelector('.honor-text').textContent, h: document.querySelector('.honor-paper').getBoundingClientRect().height }));
+    check(shown.text.startsWith('В честь') && stops.some((s) => shown.text.includes(s.name)), `свиток облёта: ${shown.text.slice(0, 80)}`);
+    check(shown.h > 200, `свиток не развернулся: высота бумаги ${Math.round(shown.h)} px`);
     if (OUT) await page.screenshot({ path: `${OUT}/tour-scroll.png` });
     await settled(page, 90_000);
     const r = await page.evaluate(() => {

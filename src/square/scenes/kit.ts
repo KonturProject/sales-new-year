@@ -3,10 +3,11 @@ import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { GrinchState } from '@/engine/grinch';
 import type { GroupCode } from '@/engine/types';
+import type { HonorCard } from '@/hud/honor';
 import { LEAD_POSE } from '../art';
 import type { House } from '../House';
 import { CELL } from '../art';
-import { DEPTH, P, SHOP } from '../layout';
+import { DEPTH, P, SHOP, type Pt } from '../layout';
 import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
 import type { Showcase } from '../Showcase';
@@ -33,6 +34,8 @@ export interface SceneKit {
   shownGrinch(): GrinchState;
   /** часы сервера, ISO +03:00 */
   now(): string;
+  /** свиток облёта: слетает со свиточка игрушки (`at` — в мире), разворачивается на экране, возвращается */
+  honor(card: HonorCard, at: Pt | null): Promise<void>;
 }
 
 export const wait = (scene: Phaser.Scene, ms: number) => new Promise<void>((r) => scene.time.delayedCall(ms, () => r()));
