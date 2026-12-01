@@ -8,7 +8,7 @@ import { createStore } from '@/data/store';
 import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem, type Currency } from '@/engine/catalog';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { ART, iconPath } from '@/square/art';
-import { treeSlots, type SlotPoint } from '@/square/slots';
+import { treeGeometry } from '@/room/treeGeometry';
 import { amount, anywhereTarget, askAccepted, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, houseCards, paymentState, rareCard, treeCards, type Card } from './model';
 import { createSpender } from './spend';
 
@@ -67,26 +67,6 @@ function ask(text: string): Promise<boolean> {
     document.body.append(dialog);
     dialog.showModal();
   });
-}
-
-let treeGeometry: Promise<{ slots: SlotPoint[]; w: number; h: number }> | null = null;
-/** Места на картинке ёлки — те же, что на экране площади. */
-function geometry() {
-  treeGeometry ??= new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth; c.height = img.naturalHeight;
-      const ctx = c.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(img, 0, 0);
-      const px = ctx.getImageData(0, 0, c.width, c.height).data;
-      const slots = treeSlots({ width: c.width, height: c.height, solid: (x, y) => x >= 0 && y >= 0 && x < c.width && y < c.height && px[(y * c.width + x) * 4 + 3]! > 200 });
-      resolve({ slots, w: c.width, h: c.height });
-    };
-    img.onerror = reject;
-    img.src = ART.tree;
-  });
-  return treeGeometry;
 }
 
 function showWork(group: GroupCode, groupPin: string): void {
@@ -173,7 +153,7 @@ function showWork(group: GroupCode, groupPin: string): void {
     const onTier = slot !== null && tree.free.includes(slot);
     const people = employeesOf(s, group);
     const picker = h('div', { class: 'tree-pick' }, h('img', { src: ART.tree, alt: 'Ёлка' }));
-    void geometry().then((g) => {
+    void treeGeometry().then((g) => {
       for (const n of day.free) {
         const p = g.slots[n - 1]!;
         picker.append(h('button', {

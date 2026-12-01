@@ -1,0 +1,19 @@
+/* Комната домика (волна 2б): кадр 16:9, вещи по долям кадра, копия общей ёлки с игрушками группы */
+.room { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #2a1d14; isolation: isolate; }
+.room-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.room-thing { position: absolute; height: auto; display: block; pointer-events: none; }
+.room-thing.pop { animation: room-pop .6s cubic-bezier(.2, 1.6, .4, 1) both; transform-origin: 50% 100%; }
+@keyframes room-pop { from { transform: scale(.2); opacity: 0; } to { transform: none; opacity: 1; } }
+.room-tree { position: absolute; aspect-ratio: 998 / 1461; }
+.room-tree-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.room-toys { position: absolute; inset: 0; }
+.room-toy { position: absolute; width: auto; transform: translate(-50%, -6%); display: block; }
+.room-hl { position: absolute; z-index: 200; border: 3px dashed #ffe7a8; border-radius: 10px; box-shadow: 0 0 0 9999px #0003; pointer-events: none; }
+.room-mascot {
+  position: absolute; z-index: 95; left: 44%; bottom: 6%; width: 18%; aspect-ratio: 288 / 384;
+  background-size: 400% 200%; background-position: 0% 100%; background-repeat: no-repeat;
+  animation: room-bob 2.4s ease-in-out infinite;
+}
+.room-mascot.joy { background-position: 100% 100%; animation: room-hop .5s ease-out 2; }
+@keyframes room-bob { 50% { transform: translateY(-1.5%); } }
+@keyframes room-hop { 50% { transform: translateY(-12%); } }
