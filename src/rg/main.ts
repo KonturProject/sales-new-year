@@ -9,7 +9,7 @@ import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem, type Currency } fro
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { ART, iconPath } from '@/square/art';
 import { treeSlots, type SlotPoint } from '@/square/slots';
-import { amount, askAccepted, buyError, confirmText, employeesOf, giftCards, houseCards, paymentState, treeCards, type Card } from './model';
+import { amount, askAccepted, buyError, confirmText, dayCard, employeesOf, giftCards, houseCards, paymentState, rareCard, treeCards, type Card } from './model';
 import { createSpender } from './spend';
 
 const NAMES: Record<GroupCode, string> = { СР1: 'Лев', СР2: 'Скрудж', СР3: 'Гринч', СР5: 'Йода', СР6: 'Знайка', СР9: 'Смурфетта' };
@@ -93,11 +93,16 @@ function showWork(group: GroupCode, groupPin: string): void {
   let slot: number | null = null;
   let employee = '';
   let note = '';
+  /** записка к именной игрушке (волна 2а): видна на ТВ при облёте ёлки */
+  let memo = '';
+  let memoEl: HTMLInputElement | null = null;
   const spender = createSpender<string>({
     send: (key, ref) => {
       const [kind, a, b] = key.split(':');
       if (kind === 'pay') return api.post('addPayment', { group, groupPin, delta: Number(a), ref });
-      return api.post('buy', { group, groupPin, shop: kind, item: Number(a), slot: b ? Number(b) : null, employeeId: kind === 'tree' && employee ? employee : null, ref });
+      const named = kind === 'tree' && employee ? employee : null;
+      const text = named ? memo.trim().slice(0, 60) : '';
+      return api.post('buy', { group, groupPin, shop: kind, item: Number(a), slot: b ? Number(b) : null, employeeId: named, ...(text ? { note: text } : {}), ref });
     },
   });
 
@@ -116,7 +121,7 @@ function showWork(group: GroupCode, groupPin: string): void {
     note = '';
     try {
       await spender.spend(key);
-      if (key.startsWith('tree:')) slot = null;
+      if (key.startsWith('tree:')) { slot = null; memo = ''; }
     } catch (e) {
       note = buyError(e);
     }
@@ -128,8 +133,10 @@ function showWork(group: GroupCode, groupPin: string): void {
   const icon = (item: CatalogItem) => h('img', { src: iconPath(item.art), alt: '', loading: 'lazy' });
   const price = (item: CatalogItem) => amount(item.price, CURRENCY_OF[item.shop]);
   function cardEl(c: Card, onBuy: () => void, disabled = false): HTMLElement {
-    const label = c.state === 'owned' ? 'Уже стоит' : c.state === 'closed' ? 'Лавка закрыта' : c.state === 'poor' ? `Не хватает ${c.lack}` : 'Выбрать';
-    return h('div', { class: `card ${c.state}` }, icon(c.item),
+    const owned = c.item.kind === 'rare' ? 'Уже есть' : 'Уже стоит';
+    const label = c.state === 'owned' ? owned : c.state === 'closed' ? 'Лавка закрыта' : c.state === 'poor' ? `Не хватает ${c.lack}` : 'Выбрать';
+    const badge = c.item.kind === 'series' ? h('div', { class: 'badge' }, 'серия') : c.item.kind === 'rare' ? h('div', { class: 'badge rare' }, 'редкая') : null;
+    return h('div', { class: `card ${c.state}${c.item.kind && c.item.kind !== 'common' ? ` ${c.item.kind}` : ''}` }, icon(c.item), badge,
       h('div', { class: 'name' }, c.item.name), h('div', { class: 'price' }, price(c.item)),
       h('button', { type: 'button', class: c.state === 'buy' ? 'primary' : '', disabled: c.state !== 'buy' || disabled || spender.busy, onclick: onBuy }, label));
   }
@@ -152,31 +159,59 @@ function showWork(group: GroupCode, groupPin: string): void {
       pay.reason ? h('p', { class: 'muted' }, pay.reason) : h('p', { class: 'muted' }, 'Утром файл оплат заменит эти числа официальными.'));
 
     const tree = treeCards(s, f, group);
-    if (slot !== null && !tree.free.includes(slot)) slot = null;
+    const day = dayCard(s, f, group);
+    const rare = rareCard(s, f, group);
+    // места: открытого яруса — для обычных игрушек; любые свободные — для игрушки дня и редкой (бледнее)
+    if (slot !== null && !day.free.includes(slot)) slot = null;
+    const onTier = slot !== null && tree.free.includes(slot);
     const people = employeesOf(s, group);
     const picker = h('div', { class: 'tree-pick' }, h('img', { src: ART.tree, alt: 'Ёлка' }));
     void geometry().then((g) => {
-      for (const n of tree.free) {
+      for (const n of day.free) {
         const p = g.slots[n - 1]!;
         picker.append(h('button', {
-          type: 'button', class: `slot${slot === n ? ' on' : ''}`, 'aria-label': `Место ${n}`,
+          type: 'button', class: `slot${tree.free.includes(n) ? '' : ' any'}${slot === n ? ' on' : ''}`, 'aria-label': `Место ${n}`,
           style: `left:${(100 * p.x) / g.w}%;top:${(100 * p.y) / g.h}%`,
           onclick: () => { slot = n; render(s); },
         }));
       }
     });
+    const who = () => people.find((e) => e.id === employee);
+    const whoName = () => { const w = who(); return w ? w.shortName || w.name : undefined; };
+    const buyAnywhere = (c: Card) => void run(`tree:${c.item.code}:${slot}`, confirmText(c.item, { slot: slot!, employee: whoName(), note: memo.trim() }));
+    const dayEl = h('div', { class: 'day' },
+      h('h3', {}, 'Игрушка дня у Круэллы'),
+      day.card
+        ? h('div', { class: 'day-row' }, cardEl(day.card, () => buyAnywhere(day.card!), slot === null),
+          h('p', { class: 'muted' }, `Одна на весь филиал — достанется первой группе. До 18:00. ${slot === null ? 'Выберите любое свободное место на ёлке.' : `Повесим на место ${slot}.`}`))
+        : h('p', { class: 'muted' }, day.state.status === 'bought' ? `Сегодня её купила ${day.state.group}. Новая — завтра утром.`
+          : day.state.status === 'gone' ? 'Игрушка дня ушла в 18:00 — новая завтра утром.' : 'Сегодня выходной — витрина Круэллы закрыта.'));
+    const rareEl = h('div', { class: 'day' }, h('h3', {}, 'Редкая игрушка серии'),
+      h('div', { class: 'day-row' }, cardEl(rare, () => buyAnywhere(rare), slot === null),
+        h('p', { class: 'muted' }, 'Одна на группу за всю игру. Вешается на любое свободное место.')));
+    const memoInput = h('input', {
+      type: 'text', maxlength: 60, value: memo, placeholder: 'Записка (видна на ТВ, до 60 знаков)', 'aria-label': 'Записка к игрушке',
+      oninput: (e) => { memo = (e.target as HTMLInputElement).value; },
+    });
+    memoInput.hidden = !employee;
+    // опрос перерисовывает страницу: не выбиваем РГ из поля, пока он пишет записку
+    const caret = memoEl && document.activeElement === memoEl ? memoEl.selectionStart : null;
+    memoEl = memoInput;
     const shopEl = h('section', { class: 'panel' },
       h('h2', {}, 'Лавка игрушек'),
-      tree.tier === null ? h('p', {}, 'Ёлка наряжена целиком! Монеты можно потратить на подарки под ёлку.')
-        : h('p', { class: 'muted' }, `Открыт ${tree.tier}-й ярус, свободно мест: ${tree.free.length}. ${slot === null ? 'Нажмите место на ёлке.' : `Выбрано место ${slot}.`}`),
-      tree.tier === null ? null : picker,
-      tree.tier === null ? null : h('label', { class: 'who' }, 'Посвятить сотруднику',
-        h('select', { onchange: (e) => { employee = (e.target as HTMLSelectElement).value; } },
-          h('option', { value: '' }, 'никому'), ...people.map((e) => h('option', { value: e.id, selected: e.id === employee }, e.shortName || e.name)))),
+      tree.tier === null ? h('p', {}, 'Ярусы наряжены! Остались места для игрушки дня и редкой — или подарки под ёлку.')
+        : h('p', { class: 'muted' }, `Открыт ${tree.tier}-й ярус, свободно мест: ${tree.free.length}. ${slot === null ? 'Нажмите место на ёлке.' : `Выбрано место ${slot}${onTier ? '' : ' — не на открытом ярусе: сюда только игрушка дня или редкая'}.`}`),
+      day.free.length ? picker : null,
+      day.free.length ? h('label', { class: 'who' }, 'Посвятить сотруднику',
+        h('select', { onchange: (e) => { employee = (e.target as HTMLSelectElement).value; memoInput.hidden = !employee; } },
+          h('option', { value: '' }, 'никому'), ...people.map((e) => h('option', { value: e.id, selected: e.id === employee }, e.shortName || e.name)))) : null,
+      day.free.length ? memoInput : null,
+      dayEl,
+      rareEl,
+      tree.tier === null ? null : h('h3', {}, `Игрушки ${tree.tier}-го яруса`),
       h('div', { class: 'cards' }, ...tree.options.map((c) => cardEl(c, () => {
-        const who = people.find((e) => e.id === employee);
-        void run(`tree:${c.item.code}:${slot}`, confirmText(c.item, { tier: tierOfSlot(slot!), employee: who ? who.shortName || who.name : undefined }));
-      }, slot === null))));
+        void run(`tree:${c.item.code}:${slot}`, confirmText(c.item, { tier: tierOfSlot(slot!), employee: whoName(), note: memo.trim() }));
+      }, !onTier))));
 
     const gifts = h('section', { class: 'panel' }, h('h2', {}, 'Подарки под ёлку'),
       h('div', { class: 'cards' }, ...giftCards(s, f, group).map((c) => cardEl(c, () => void run(`gift:${c.item.code}`, confirmText(c.item, {}))))));
@@ -198,6 +233,7 @@ function showWork(group: GroupCode, groupPin: string): void {
       house('attic', 'Чердак', 'Снежинки дают счета от 6 минут. Лёгкие украшения на фасад.'),
       house('cellar', 'Подвал', 'Ключики дают счета от 20 минут. Большие украшения во двор.'),
       list);
+    if (caret !== null) { memoInput.focus(); memoInput.setSelectionRange(caret, caret); }
   }
 
   store.subscribe(render);

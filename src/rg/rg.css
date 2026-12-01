@@ -85,3 +85,15 @@ dialog.ask .row { display: flex; gap: 10px; justify-content: flex-end; }
   h1 { font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* волна 2а: места на закрытых ярусах (только игрушка дня и редкая), значки серии и редкой, блок игрушки дня */
+.slot.any { opacity: .45; }
+.slot.any.on { opacity: 1; }
+.badge { font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 8px; background: #3d6b4a; color: #fff; }
+.badge.rare { background: #8a1f3a; }
+.card.rare, .card.day { border-color: #f5c451; }
+.day { margin: 12px 0; padding: 10px 12px; border-radius: 14px; background: #ffffff0d; border: 1.5px dashed #f5c45166; }
+.day h3 { margin: 0 0 8px; }
+.day-row { display: grid; grid-template-columns: minmax(140px, 180px) 1fr; gap: 12px; align-items: center; }
+.who + input { width: 100%; margin: 4px 0 10px; }
+@media (max-width: 420px) { .day-row { grid-template-columns: 1fr; } }

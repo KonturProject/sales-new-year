@@ -80,9 +80,9 @@ export function serverToday(s: Snapshot): DateStr {
   return s.serverNow.slice(0, 10);
 }
 
-export type ApiErrorCode = 'invalid_pin' | 'locked' | 'bad_request' | 'finished' | 'key' | 'server_error' | 'network';
+export type ApiErrorCode = 'invalid_pin' | 'locked' | 'bad_request' | 'finished' | 'key' | 'server_error' | 'network' | 'taken' | 'owned' | 'gone' | 'changed';
 
-const SERVER_CODES: readonly string[] = ['invalid_pin', 'locked', 'bad_request', 'finished', 'key', 'server_error'];
+const SERVER_CODES: readonly string[] = ['invalid_pin', 'locked', 'bad_request', 'finished', 'key', 'server_error', 'taken', 'owned', 'gone', 'changed'];
 /** Холодный старт Apps Script бывает долгим: чтение ждёт 30 с, а через 6 с без ответа уходит второй такой же запрос. */
 const TIMEOUT_MS = 30_000;
 const HEDGE_MS = 6_000;

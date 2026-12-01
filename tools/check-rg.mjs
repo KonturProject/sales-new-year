@@ -1,52 +1,186 @@
-// Сценарий страницы РГ на моке: npm run mock-backend и npm run dev, затем node tools/check-rg.mjs <папка снимков> <PIN группы> (G=СР3 — группа). Нужны деньги у группы: выдайте их на моке.
+// Проверка страницы РГ в браузере: поднимает vite и мок-бэкенд (демо «middle», 10.12, 16:40), открывает системный Chrome/Edge.
+// Каждый сценарий получает свой мок: сценарии покупают. PIN групп — тестовые PIN мока, в вывод не попадают.
+// Запуск: npm run check:rg (OUT=папка — снимки экрана).
+import { existsSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
-const [out, pin] = process.argv.slice(2);
-const b = await chromium.launch({ channel: 'chrome', headless: true });
-const bad = [];
-const log = (...a) => console.log(...a);
-async function scenario(viewport, tag) {
-  const p = await b.newPage({ viewport });
-  p.on('pageerror', (e) => bad.push(`${tag} pageerror ${e.message}`));
-  p.on('console', (m) => { if (m.type() === 'error') bad.push(`${tag} console ${m.text()}`); });
-  await p.goto('http://127.0.0.1:5173/rg.html?backend=http://127.0.0.1:8788/exec');
-  await p.selectOption('select', process.env.G ?? 'СР1');
-  await p.fill('input[type=password]', pin);
-  await p.click('button[type=submit]');
-  await p.waitForSelector('.wallet', { timeout: 30000 });
-  await p.waitForSelector('.slot', { timeout: 30000 });
-  await p.screenshot({ path: `${out}/rg-${tag}-1.png`, fullPage: true });
-  const before = await p.textContent('.pay .big');
-  await p.click('text=Пришла платёжка');
-  await p.waitForFunction((n) => document.querySelector('.pay .big')?.textContent !== n, before, { timeout: 30000 });
-  log(tag, 'платёжки', before, '→', await p.textContent('.pay .big'));
-  const hungBefore = await p.textContent('.mine, .panel:last-child h2');
-  await p.locator('.slot').first().click();
-  await p.selectOption('.who select', { index: 1 });
-  const buyBtn = p.locator('.panel').nth(1).locator('.card button.primary').first();
-  await buyBtn.click();
-  await p.waitForSelector('dialog.ask[open]');
-  log(tag, 'вопрос:', await p.textContent('dialog.ask p'));
-  await p.click('dialog.ask button.primary'); // раньше 500 мс: не должно сработать
-  log(tag, 'ранний щелчок закрыл окно?', !(await p.$('dialog.ask[open]')));
-  await p.waitForTimeout(600);
-  await p.click('dialog.ask button.primary');
-  await p.waitForFunction((t) => document.querySelector('.panel:last-child h2')?.textContent !== t, await p.textContent('.panel:last-child h2'), { timeout: 30000 });
-  log(tag, 'игрушек:', await p.textContent('.panel:last-child h2'), '| последняя:', await p.locator('.mine li').last().textContent());
-  for (const [i, name] of [[2, 'подарок'], [3, 'чердак'], [4, 'подвал']]) {
-    const btn = p.locator('.panel').nth(i).locator('.card button.primary').first();
-    if (!(await btn.count())) { log(tag, name, ': купить не на что'); continue; }
-    await btn.click(); await p.waitForSelector('dialog.ask[open]');
-    const q = await p.textContent('dialog.ask p');
-    await p.waitForTimeout(600); await p.click('dialog.ask button.primary');
-    await p.waitForTimeout(2500);
-    log(tag, name, ':', q, '| статус:', await p.textContent('.status'));
-  }
-  await p.screenshot({ path: `${out}/rg-${tag}-2.png`, fullPage: false });
-  const wide = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-  log(tag, 'горизонтальная прокрутка:', wide);
-  await p.close();
+import { createServer } from 'vite';
+import { MOCK_ADMIN_PIN, MOCK_SCREEN_KEY, startMockBackend } from './mock-backend.mjs';
+
+const browserPath = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find((p) => p && existsSync(p));
+if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
+
+const OUT = process.env.OUT;
+if (OUT) mkdirSync(OUT, { recursive: true });
+const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1366, height: 768 };
+const failures = [];
+
+const server = await createServer({ logLevel: 'error', server: { port: 0 } });
+await server.listen();
+const { port } = server.httpServer.address();
+const base = `http://localhost:${port}/`;
+const browser = await chromium.launch({ executablePath: browserPath });
+const { CATALOG, DAY_POOL } = await server.ssrLoadModule('/src/engine/catalog.ts');
+
+async function post(mock, body) {
+  const r = await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
+  return r.json();
 }
-await scenario({ width: 390, height: 844 }, 'phone');
-await scenario({ width: 1366, height: 768 }, 'laptop');
-log('ошибки:', JSON.stringify(bad));
-await b.close();
+async function grant(mock, group, delta) {
+  const r = await post(mock, { action: 'grant', pin: MOCK_ADMIN_PIN, group, kind: 'coins', delta, reason: 'проверка лавки РГ', ref: `check-rg-${group}-${Date.now()}` });
+  if (!r.ok) throw new Error(`выдача на моке: ${r.error}`);
+}
+
+/** Вход РГ группы в своём контексте; ошибки консоли, страницы и сети становятся провалами сценария. */
+async function login(name, mock, group, viewport, fail) {
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  page.on('console', (m) => { if (m.type() === 'error') fail(`${group} console: ${m.text()}`); });
+  page.on('pageerror', (e) => fail(`${group} pageerror: ${e.message}`));
+  page.on('response', (r) => { if (r.status() >= 400) fail(`${group} HTTP ${r.status()}: ${r.url()}`); });
+  await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}`);
+  await page.selectOption('select', group);
+  await page.fill('input[type=password]', mock.groupPins[group]);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.wallet', { timeout: 30000 });
+  await page.waitForSelector('.slot', { timeout: 30000 });
+  return { context, page };
+}
+
+async function scenario(name, fn) {
+  const mock = await startMockBackend({ port: 0, demo: 'middle' });
+  const contexts = [];
+  const fail = (message) => failures.push(`${name}: ${message}`);
+  const check = (ok, message) => { if (!ok) fail(message); };
+  const open = async (group, viewport) => {
+    const r = await login(name, mock, group, viewport, fail);
+    contexts.push(r.context);
+    return r.page;
+  };
+  try {
+    await fn({ mock, check, fail, open });
+  } catch (e) {
+    fail(`сценарий прервался: ${e.message.split('\n')[0]}`);
+  } finally {
+    for (const c of contexts) await c.close();
+    await mock.close();
+  }
+  console.log(`${failures.some((f) => f.startsWith(`${name}:`)) ? '✗' : '✓'} ${name}`);
+}
+
+/** Нажимает кнопку покупки, ждёт окно вопроса и возвращает его текст (окно остаётся открытым). */
+async function askOf(page, button) {
+  await page.locator(button).first().click();
+  await page.waitForSelector('dialog.ask[open]');
+  return (await page.textContent('dialog.ask p')).trim();
+}
+async function confirm(page) {
+  await page.waitForTimeout(600); // кнопка «да» оживает через 500 мс
+  await page.click('dialog.ask button.primary');
+}
+const dayText = (page) => page.locator('.day').first().textContent();
+/** Карточки ярусов лавки игрушек (не подарки и не домики). */
+const TIER = '.panel:has(.tree-pick) > .cards .card';
+const snapshotOf = async (mock) => (await fetch(`${mock.url}?k=${encodeURIComponent(MOCK_SCREEN_KEY)}`)).json();
+
+for (const [tag, viewport] of [['телефон', PHONE], ['ноутбук', LAPTOP]]) {
+  await scenario(`лавка РГ (${tag}): серия своей группы, игрушка дня с запиской, редкая`, async ({ mock, check, open }) => {
+    await grant(mock, 'СР1', 60);
+    const page = await open('СР1', viewport);
+
+    // серия: в карточках яруса только своя серия, со значком
+    const names = await page.locator(`${TIER} .name`).allTextContents();
+    const foreign = CATALOG.filter((i) => i.kind === 'series' && i.group !== 'СР1').map((i) => i.name);
+    const own = CATALOG.filter((i) => i.kind === 'series' && i.group === 'СР1').map((i) => i.name);
+    check(!names.some((n) => foreign.includes(n)), `в лавке чужая серия: ${names.filter((n) => foreign.includes(n))}`);
+    check(names.some((n) => own.includes(n)), `в лавке нет своей серии: ${names.join(', ')}`);
+    check((await page.locator(`${TIER}.series .badge`).first().textContent()) === 'серия', 'нет значка «серия»');
+
+    // игрушка дня и редкая — отдельными блоками
+    check((await dayText(page)).includes('Игрушка дня у Круэллы'), 'нет блока игрушки дня');
+    check(await page.locator('.day .card.day').count() === 1, 'нет карточки игрушки дня');
+    check((await page.locator('.card.rare .badge').textContent()) === 'редкая', 'нет карточки редкой');
+
+    // записка видна только с выбранным сотрудником
+    const memo = page.locator('input[aria-label="Записка к игрушке"]');
+    check(!(await memo.isVisible()), 'записка видна без сотрудника');
+    await page.selectOption('.who select', { index: 1 });
+    check(await memo.isVisible(), 'записка не появилась после выбора сотрудника');
+    const who = (await page.locator('.who select option:checked').textContent()).trim();
+
+    // место на закрытом ярусе: обычные игрушки недоступны, игрушка дня — да
+    const any = page.locator('.slot.any');
+    check(await any.count() > 0, 'нет мест закрытых ярусов для игрушки дня');
+    await any.first().click();
+    const tierButtons = page.locator(`${TIER} button`);
+    const enabled = await tierButtons.evaluateAll((bs) => bs.filter((b) => !b.disabled).length);
+    check(enabled === 0, `на закрытом ярусе доступно обычных игрушек: ${enabled}`);
+    check(await page.locator('.day .card.day button').isEnabled(), 'игрушка дня недоступна на свободном месте');
+
+    await memo.fill('За первую оплату декабря!');
+    const q = await askOf(page, '.day .card.day button');
+    const m = /^Повесить игрушку дня «([^»]+)» за 14 монет на место (\d+)\? Посвящение: (.+); записка: «За первую оплату декабря!»$/.exec(q);
+    check(m !== null, `вопрос игрушки дня: ${q}`);
+    check(m?.[3] === who, `посвящение в вопросе «${m?.[3]}», выбран «${who}»`);
+    if (OUT) await page.screenshot({ path: `${OUT}/rg-${tag}-day-ask.png` });
+    await confirm(page);
+    await page.waitForFunction(() => document.querySelector('.day')?.textContent?.includes('Сегодня её купила СР1'), null, { timeout: 30000 });
+    const snap = await snapshotOf(mock);
+    const bought = snap.purchases.find((p) => p.group === 'СР1' && DAY_POOL.includes(p.item) && p.cancelledAt === null && p.date === snap.serverNow.slice(0, 10));
+    check(bought !== undefined, 'игрушка дня не записалась');
+    check(bought?.note === 'За первую оплату декабря!', `записка на сервере: ${bought?.note}`);
+    check(bought?.slot === Number(m?.[2]), `место на сервере ${bought?.slot}, в вопросе ${m?.[2]}`);
+    check(!(await memo.isVisible()) || (await memo.inputValue()) === '', 'записка не очистилась после покупки');
+
+    // редкая — один раз за игру, на любое место
+    await page.locator('.slot.any').first().click();
+    const rq = await askOf(page, '.card.rare button');
+    check(/^Повесить редкую «[^»]+» за \d+ монет на место \d+\?/.test(rq), `вопрос редкой: ${rq}`);
+    await confirm(page);
+    await page.waitForFunction(() => document.querySelector('.card.rare button')?.textContent === 'Уже есть', null, { timeout: 30000 });
+    check(await page.locator('.card.rare button').isDisabled(), 'редкую можно купить второй раз');
+
+    if (OUT) await page.screenshot({ path: `${OUT}/rg-${tag}-after.png`, fullPage: true });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    check(!wide, 'горизонтальная прокрутка');
+  });
+}
+
+await scenario('две группы, вторая получает taken', async ({ mock, check, open }) => {
+  await grant(mock, 'СР1', 30);
+  await grant(mock, 'СР2', 30);
+  const a = await open('СР1', LAPTOP);
+  const b = await open('СР2', LAPTOP);
+  // СР2 открыла вопрос, но думает; СР1 успела купить
+  await b.locator('.slot').last().click();
+  const qb = await askOf(b, '.day .card.day button');
+  check(qb.startsWith('Повесить игрушку дня'), `вопрос СР2: ${qb}`);
+  await a.locator('.slot').first().click();
+  await askOf(a, '.day .card.day button');
+  await confirm(a);
+  await a.waitForFunction(() => document.querySelector('.day')?.textContent?.includes('Сегодня её купила СР1'), null, { timeout: 30000 });
+  await confirm(b);
+  await b.waitForFunction(() => (document.querySelector('.status')?.textContent ?? '') !== '', null, { timeout: 30000 });
+  const said = await b.textContent('.status');
+  check(said === 'Игрушку дня уже купила другая группа', `СР2 увидела: ${said}`);
+  check((await dayText(b)).includes('Сегодня её купила СР1'), `блок у СР2: ${await dayText(b)}`);
+  const snap = await snapshotOf(mock);
+  const today = snap.purchases.filter((p) => DAY_POOL.includes(p.item) && p.date === snap.serverNow.slice(0, 10) && p.cancelledAt === null);
+  check(today.length === 1 && today[0].group === 'СР1', `игрушек дня сегодня: ${today.map((p) => p.group).join(', ')}`);
+  if (OUT) await b.screenshot({ path: `${OUT}/rg-taken.png` });
+});
+
+await browser.close();
+await server.close();
+if (failures.length) {
+  console.log(`\nПровалы (${failures.length}):`);
+  for (const f of failures) console.log(`  ✗ ${f}`);
+  process.exit(1);
+}
+console.log('\nСтраница РГ: всё в порядке');

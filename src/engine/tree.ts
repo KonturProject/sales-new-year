@@ -49,7 +49,9 @@ export function treeState(purchases: readonly Purchase[]): TreeState {
     }
     if (p.shop !== 'tree') continue;
     release(p.at);
-    const slot = item.kind === 'day' ? placeAnywhere(p.slot, taken) : place(p.slot, item.tier!, opened, taken, freeOf, openFree);
+    // игрушка дня и редкая игрушка серии — на любое свободное место ёлки, остальные — по ярусу
+    const anywhere = item.kind === 'day' || item.kind === 'rare';
+    const slot = anywhere ? placeAnywhere(p.slot, taken) : place(p.slot, item.tier!, opened, taken, freeOf, openFree);
     if (slot === null) {
       if (p.cancelledAt === null) gifts.push({ purchaseId: p.id, item: p.item, group: p.group });
       continue;

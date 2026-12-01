@@ -1,6 +1,7 @@
 import { ApiError, serverToday, type Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
-import { CATALOG, CURRENCY_OF, slotsOfTier, type CatalogItem, type Currency, type HousePlace, type Tier } from '@/engine/catalog';
+import { CATALOG, CURRENCY_OF, itemByCode, seriesOf, slotsOfTier, type CatalogItem, type Currency, type HousePlace, type Tier } from '@/engine/catalog';
+import { toyOfDayState, type ToyOfDayState } from '@/engine/toyOfDay';
 import { isPresent, groupOn, type Employee } from '@/engine/staff';
 import type { GroupCode } from '@/engine/types';
 
@@ -28,9 +29,26 @@ export function treeCards(s: Snapshot, f: Facts, g: GroupCode): { tier: Tier | n
   return {
     tier, balance,
     free: slotsOfTier(tier).filter((sl) => f.tree.free.includes(sl)),
-    // общие игрушки яруса; серия группы и игрушка дня — волна 2а, Task 8
-    options: CATALOG.filter((i) => i.tier === tier && i.kind === 'common').map((i) => card(i, balance, s)),
+    // шесть общих игрушек яруса и своя игрушка серии этого яруса (редкая — отдельной карточкой)
+    options: CATALOG.filter((i) => i.tier === tier && (i.kind === 'common' || (i.kind === 'series' && i.group === g))).map((i) => card(i, balance, s)),
   };
+}
+
+/** Редкая игрушка серии группы: одна на всю игру (отменённая не в счёт), вешается на любое свободное место. */
+export function rareCard(s: Snapshot, f: Facts, g: GroupCode): Card {
+  const item = seriesOf(g).find((i) => i.kind === 'rare')!;
+  const owned = s.purchases.some((p) => p.group === g && p.item === item.code && p.cancelledAt === null);
+  return card(item, shown(f.groups[g].balance.coins), s, owned);
+}
+
+/** Игрушка дня: что сейчас с витриной Круэллы, карточка (только пока в продаже) и все свободные места ёлки. */
+export function dayCard(s: Snapshot, f: Facts, g: GroupCode): { card: Card | null; state: ToyOfDayState; free: number[] } {
+  const date = serverToday(s);
+  const cfg = f.rank.cfg;
+  const working = date >= cfg.startDate && date <= cfg.endDate && !cfg.nonWorking.includes(date);
+  const state = toyOfDayState({ purchases: s.purchases, date, time: s.serverNow.slice(11, 16), working, overrides: s.toyOfDay ?? {} });
+  const item = itemByCode(state.item)!;
+  return { card: state.status === 'open' ? card(item, shown(f.groups[g].balance.coins), s) : null, state, free: f.tree.freeAll };
 }
 
 export function giftCards(s: Snapshot, f: Facts, g: GroupCode): Card[] {
@@ -84,11 +102,15 @@ export function amount(n: number, c: Currency): string {
   return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
 }
 
-export function confirmText(item: CatalogItem, o: { tier?: number; employee?: string; replaces?: CatalogItem | null }): string {
+export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number; employee?: string; note?: string; replaces?: CatalogItem | null }): string {
   const price = amount(item.price, CURRENCY_OF[item.shop]);
   const tail = o.replaces ? ` Встанет вместо «${o.replaces.name}».` : '';
+  const who = `${o.employee ? ` Посвящение: ${o.employee}` : ''}${o.employee && o.note ? `; записка: «${o.note}»` : ''}`;
   switch (item.shop) {
-    case 'tree': return `Повесить «${item.name}» за ${price} на ${o.tier}-й ярус?${o.employee ? ` Посвящение: ${o.employee}` : ''}`;
+    case 'tree':
+      if (item.kind === 'day') return `Повесить игрушку дня «${item.name}» за ${price} на место ${o.slot}?${who}`;
+      if (item.kind === 'rare') return `Повесить редкую «${item.name}» за ${price} на место ${o.slot}?${who}`;
+      return `Повесить «${item.name}» за ${price} на ${o.tier}-й ярус?${who}`;
     case 'gift': return `Положить под ёлку «${item.name}» за ${price}?`;
     case 'attic': return `Достать с чердака «${item.name}» за ${price}?${tail}`;
     case 'cellar': return `Достать из подвала «${item.name}» за ${price}?${tail}`;
@@ -103,6 +125,10 @@ export function buyError(e: unknown): string {
     case 'bad_request': return 'Данные устарели, страница обновлена. Проверьте и повторите';
     case 'invalid_pin': return 'PIN сменился. Войдите заново';
     case 'locked': return 'Вход заблокирован после неверных попыток, подождите 10 минут';
+    case 'taken': return 'Игрушку дня уже купила другая группа';
+    case 'gone': return 'Игрушка дня уже ушла — новая завтра';
+    case 'changed': return 'Игрушку дня сменили — посмотрите новую';
+    case 'owned': return 'Эта редкая игрушка у группы уже есть';
     default: return 'Ошибка сервера, повторите позже';
   }
 }

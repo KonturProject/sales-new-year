@@ -4,7 +4,7 @@ import { buildFacts } from '@/data/facts';
 import { emptySnapshot } from '@/data/testkit';
 import { itemByCode } from '@/engine/catalog';
 import { buy, person } from '@/engine/testkit';
-import { askAccepted, buyError, confirmText, employeesOf, houseCards, paymentState, treeCards } from './model';
+import { askAccepted, buyError, confirmText, dayCard, employeesOf, houseCards, paymentState, rareCard, treeCards } from './model';
 
 // СР1: двое с планом 11 → 1 оплата ≈ 4,5 монеты
 const staff = [person({ id: 'a', name: 'Иванов Иван', shortName: 'Иванов И.', paymentPlan: 11 }), person({ id: 'b', name: 'Петров Пётр', shortName: 'Петров П.', paymentPlan: 11 })];
@@ -12,12 +12,12 @@ const snap = (over = {}) => emptySnapshot(1, { staff, ...over });
 const facts = (s = snap()) => buildFacts(s, s.serverNow.slice(0, 10));
 
 describe('лавка', () => {
-  test('открыт первый ярус: шесть игрушек с ценами, серые — с нехваткой', () => {
+  test('открыт первый ярус: шесть игрушек и своя серия с ценами, серые — с нехваткой', () => {
     const s = snap({ provisional: [{ date: '2026-12-10', group: 'СР1', count: 1 }] }); // 4 монеты
     const t = treeCards(s, facts(s), 'СР1');
     expect([t.tier, t.free.length]).toEqual([1, 20]);
     expect(t.options.map((o) => [o.item.code, o.state, o.lack])).toEqual([
-      [1, 'buy', 0], [2, 'poor', 1], [3, 'poor', 2], [4, 'buy', 0], [5, 'poor', 1], [6, 'poor', 2],
+      [1, 'buy', 0], [2, 'poor', 1], [3, 'poor', 2], [4, 'buy', 0], [5, 'poor', 1], [6, 'poor', 2], [411, 'poor', 1],
     ]);
   });
 
@@ -100,4 +100,44 @@ describe('тексты', () => {
 
 test('замена во дворе: нейтральный текст без рода', () => {
   expect(confirmText(itemByCode(302)!, { replaces: itemByCode(301) })).toBe('Достать из подвала «Деревянный олень» за 16 ключиков? Встанет вместо «Снеговик».');
+});
+
+describe('волна 2а: серия, редкая, игрушка дня', () => {
+  const rich = (over = {}) => snap({ provisional: [{ date: '2026-12-10', group: 'СР1', count: 9 }], ...over });
+
+  test('лавка яруса: шесть общих и своя игрушка серии; чужой серии нет', () => {
+    const s = rich();
+    expect(treeCards(s, facts(s), 'СР1').options.map((o) => o.item.code)).toEqual([1, 2, 3, 4, 5, 6, 411]);
+    expect(treeCards(s, facts(s), 'СР5').options.map((o) => o.item.code)).toEqual([1, 2, 3, 4, 5, 6, 451]);
+  });
+
+  test('редкая: своя карточка, после покупки — «уже есть»; отменённая не в счёт', () => {
+    const s = rich();
+    expect(rareCard(s, facts(s), 'СР1')).toMatchObject({ item: { code: 416, name: 'Царская мантия' }, state: 'buy' });
+    const bought = rich({ purchases: [buy(1, 'СР1', 416, 60)] });
+    expect(rareCard(bought, facts(bought), 'СР1').state).toBe('owned');
+    const cancelled = rich({ purchases: [buy(1, 'СР1', 416, 60, { cancelledAt: '2026-12-10T10:30:00+03:00' })] });
+    expect(rareCard(cancelled, facts(cancelled), 'СР1').state).toBe('buy');
+  });
+
+  test('игрушка дня: до 18:00 в продаже, места — все свободные на ёлке; купили или 18:00 — карточки нет', () => {
+    const s = rich();
+    const d = dayCard(s, facts(s), 'СР1');
+    expect(d.state.status).toBe('open');
+    expect(d.card?.item.code).toBe(502);
+    expect(d.free).toHaveLength(66);
+    const late = rich({ serverNow: '2026-12-10T18:00:00+03:00' });
+    expect(dayCard(late, facts(late), 'СР1')).toMatchObject({ card: null, state: { status: 'gone' } });
+    const bought = rich({ purchases: [buy(1, 'СР5', 502, 30, { date: '2026-12-10' })] });
+    expect(dayCard(bought, facts(bought), 'СР1')).toMatchObject({ card: null, state: { status: 'bought', group: 'СР5' } });
+  });
+
+  test('вопрос и ошибки волны 2а', () => {
+    expect(confirmText(itemByCode(504)!, { slot: 12 })).toBe('Повесить игрушку дня «Жар-птица» за 14 монет на место 12?');
+    expect(confirmText(itemByCode(416)!, { slot: 40, employee: 'Иванов И.', note: 'Спасибо!' })).toBe('Повесить редкую «Царская мантия» за 14 монет на место 40? Посвящение: Иванов И.; записка: «Спасибо!»');
+    expect(buyError(new ApiError('taken', 'x'))).toBe('Игрушку дня уже купила другая группа');
+    expect(buyError(new ApiError('gone', 'x'))).toBe('Игрушка дня уже ушла — новая завтра');
+    expect(buyError(new ApiError('changed', 'x'))).toBe('Игрушку дня сменили — посмотрите новую');
+    expect(buyError(new ApiError('owned', 'x'))).toBe('Эта редкая игрушка у группы уже есть');
+  });
 });

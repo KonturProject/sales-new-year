@@ -124,3 +124,9 @@ test('игрушка серии висит как обычная игрушка 
   const t = treeState([buy(1, 'СР5', 451, 3)]);
   expect(t.hung).toEqual([{ purchaseId: 1, slot: 3, item: 451, group: 'СР5', employeeId: null }]);
 });
+
+test('редкая игрушка серии — как игрушка дня: на выбранное свободное место где угодно', () => {
+  const t = treeState([buy(1, 'СР1', 1, 1), buy(2, 'СР1', 416, 50)]);
+  expect(t.hung.find((h) => h.purchaseId === 2)?.slot).toBe(50);
+  expect(t.opened).toBe(1);
+});
