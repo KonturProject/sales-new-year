@@ -3,12 +3,13 @@
 | Тема | Где |
 |---|---|
 | Календарь, штат, нормы, план | `src/engine/{calendar,staff,evaluate,config}.ts` |
-| Каталог, цены, валюты | `src/engine/{catalog,coins}.ts` |
+| Каталог, цены, валюты; серии групп, редкая, коллекция Круэллы | `src/engine/{catalog,coins}.ts` |
+| Игрушка дня: выбор по кругу, замена, «купили / ушла / выходной» | `src/engine/toyOfDay.ts` (то же в `Code.gs`: `toyOfDay_`) |
 | Ёлка, домики, недели, Гринч, финал | `src/engine/{tree,house,weeks,grinch,finale}.ts` |
 | Рейтинги людей | `src/engine/ranking.ts` |
 | Разбор выгрузок (правило Академии — `payments.ts`) | `src/import` |
 | Снимок, опрос, ключ экрана, факты, демо | `src/data/{api,store,facts,metrics}.ts`, `src/demo/demo.ts` |
-| Страница РГ: платёжки, лавка, подарки, чердак, подвал | `src/rg/{main,model,spend}.ts` |
+| Страница РГ: платёжки, лавка (серия, редкая, игрушка дня, записка), подарки, чердак, подвал | `src/rg/{main,model,spend}.ts` |
 | Админка: вход и PIN сессии, ключ экрана при входе | `src/admin/{main,session,ctx}.ts` |
 | Админка: «Сегодня» (задачи, прогноз ёлки) | `src/admin/today.ts` |
 | Админка: итоги групп, ручные правки фактов | `src/admin/{results,resultsText,resultsView,resultsTab,resultsFlow,correctionSaver}.ts` |
@@ -19,7 +20,7 @@
 | Админка: планы и даты приёма из служебки (xlsx или таблица из Excel) | `src/admin/{memoPlans,memoBlock}.ts` |
 | Памятки владельца, РГ, координатора | `docs/memo-{owner,rg,admin}.md` |
 | Админка: нормы, выходные, предпросмотр | `src/admin/{normsTab,configForm,configPreview,calendarForm,holidaysBlock}.ts` |
-| Админка: покупки (отмена с причиной), выдача валюты | `src/admin/{purchasesTab,purchases}.ts` |
+| Админка: покупки (отмена с причиной), выдача валюты, замена игрушки дня | `src/admin/{purchasesTab,purchases,toyOfDay}.ts` |
 | Админка: Гринч (кнопки, «Сам по себе», тишина) | `src/admin/{grinchTab,grinch}.ts` |
 | Админка: сцены на экранах, ссылка и смена ключа экрана | `src/admin/{screenTab,screen}.ts` |
 | Админка: финал (отсечка, предпросмотр, провести, отменить) | `src/admin/{finaleTab,finale}.ts`, `src/data/finale.ts` |
@@ -27,7 +28,8 @@
 | Экран площади: вход, лента данных, демо `?demo=…` | `src/main.ts`, `src/square/SquareScene.ts` |
 | Площадь: разметка кадра, места вещей домиков, пути маскотов | `src/square/layout.ts` |
 | Площадь: события между снимками, очередь, сутки, открытие | `src/square/{events,queue,daytime,opening}.ts` |
-| Площадь: ёлка, домики, маскоты, погода, камера, режиссёр | `src/square/{Tree,House,Mascot,Weather,rig,Director,life}.ts` |
+| Площадь: ёлка (ленты имён), домики, маскоты, погода, камера, режиссёр | `src/square/{Tree,House,Mascot,Weather,rig,Director,life}.ts` |
+| Площадь: витрина Круэллы, облёт ёлки раз в час (правило и сцена) | `src/square/{Showcase,tour}.ts`, `src/square/scenes/tour.ts` |
 | Сцены: покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды | `src/square/scenes/*.ts` |
 | Картинки площади, догрузка при сбое, бюджет текстур | `src/square/{art,textures}.ts` |
 | HUD: вывеска, свежесть, состояния, свиток, `?stats=1` | `src/hud/*` |
