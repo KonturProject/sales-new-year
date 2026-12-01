@@ -1,6 +1,7 @@
 // Живая проверка выложенного сайта в Chrome: node tools/check-live.mjs <адрес сайта> [--backend]
 // Без --backend: страницы открываются, демо рисует шесть групп, консоль и сеть чистые.
 // С --backend (адрес уже вшит в сборку): общий экран получает снимок через CORS с github.io, «Нет связи» нет.
+// Ключ экрана — переменная SCREEN_KEY (не кладём в репозиторий); без неё — только надпись «Нужна ссылка с ключом».
 // PIN не вводится: входов в систему проверка не делает.
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
@@ -33,13 +34,15 @@ async function open(name, path, fn) {
     await page.close();
   }
 }
-const groups = (page) => page.$$eval('[data-group]', (els) => els.length);
+// площадь рисует Phaser (canvas): группы считаем по снимку, который сцена получила
+const ready = (page, timeout) => page.waitForFunction(() => window.__square?.prev, null, { timeout }).catch(() => {});
+const groups = (page) => page.evaluate(() => new Set((window.__square?.prev?.snapshot.staff ?? []).map((e) => e.group)).size);
 const broken = (page) => page.$$eval('img', (imgs) => imgs.filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.getAttribute('src')));
 const noindex = (page) => page.$eval('meta[name="robots"]', (m) => m.content).catch(() => '');
 
 try {
-  await open('демо', '?demo=1', async (page, fail) => {
-    await page.waitForSelector('[data-group]', { timeout: 8_000 }).catch(() => {});
+  await open('демо', '?demo=middle', async (page, fail) => {
+    await ready(page, 15_000);
     if ((await groups(page)) !== 6) fail('ожидалось 6 групп');
     const bad = await broken(page);
     if (bad.length) fail(`не загрузились картинки: ${bad.join(', ')}`);
@@ -50,7 +53,7 @@ try {
     if (!(await noindex(page)).includes('noindex')) fail('нет noindex');
   });
   await open('страница РГ', 'rg.html', async (page, fail) => {
-    const options = await page.$$eval('select[data-field="group"] option', (os) => os.map((o) => o.value));
+    const options = await page.$$eval('select[aria-label="Группа"] option', (os) => os.map((o) => o.value));
     if (options.length !== 6) fail(`групп в списке ${options.length}, ожидалось 6`);
   });
   // не через вкладку: Chrome сам просит /favicon.ico у текстового документа и получает 404, это не ошибка сайта
@@ -59,10 +62,18 @@ try {
   if (!robots.ok() || !(await robots.text()).includes('Disallow: /')) failures.push(`robots.txt: HTTP ${robots.status()} или нет Disallow`);
   await context.close();
   if (withBackend) {
-    await open('общий экран с бэкендом', '', async (page, fail) => {
-      await page.waitForSelector('[data-group]', { timeout: 15_000 }).catch(() => {});
+    // ключ экрана — только из окружения (SCREEN_KEY), в репозитории его нет; без ключа экран честно просит ссылку с ключом
+    const key = process.env.SCREEN_KEY;
+    await open('общий экран с бэкендом', key ? `#k=${encodeURIComponent(key)}` : '', async (page, fail) => {
+      if (!key) {
+        await page.waitForTimeout(4000);
+        if (!(await page.evaluate(() => document.body.innerText)).includes('Нужна ссылка с ключом')) fail('без ключа нет надписи «Нужна ссылка с ключом»');
+        console.log('снимок с бэкенда не проверен: задайте SCREEN_KEY (ключ экрана из админки)');
+        return;
+      }
+      await ready(page, 20_000);
       if ((await groups(page)) !== 6) fail('снимок с бэкенда не пришёл: нет 6 групп');
-      if ((await page.$eval('[role="status"]', (e) => e.hidden).catch(() => null)) !== true) fail('показано «Нет связи»');
+      if ((await page.$eval('.offline', (e) => e.hidden).catch(() => null)) !== true) fail('показано «Нет связи»');
     });
   } else {
     await open('без бэкенда', '', async (page, fail) => {
@@ -76,4 +87,4 @@ if (failures.length) {
   console.error(`FAIL (${failures.length}):\n- ${failures.join('\n- ')}`);
   process.exit(1);
 }
-console.log(`OK: ${site} — демо, админка, РГ, robots.txt, ${withBackend ? 'живой снимок с бэкенда' : 'сообщение «Игра ещё не запущена»'}`);
+console.log(`OK: ${site} — демо, админка, РГ, robots.txt, ${withBackend ? (process.env.SCREEN_KEY ? 'живой снимок с бэкенда' : 'экран без ключа просит ссылку (снимок не проверен)') : 'сообщение «Игра ещё не запущена»'}`);
