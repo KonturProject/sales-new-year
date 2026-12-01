@@ -203,6 +203,12 @@ if (im := sheet('scroll-001')):
     props['scroll-mini'] = fit(im.crop((int(w * 0.72), int(h * 0.62), w, h)), 64)
 if (im := sheet('stand-001')):
     props['stand'] = fit(clean(im), 230)
+# волна 2б: комнаты домиков — картинки страницы (оверлей ТВ и страница РГ), не текстуры Phaser; размер листа Codex 1536×864
+os.makedirs(OUT + '/room', exist_ok=True)
+for sr in ('sr1', 'sr2', 'sr3', 'sr5', 'sr6', 'sr9'):
+    if (im := sheet(f'room-{sr}')):
+        im.convert('RGB').save(f'{OUT}/room/room-{sr}.webp', 'WEBP', quality=86, method=6)
+        print(f'{OUT}/room/room-{sr}.webp: {im.width}×{im.height}, {os.path.getsize(f"{OUT}/room/room-{sr}.webp") // 1024} КБ')
 if toys:
     atlas('toys', toys)
 if decor or props:

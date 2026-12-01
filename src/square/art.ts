@@ -25,6 +25,14 @@ export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 
 export const iconPath = (art: string) => `assets/icons/${art}.webp`;
 
+/** Комнаты домиков (волна 2б) — картинки страницы (оверлей ТВ и страница РГ), не текстуры Phaser. */
+export const ROOM_ART: Record<GroupCode, string> = {
+  СР1: 'assets/room/room-sr1.webp', СР2: 'assets/room/room-sr2.webp', СР3: 'assets/room/room-sr3.webp',
+  СР5: 'assets/room/room-sr5.webp', СР6: 'assets/room/room-sr6.webp', СР9: 'assets/room/room-sr9.webp',
+};
+/** Вещь комнаты в цвете `color` (0…4). */
+export const thingArt = (code: number, color: number): string => `assets/room/thing-${code}-${color}.webp`;
+
 /** Свиток облёта ёлки — картинки страницы (HUD), не текстуры Phaser. */
 export const SCROLL_ART = { paper: 'assets/scroll-paper.webp', rod: 'assets/scroll-rod.webp' } as const;
 
