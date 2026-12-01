@@ -96,3 +96,31 @@ test('код не своего магазина не засчитывается 
   const wrong = buy(1, 'СР1', 201, 1); // вещь чердака в лавке
   expect([treeState([wrong]).hung, spentOf('СР1', [wrong])]).toEqual([[], { coins: 0, flakes: 0, keys: 0 }]);
 });
+
+// волна 2а: игрушка дня из коллекции Круэллы — на любое свободное место ёлки
+test('игрушка дня висит на выбранном месте даже на закрытом ярусе; открытый ярус не меняется', () => {
+  const t = treeState([buy(1, 'СР1', 1, 1), buy(2, 'СР5', 503, 60)]);
+  expect(t.hung.find((h) => h.purchaseId === 2)?.slot).toBe(60);
+  expect(t.opened).toBe(1);
+  expect(t.freeAll).not.toContain(60);
+  expect(t.freeAll).toHaveLength(64);
+});
+
+test('игрушка дня на занятое место — на ближайшее свободное по всей ёлке', () => {
+  const t = treeState([buy(1, 'СР1', 25, 60), buy(2, 'СР5', 503, 60)]);
+  expect(t.hung.find((h) => h.purchaseId === 1)?.slot).not.toBe(60);
+  const day = t.hung.find((h) => h.purchaseId === 2)!;
+  expect(Math.abs(day.slot - 60)).toBeLessThanOrEqual(1);
+});
+
+test('ёлка полная — игрушка дня становится подарком под ёлкой', () => {
+  const t = treeState([...fillAll(66), buy(67, 'СР2', 501, 10)]);
+  expect(t.hung).toHaveLength(66);
+  expect(t.gifts.map((g) => g.purchaseId)).toContain(67);
+  expect(t.freeAll).toEqual([]);
+});
+
+test('игрушка серии висит как обычная игрушка своего яруса', () => {
+  const t = treeState([buy(1, 'СР5', 451, 3)]);
+  expect(t.hung).toEqual([{ purchaseId: 1, slot: 3, item: 451, group: 'СР5', employeeId: null }]);
+});
