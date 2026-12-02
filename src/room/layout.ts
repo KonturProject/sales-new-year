@@ -18,7 +18,7 @@ export const PLACE_BOX: Record<RoomPlace, RoomBox> = {
 };
 
 /** Вещи меньше рамки своего места (доля ширины): что стоит на подоконнике или висит в окне, фонарики и люстра. */
-export const ITEM_SCALE: Readonly<Record<number, number>> = { 204: 0.62, 205: 0.55, 206: 0.6, 216: 0.85, 212: 0.6, 218: 0.6 };
+export const ITEM_SCALE: Readonly<Record<number, number>> = { 204: 0.62, 205: 0.55, 206: 0.6, 216: 0.85, 212: 0.6, 218: 0.6, 315: 0.62, 317: 0.62 };
 /** Висячие вещи света — ниже гирлянд: фонарики и люстра висят на шнурах от потолка (низ вещи, доля кадра). */
 export const ITEM_Y: Readonly<Record<number, number>> = { 212: 0.36, 218: 0.33 };
 

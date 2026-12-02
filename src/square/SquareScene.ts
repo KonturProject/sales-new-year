@@ -13,7 +13,8 @@ import { SKY, skyAt } from './daytime';
 import { Director } from './Director';
 import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
-import { DEPTH, H, W } from './layout';
+import { DEPTH, GROUP_STYLE, H, W } from './layout';
+import { roomViewFor } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
 import { Life } from './life';
 import { Showcase } from './Showcase';
@@ -106,6 +107,10 @@ export class SquareScene extends Phaser.Scene {
       shownGrinch: () => this.grinchShown ?? this.prev!.grinch,
       now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
       honor: (card, at) => this.hud.honor.show(card, at ? this.toScreen(at) : null),
+      room: (group, o) => {
+        const v = roomViewFor(this.prev!.facts, group);
+        return this.hud.room.show(v, { title: `${group} · ${GROUP_STYLE[group].name} — комната`, sub: `обставлено ${v.filled} из 10`, mascot: group, ms: o.ms, pop: o.pop });
+      },
     };
     this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });

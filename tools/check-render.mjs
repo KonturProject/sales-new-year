@@ -176,6 +176,39 @@ try {
     if (OUT) await page.screenshot({ path: `${OUT}/canvas-1366.png` });
   });
 
+  await scenario('покупка вещи комнаты (волна 2б): комната открывается поверх площади с новой вещью, закрывается, все дома', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
+      const today = s.serverNow.slice(0, 10);
+      window.__push({ ...s, version: s.version + 1, purchases: [...s.purchases, { id, at: s.serverNow, date: today, group: 'СР5', shop: 'cellar', item: 315, slot: null, employeeId: null, cancelledAt: null, color: 2 }] });
+    });
+    await page.waitForFunction(() => { const o = document.querySelector('.room-overlay'); return o && !o.hidden && o.querySelector('.room-thing[data-place="sofa"]'); }, null, { timeout: 30_000 });
+    const r = await page.evaluate(() => ({
+      group: document.querySelector('.room-overlay .room')?.dataset.group,
+      sofa: document.querySelector('.room-overlay .room-thing[data-place="sofa"]')?.getAttribute('src'),
+      pop: !!document.querySelector('.room-overlay .room-thing.pop'),
+      title: document.querySelector('.room-overlay .room-title')?.textContent,
+    }));
+    check(r.group === 'СР5' && /thing-315-2\.webp$/.test(r.sofa ?? '') && r.pop, `комната на ТВ: ${JSON.stringify(r)}`);
+    check((r.title ?? '').startsWith('СР5 · Йода'), `табличка комнаты: ${r.title}`);
+    // игрушки группы на ёлке комнаты не выходят за её рамку
+    const toysOut = await page.evaluate(() => {
+      const t = document.querySelector('.room-overlay .room-tree')?.getBoundingClientRect();
+      return [...document.querySelectorAll('.room-overlay .room-toy')].filter((e) => {
+        const b = e.getBoundingClientRect();
+        return !t || b.left < t.left - 2 || b.right > t.right + 2 || b.top < t.top - 2 || b.bottom > t.bottom + 2;
+      }).length;
+    });
+    check(toysOut === 0, `игрушек вне ёлки комнаты: ${toysOut}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/room-purchase.png` });
+    await page.waitForFunction(() => document.querySelector('.room-overlay')?.hidden === true, null, { timeout: 30_000 });
+    await settled(page);
+  });
+
   await scenario('свиточки (правка 01.12): на полной ёлке у каждой из 66 именных игрушек свиточек, лент с фамилиями нет', SIZES[0], async ({ page, check }) => {
     await page.goto(`${base}?demo=full`, { waitUntil: 'load' });
     await ready(page);

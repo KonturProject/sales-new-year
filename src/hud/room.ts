@@ -1,0 +1,52 @@
+import type { RoomPlace } from '@/engine/catalog';
+import type { GroupCode } from '@/engine/types';
+import { renderRoom } from '@/room/render';
+import type { RoomView } from '@/room/view';
+
+const div = (cls: string, text = '') => Object.assign(document.createElement('div'), { className: cls, textContent: text });
+const done = (a: Animation) => a.finished.then(() => undefined, () => undefined);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Комната поверх площади на ТВ (волна 2б): табличка «СР5 · Йода — комната», сама комната (та же отрисовка, что на
+ * странице РГ), маскот внутри раз в 8 с радуется. Покупка вещи — `pop`: вещь «выпрыгивает» на место.
+ */
+export function createRoomOverlay(root: HTMLElement): {
+  show(v: RoomView, o: { title: string; sub: string; mascot: GroupCode; ms: number; pop?: RoomPlace }): Promise<void>;
+  readonly open: boolean;
+} {
+  const layer = div('room-overlay');
+  layer.hidden = true;
+  const frame = div('room-frame');
+  const plate = div('room-plate');
+  const title = div('room-title');
+  const sub = div('room-sub');
+  plate.append(title, sub);
+  const room = div('room-screen');
+  frame.append(plate, room);
+  layer.append(frame);
+  root.append(layer);
+  let open = false;
+
+  return {
+    get open() { return open; },
+    async show(v, o) {
+      title.textContent = o.title;
+      sub.textContent = o.sub;
+      renderRoom(room, v, { mascot: o.mascot, pop: o.pop });
+      open = true;
+      layer.hidden = false;
+      await done(layer.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'forwards' }));
+      const mascot = room.querySelector<HTMLElement>('.room-mascot');
+      const joy = () => { mascot?.classList.remove('joy'); void mascot?.offsetWidth; mascot?.classList.add('joy'); };
+      if (o.pop) setTimeout(joy, 650);
+      const timer = setInterval(joy, 8000);
+      await sleep(o.ms);
+      clearInterval(timer);
+      await done(layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }));
+      for (const a of layer.getAnimations()) a.cancel();
+      layer.hidden = true;
+      open = false;
+    },
+  };
+}

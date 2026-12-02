@@ -109,3 +109,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .honor-name { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(34px, 3.8vw, 76px); line-height: 1.1; }
 .honor-note { margin-top: 0.5em; font: italic 800 clamp(20px, 2.1vw, 42px)/1.25 'Nunito Variable', Nunito, sans-serif; color: #5a3418; text-wrap: balance; }
 .honor-sign { margin-top: 0.9em; font: 800 clamp(14px, 1.15vw, 22px) 'Nunito Variable', Nunito, sans-serif; color: #8a6a4a; }
+
+/* Комната домика поверх площади (волна 2б): табличка сверху, кадр 16:9 по центру */
+.room-overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: grid; place-items: center; background: radial-gradient(#0a0612aa, #0a0612ee); }
+.room-overlay[hidden] { display: none; }
+.room-frame { width: min(88vw, 150vh); display: grid; gap: 1.2vh; }
+.room-plate { justify-self: center; padding: .5vh 2vw; border-radius: 14px; background: #4a2c1c; border: 3px solid var(--gold, #e9c27a); color: #fff3dc; text-align: center; box-shadow: 0 6px 0 #1c1009; }
+.room-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(20px, 2.2vw, 42px); }
+.room-sub { font: 800 clamp(13px, 1vw, 20px) 'Nunito Variable', Nunito, sans-serif; color: #e9c27a; }
+.room-screen { box-shadow: 0 10px 0 #1c1009, 0 0 0 4px var(--gold, #e9c27a); border-radius: 12px; }

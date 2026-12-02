@@ -1,5 +1,6 @@
 import type { DateStr } from '@/engine/types';
 import { createHonor } from './honor';
+import { createRoomOverlay } from './room';
 import { createScroll } from './scroll';
 import { signLines, type ScreenKind } from './state';
 
@@ -29,6 +30,8 @@ export interface Hud {
   scroll: ReturnType<typeof createScroll>;
   /** свиток облёта ёлки: кому посвящена игрушка и записка РГ */
   honor: ReturnType<typeof createHonor>;
+  /** комната домика поверх площади (волна 2б) */
+  room: ReturnType<typeof createRoomOverlay>;
 }
 
 /** Слой поверх площади: вывеска с ярусами, строка свежести, надпись состояния, пометка «нет связи». */
@@ -56,10 +59,12 @@ export function createHud(root: HTMLElement): Hud {
   root.append(sign, fresh, banner, offline);
   const scroll = createScroll(root);
   const honor = createHonor(root);
+  const room = createRoomOverlay(root);
 
   return {
     scroll,
     honor,
+    room,
     sign(today, fill) {
       const s = signLines(today);
       title.textContent = s.title;

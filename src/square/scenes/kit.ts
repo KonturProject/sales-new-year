@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { GrinchState } from '@/engine/grinch';
+import type { RoomPlace } from '@/engine/catalog';
 import type { GroupCode } from '@/engine/types';
 import type { HonorCard } from '@/hud/honor';
 import { LEAD_POSE } from '../art';
@@ -36,6 +37,8 @@ export interface SceneKit {
   now(): string;
   /** свиток облёта: слетает со свиточка игрушки (`at` — в мире), разворачивается на экране, возвращается */
   honor(card: HonorCard, at: Pt | null): Promise<void>;
+  /** комната группы поверх площади (волна 2б); `pop` — новая вещь места «выпрыгивает» */
+  room(group: GroupCode, o: { ms: number; pop?: RoomPlace }): Promise<void>;
 }
 
 export const wait = (scene: Phaser.Scene, ms: number) => new Promise<void>((r) => scene.time.delayedCall(ms, () => r()));
