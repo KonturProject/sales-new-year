@@ -208,7 +208,8 @@ if (im := sheet('stand-001')):
 # волна 2б: комнаты домиков — картинки страницы (оверлей ТВ и страница РГ), не текстуры Phaser; размер листа Codex 1536×864
 os.makedirs(OUT + '/room', exist_ok=True)
 for sr in ('sr1', 'sr2', 'sr3', 'sr5', 'sr6', 'sr9'):
-    if (im := sheet(f'room-{sr}')):
+    # 02.12: у Йоды и Знайки фон перерисован — декор компактно в левом углу (задание room-<sr>-corner)
+    if (im := sheet(f'room-{sr}-corner') or sheet(f'room-{sr}')):
         im.convert('RGB').save(f'{OUT}/room/room-{sr}.webp', 'WEBP', quality=86, method=6)
         print(f'{OUT}/room/room-{sr}.webp: {im.width}×{im.height}, {os.path.getsize(f"{OUT}/room/room-{sr}.webp") // 1024} КБ')
 # волна 2б: вещи комнаты — по 5 цветов (перекраска ключа #d23cc8, tools/recolor.py), картинки страницы; иконка — цвет 0

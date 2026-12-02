@@ -30,8 +30,6 @@ export interface RoomScene {
   spots: {
     fireplace: number;
     corner: number;
-    /** глубина вещи угла: у стены (по умолчанию) или чуть впереди декора фона, стоящего на полу */
-    cornerD?: number;
     wall: { x: number; y: number };
     shelves: { x: number; y: number };
     sofa: { x: number; d: number };
@@ -125,9 +123,8 @@ export function thingBox(s: RoomScene, place: RoomPlace, item: number, windowIte
   const mh = (d: number) => fit.size * U * scaleAt(d);
   switch (fit.mount) {
     case 'against': {
-      const d = place === 'corner' ? (s.spots.cornerD ?? AGAINST_D) : AGAINST_D;
-      const yy = depthY(s, d);
-      return byHeight(item, place === 'corner' ? s.spots.corner : s.spots.fireplace, yy, mh(d), zByFloor(yy));
+      const y = depthY(s, AGAINST_D);
+      return byHeight(item, place === 'corner' ? s.spots.corner : s.spots.fireplace, y, mh(AGAINST_D), zByFloor(y));
     }
     case 'floor': {
       const spot = place === 'table' ? s.spots.table : s.spots.sofa;
@@ -181,18 +178,12 @@ export function mascotBox(s: RoomScene): Box {
 }
 
 /**
- * Две расстановки (02.12). Узкий декор фона в левом углу (Лев, Гринч, Смурфетта) остаётся виден: камин рядом с ним, вещь угла —
- * между камином и окном (как в пробе Льва). Широкий декор (Скрудж, Йода, Знайка): вещь угла встаёт в левый угол чуть впереди
- * декора (пока угол пуст, виден он), камин — рядом. Диван и стол ближе к зрителю (низкие, не закрывают вещи у стены),
- * маскот между ними на переднем плане, ёлка в правом углу.
+ * Расстановка (02.12, владелец: декор фона в левом углу не закрываем ни в одной комнате): камин рядом с декором, вещь угла —
+ * между камином и окном (как в пробе Льва), над ними картина/венок и полки, свет с потолка — над вещью угла. Диван и стол
+ * ближе к зрителю (низкие, не закрывают вещи у стены), маскот между ними на переднем плане, ёлка в правом углу.
  */
 const NEAR: RoomScene['spots'] = {
   fireplace: 0.25, corner: 0.43, wall: { x: 0.25, y: 0.26 }, shelves: { x: 0.43, y: 0.36 }, ceiling: 0.43,
-  sofa: { x: 0.37, d: 0.65 }, table: { x: 0.72, d: 0.62 }, rug: { x: 0.55, y: 0.985 },
-  tree: { x: 0.875, d: 0.36 }, mascot: { x: 0.55, d: 0.93 },
-};
-const CORNER: RoomScene['spots'] = {
-  corner: 0.13, fireplace: 0.31, shelves: { x: 0.13, y: 0.36 }, wall: { x: 0.31, y: 0.26 }, ceiling: 0.19,
   sofa: { x: 0.37, d: 0.65 }, table: { x: 0.72, d: 0.62 }, rug: { x: 0.55, y: 0.985 },
   tree: { x: 0.875, d: 0.36 }, mascot: { x: 0.55, d: 0.93 },
 };
@@ -204,9 +195,9 @@ export const ROOM_SCENE: Record<GroupCode, RoomScene> = {
   СР2: { floor: 0.62, ceiling: 0, window: { x0: 0.49, x1: 0.70, top: 0.115, sill: 0.45 }, spots: { ...NEAR, fireplace: 0.265, wall: { x: 0.265, y: 0.26 }, corner: 0.425, shelves: { x: 0.425, y: 0.36 }, ceiling: 0.425 } },
   // у Гринча балки потолка: свет висит ниже — полки чуть ниже
   СР3: { floor: 0.632, ceiling: 0.045, window: { x0: 0.495, x1: 0.72, top: 0.115, sill: 0.47 }, spots: { ...NEAR, shelves: { x: 0.43, y: 0.38 } } },
-  // телескоп Йоды стоит на полу до 0,67
-  СР5: { floor: 0.614, ceiling: 0, window: { x0: 0.48, x1: 0.70, top: 0.13, sill: 0.454 }, spots: { ...CORNER, corner: 0.15, cornerD: 0.15, shelves: { x: 0.15, y: 0.38 }, fireplace: 0.33, wall: { x: 0.33, y: 0.26 } } },
-  // книги и глобус Знайки — до 0,69
-  СР6: { floor: 0.646, ceiling: 0, window: { x0: 0.455, x1: 0.705, top: 0.103, sill: 0.445 }, spots: { ...CORNER, cornerD: 0.13 } },
+  // фон перерисован 02.12: телескоп компактно в левом углу (до 0,11) — расстановка Льва
+  СР5: { floor: 0.614, ceiling: 0, window: { x0: 0.48, x1: 0.70, top: 0.13, sill: 0.452 }, spots: { ...NEAR, fireplace: 0.23, wall: { x: 0.23, y: 0.26 }, corner: 0.41, shelves: { x: 0.41, y: 0.36 }, ceiling: 0.41, sofa: { x: 0.32, d: 0.65 } } },
+  // фон перерисован 02.12: книги и глобус компактно в левом углу (до 0,10) — расстановка Льва
+  СР6: { floor: 0.646, ceiling: 0, window: { x0: 0.475, x1: 0.705, top: 0.103, sill: 0.445 }, spots: { ...NEAR, fireplace: 0.23, wall: { x: 0.23, y: 0.26 }, corner: 0.41, shelves: { x: 0.41, y: 0.38 }, ceiling: 0.41, sofa: { x: 0.32, d: 0.65 } } },
   СР9: { floor: 0.623, ceiling: 0, window: { x0: 0.50, x1: 0.72, top: 0.121, sill: 0.445 }, spots: NEAR },
 };
