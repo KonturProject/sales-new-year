@@ -28,7 +28,7 @@ export function renderRoom(root: HTMLElement, v: RoomView, o: { mascot?: GroupCo
   root.dataset.group = v.group;
   const parts: HTMLElement[] = [img('room-bg', v.bg)];
   for (const t of v.things) {
-    const e = img(`room-thing${o.pop === t.place ? ' pop' : ''}`, t.art);
+    const e = img(`room-thing${o.pop === t.place ? ' pop' : ''}${t.place === 'rug' ? ' flat' : ''}`, t.art);
     e.dataset.place = t.place;
     place(e, t.box);
     parts.push(e);
@@ -48,6 +48,10 @@ export function renderRoom(root: HTMLElement, v: RoomView, o: { mascot?: GroupCo
   if (o.mascot) {
     const m = el('div', 'room-mascot');
     m.style.backgroundImage = `url(${ART.mascots[o.mascot]})`;
+    // у Гринча лист в 4 ряда (его проделки), у остальных — в 2; кадр «стоит» — 5-й, «радуется» — 8-й
+    const rows = o.mascot === 'СР3' ? 4 : 2;
+    m.style.backgroundSize = `400% ${rows * 100}%`;
+    m.style.setProperty('--row', `${100 / (rows - 1)}%`);
     parts.push(m);
   }
   root.replaceChildren(...parts);

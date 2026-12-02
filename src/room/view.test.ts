@@ -3,6 +3,7 @@ import { buildFacts } from '@/data/facts';
 import { emptySnapshot } from '@/data/testkit';
 import { buy, thing } from '@/engine/testkit';
 import { ROOM_ART } from '@/square/art';
+import { ITEM_SCALE, PLACE_BOX } from './layout';
 import { roomView, roomViewFor } from './view';
 
 describe('roomView: комната группы', () => {
@@ -35,5 +36,14 @@ describe('roomView: комната группы', () => {
     expect(v.things.map((t) => t.place)).toEqual(['rug', 'light', 'sofa', 'table']);
     expect(v.things[3]!.art).toBe('assets/room/thing-324-1.webp');
     expect(v.filled).toBe(4);
+  });
+
+  test('мелкие вещи места меньше рамки места: свечи на подоконнике не закрывают окно', () => {
+    const v = roomView('СР1', { window: { purchaseId: 1, item: 205, color: 0 }, rug: { purchaseId: 2, item: 220, color: 0 } }, []);
+    const win = v.things.find((t) => t.place === 'window')!;
+    expect(ITEM_SCALE[205]).toBeLessThan(1);
+    expect(win.box.w).toBeCloseTo(PLACE_BOX.window.w * ITEM_SCALE[205]!);
+    expect(win.box.x).toBe(PLACE_BOX.window.x);
+    expect(v.things.find((t) => t.place === 'rug')!.box.w).toBe(PLACE_BOX.rug.w);
   });
 });

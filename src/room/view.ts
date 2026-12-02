@@ -4,7 +4,7 @@ import type { HouseState } from '@/engine/house';
 import type { Hung } from '@/engine/tree';
 import type { GroupCode } from '@/engine/types';
 import { ROOM_ART, thingArt } from '@/square/art';
-import { PLACE_BOX, type RoomBox } from './layout';
+import { ITEM_SCALE, ITEM_Y, PLACE_BOX, type RoomBox } from './layout';
 
 export interface RoomThing { place: RoomPlace; art: string; box: RoomBox }
 
@@ -25,7 +25,7 @@ export function roomView(group: GroupCode, house: HouseState, hung: readonly Hun
   const placed = new Map(Object.entries(house).map(([place, v]) => [place as RoomPlace, { item: v!.item, color: v!.color }]));
   const filled = placed.size;
   if (tryOn) placed.set(tryOn.place, { item: tryOn.item, color: tryOn.color });
-  const things = [...placed].map(([place, v]) => ({ place, art: thingArt(v.item, v.color), box: PLACE_BOX[place] }))
+  const things = [...placed].map(([place, v]) => ({ place, art: thingArt(v.item, v.color), box: { ...PLACE_BOX[place], w: PLACE_BOX[place].w * (ITEM_SCALE[v.item] ?? 1), y: ITEM_Y[v.item] ?? PLACE_BOX[place].y } }))
     .sort((a, b) => a.box.z - b.box.z);
   const toys = hung.filter((h) => h.group === group).flatMap((h) => {
     const art = itemByCode(h.item)?.art;

@@ -229,13 +229,19 @@ ROOM_SHEETS = (
     ('room-things-004', 3, 2, [306, 301, 302, 307, 308, 313]),
 )
 def drop_edge_bits(cell):
-    """Обрывки соседних вещей листа касаются края ячейки, а сама вещь — нет: убираем куски у края."""
+    """Обрывки соседних вещей листа — мелкие куски у края ячейки (меньше четверти самой вещи); мебель, стоящая на
+    нижнем крае ячейки, остаётся."""
     from scipy import ndimage
     a = np.array(cell)
     labels, n = ndimage.label(a[..., 3] > 40, structure=np.ones((3, 3)))
+    if n == 0:
+        return cell
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
     edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))) - {0}
     for k in edge:
-        a[labels == k, 3] = 0
+        if sizes[k] < sizes.max() * 0.25:
+            a[labels == k, 3] = 0
     return Image.fromarray(a, 'RGBA')
 
 
