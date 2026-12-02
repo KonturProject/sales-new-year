@@ -9,7 +9,8 @@
 | Рейтинги людей | `src/engine/ranking.ts` |
 | Разбор выгрузок (правило Академии — `payments.ts`) | `src/import` |
 | Снимок, опрос, ключ экрана, факты, демо | `src/data/{api,store,facts,metrics}.ts`, `src/demo/demo.ts` |
-| Страница РГ: платёжки, лавка (серия, редкая, игрушка дня, записка), подарки, чердак, подвал | `src/rg/{main,model,spend}.ts` |
+| Страница РГ: платёжки, лавка (серия, редкая, игрушка дня, записка), подарки, комната с примеркой и цветом | `src/rg/{main,model,spend}.ts` |
+| Комната домика (волна 2б, общая для ТВ и страницы РГ): раскладка 10 мест, модель, отрисовка страницей, места на ёлке | `src/room/{layout,view,render,treeGeometry}.ts` |
 | Админка: вход и PIN сессии, ключ экрана при входе | `src/admin/{main,session,ctx}.ts` |
 | Админка: «Сегодня» (задачи, прогноз ёлки) | `src/admin/today.ts` |
 | Админка: итоги групп, ручные правки фактов | `src/admin/{results,resultsText,resultsView,resultsTab,resultsFlow,correctionSaver}.ts` |
@@ -29,7 +30,7 @@
 | Площадь: разметка кадра, места вещей домиков, пути маскотов | `src/square/layout.ts` |
 | Площадь: события между снимками, очередь, сутки, открытие | `src/square/{events,queue,daytime,opening}.ts` |
 | Площадь: ёлка (ленты имён), домики, маскоты, погода, камера, режиссёр | `src/square/{Tree,House,Mascot,Weather,rig,Director,life}.ts` |
-| Площадь: витрина Круэллы, облёт ёлки раз в час (правило и сцена) | `src/square/{Showcase,tour}.ts`, `src/square/scenes/tour.ts` |
+| Площадь: витрина Круэллы, часовой показ (комнаты, лавка, облёт ёлки) | `src/square/{Showcase,show,tour}.ts`, `src/square/scenes/{show,tour}.ts` |
 | Сцены: покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды | `src/square/scenes/*.ts` |
 | Картинки площади, догрузка при сбое, бюджет текстур | `src/square/{art,textures}.ts` |
 | HUD: вывеска, свежесть, состояния, свиток, `?stats=1` | `src/hud/*` |
@@ -37,7 +38,7 @@
 | Мок сервера на настоящем `Code.gs` | `tools/mock-backend.mjs` |
 | Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs` |
 | Пробная площадь (автопоказ, `?stats=1`) | `public/trial` |
-| Сборка графики из листов | `tools/pack.py` |
+| Сборка графики из листов; перекраска вещей комнаты, макет комнаты для Codex | `tools/pack.py`, `tools/recolor.py`, `tools/room-template.py` |
 | Проверка перед коммитом и публикацией | `tools/audit-publish.mjs`, `tools/deploy-guard.mjs` |
 
 Тесты движка, перенесённые из ноябрьской игры, идут на ноябрьском календаре: `novemberConfig` в `src/engine/testkit.ts`.
