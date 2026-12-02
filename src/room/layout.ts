@@ -79,8 +79,8 @@ export const ITEM_FIT: Readonly<Record<number, ItemFit>> = {
   314: { mount: 'floor', size: 0.92, foot: 0.25 }, 315: { mount: 'floor', size: 1.05, foot: 0.2 }, 316: { mount: 'floor', size: 0.95, foot: 0.25 },
   317: { mount: 'floor', size: 0.8, foot: 0.35 }, 310: { mount: 'floor', size: 0.9, foot: 0.3 },
   // камин — у стены
-  312: { mount: 'against', size: 1.2 }, 318: { mount: 'against', size: 1.25 }, 319: { mount: 'against', size: 1.15 },
-  320: { mount: 'against', size: 1.35 }, 309: { mount: 'against', size: 1.3 },
+  312: { mount: 'against', size: 1.2 }, 318: { mount: 'against', size: 1.15 }, 319: { mount: 'against', size: 1.05 },
+  320: { mount: 'against', size: 1.35 }, 309: { mount: 'against', size: 1.2 },
   // угол — у стены
   305: { mount: 'against', size: 0.85 }, 303: { mount: 'against', size: 0.9 }, 321: { mount: 'against', size: 0.8 },
   322: { mount: 'against', size: 0.65 }, 323: { mount: 'against', size: 0.95 },
@@ -200,8 +200,8 @@ const CORNER: RoomScene['spots'] = {
 /** Замеры фонов по пикселям (02.12): линия пола, окно, светлая кромка подоконника, низ потолка. */
 export const ROOM_SCENE: Record<GroupCode, RoomScene> = {
   СР1: { floor: 0.62, ceiling: 0, window: { x0: 0.49, x1: 0.72, top: 0.12, sill: 331 / 720 }, spots: { ...NEAR, fireplace: 0.215, corner: 0.395, wall: { x: 0.215, y: 0.26 }, shelves: { x: 0.395, y: 0.36 }, ceiling: 0.395, sofa: { x: 0.3, d: 0.65 } } },
-  // сундук Скруджа выдаётся на пол до 0,70
-  СР2: { floor: 0.62, ceiling: 0, window: { x0: 0.49, x1: 0.70, top: 0.115, sill: 0.45 }, spots: { ...CORNER, corner: 0.115, cornerD: 0.21, shelves: { x: 0.115, y: 0.4 } } },
+  // сундук Скруджа в левом углу (до 0,16) остаётся виден: камин сразу за ним
+  СР2: { floor: 0.62, ceiling: 0, window: { x0: 0.49, x1: 0.70, top: 0.115, sill: 0.45 }, spots: { ...NEAR, fireplace: 0.265, wall: { x: 0.265, y: 0.26 }, corner: 0.425, shelves: { x: 0.425, y: 0.36 }, ceiling: 0.425 } },
   // у Гринча балки потолка: свет висит ниже — полки чуть ниже
   СР3: { floor: 0.632, ceiling: 0.045, window: { x0: 0.495, x1: 0.72, top: 0.115, sill: 0.47 }, spots: { ...NEAR, shelves: { x: 0.43, y: 0.38 } } },
   // телескоп Йоды стоит на полу до 0,67
