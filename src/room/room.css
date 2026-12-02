@@ -11,9 +11,13 @@
 .room-tree-img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .room-toys { position: absolute; inset: 0; }
 .room-toy { position: absolute; width: auto; transform: translate(-50%, -6%); display: block; }
-.room-hl { position: absolute; z-index: 200; border: 3px dashed #ffe7a8; border-radius: 10px; box-shadow: 0 0 0 9999px #0003; pointer-events: none; }
+/* тень касания под вещью на полу и на подоконнике; тёплый свет камина и ёлки; затемнение краёв (комнаты 2.0) */
+.room-shadow { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, rgba(45, 18, 4, .5), rgba(45, 18, 4, .25) 55%, transparent); }
+.room-light { position: absolute; inset: 0; z-index: 4000; pointer-events: none; mix-blend-mode: screen; }
+.room-vignette { position: absolute; inset: 0; z-index: 4001; pointer-events: none; mix-blend-mode: multiply; background: radial-gradient(ellipse 75% 80% at 50% 48%, transparent 55%, rgba(25, 8, 0, .45) 100%); }
+.room-hl { position: absolute; border: 3px dashed #ffe7a8; border-radius: 10px; box-shadow: 0 0 0 9999px #0003; pointer-events: none; }
 .room-mascot {
-  position: absolute; z-index: 120; left: 40%; bottom: 3%; width: 16%; aspect-ratio: 288 / 384;
+  position: absolute; aspect-ratio: 288 / 384;
   background-size: 400% 200%; background-position: 0% var(--row, 100%); background-repeat: no-repeat;
   animation: room-bob 2.4s ease-in-out infinite;
 }

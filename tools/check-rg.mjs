@@ -179,6 +179,13 @@ for (const [tag, viewport] of [['телефон', PHONE], ['ноутбук', LAP
     const art = await sofaArt();
     check(item !== undefined && (art ?? '').endsWith(`thing-${item.code}-3.webp`), `примерка в комнате: ${art} для «${name}»`);
     check(await page.locator('.room-panel .room-hl').count() === 1, 'место примерки не подсвечено');
+    // подсветка — вокруг самой примеряемой вещи (комнаты 2.0)
+    const around = await page.evaluate(() => {
+      const hl = document.querySelector('.room-panel .room-hl')?.getBoundingClientRect();
+      const t = document.querySelector('.room-panel .room-thing[data-place="sofa"]')?.getBoundingClientRect();
+      return !!hl && !!t && hl.left <= t.left + 2 && hl.right >= t.right - 2 && hl.top <= t.top + 2 && hl.bottom >= t.bottom - 2;
+    });
+    check(around, 'подсветка примерки не охватывает вещь');
     check(buys === 0, `примерка отправила покупку: ${buys}`);
     const before = await snapshotOf(mock);
     check(before.purchases.length === start, `примерка записала покупку на сервер: ${start} → ${before.purchases.length}`);
