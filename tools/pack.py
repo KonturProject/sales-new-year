@@ -6,6 +6,8 @@ import sys
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(__file__))
+
 JOBS = sys.argv[1] if len(sys.argv) > 1 else 'work/agent-exchange/jobs'
 OUT = 'public/assets'
 os.makedirs(OUT + '/icons', exist_ok=True)
@@ -209,6 +211,46 @@ for sr in ('sr1', 'sr2', 'sr3', 'sr5', 'sr6', 'sr9'):
     if (im := sheet(f'room-{sr}')):
         im.convert('RGB').save(f'{OUT}/room/room-{sr}.webp', 'WEBP', quality=86, method=6)
         print(f'{OUT}/room/room-{sr}.webp: {im.width}×{im.height}, {os.path.getsize(f"{OUT}/room/room-{sr}.webp") // 1024} КБ')
+# волна 2б: вещи комнаты — по 5 цветов (перекраска ключа #d23cc8, tools/recolor.py), картинки страницы; иконка — цвет 0
+from recolor import variants  # noqa: E402
+
+# как PALETTES в src/engine/catalog.ts
+PALETTE_HEX = {
+    'warm': ['#8a1f3a', '#2f6b4a', '#2f4f8a', '#c28a12', '#c77a8a'],
+    'lights': ['#ffd27a', '#ff9a3c', '#8fd3ff', '#ff8fb3', '#b6f27a'],
+    'wood': ['#7a4a24', '#b98a52', '#8a3a2a', '#e6dccb', '#4a4a52'],
+}
+LIGHTS = {207, 208, 209, 212, 218}
+WOOD = {312, 318, 319, 320, 309, 304, 324, 325, 326, 311, 306, 301, 302, 307, 308, 313}
+ROOM_SHEETS = (
+    ('room-things-001', 5, 3, [201, 202, 203, 214, 215, 204, 205, 206, 216, 217, 207, 208, 209, 212, 218]),
+    ('room-things-002', 5, 3, [219, 220, 221, 222, 223, 210, 211, 213, 224, 225, 314, 315, 316, 317, 310]),
+    ('room-things-003', 5, 3, [312, 318, 319, 320, 309, 305, 303, 321, 322, 323, 304, 324, 325, 326, 311]),
+    ('room-things-004', 3, 2, [306, 301, 302, 307, 308, 313]),
+)
+def drop_edge_bits(cell):
+    """Обрывки соседних вещей листа касаются края ячейки, а сама вещь — нет: убираем куски у края."""
+    from scipy import ndimage
+    a = np.array(cell)
+    labels, n = ndimage.label(a[..., 3] > 40, structure=np.ones((3, 3)))
+    edge = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))) - {0}
+    for k in edge:
+        a[labels == k, 3] = 0
+    return Image.fromarray(a, 'RGBA')
+
+
+for job, cols, rows, codes in ROOM_SHEETS:
+    if not (im := sheet(job)):
+        continue
+    for code, cell in zip(codes, grid(im, cols, rows)):
+        cell = drop_edge_bits(cell)
+        thing_im = fit(cell, 360, 480)
+        kind = 'lights' if code in LIGHTS else 'wood' if code in WOOD else 'warm'
+        for c, v in enumerate(variants(thing_im, PALETTE_HEX[kind])):
+            save(v, f'{OUT}/room/thing-{code}-{c}.webp', 88)
+        icon(f'thing-{code}', variants(cell, PALETTE_HEX[kind][:1])[0])
+    print(f'{job}: {len(codes)} вещей × 5 цветов')
+
 if toys:
     atlas('toys', toys)
 if decor or props:

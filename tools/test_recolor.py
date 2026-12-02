@@ -38,5 +38,15 @@ class Recolor(unittest.TestCase):
       assert recolor(im, '#2f6b4a').getpixel((0, 0))[3] == 0
 
 
+  def test_pale_key_glow_is_recolored_but_pink_skin_stays(self):
+    im = Image.new('RGBA', (2, 1))
+    im.putpixel((0, 0), (0xf2, 0xb8, 0xee, 255))  # бледное свечение ключа
+    im.putpixel((1, 0), (0xf4, 0xb0, 0xb8, 255))  # розовые ушки котика
+    out = recolor(im, '#2f6b4a')
+    r, g, b, _ = px(out, 0)
+    self.assertTrue(g > r and g > b)
+    self.assertEqual(px(out, 1), px(im, 1))
+
+
 if __name__ == '__main__':
   unittest.main()

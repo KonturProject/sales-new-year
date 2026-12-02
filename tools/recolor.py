@@ -8,14 +8,14 @@ KEY_VALUE = 0xd2 / 255  # яркость ключа в среднем тоне: 
 
 
 def key_mask(rgb: np.ndarray) -> np.ndarray:
-    """Пиксели ключа: тон 285°–325°, насыщенность > 0.35, яркость > 0.25 (rgb — 0…1)."""
+    """Пиксели ключа: тон 285°–325°, насыщенность > 0.10 (бледное свечение ключа тоже), яркость > 0.25 (rgb — 0…1)."""
     mx = rgb.max(-1)
     mn = rgb.min(-1)
     d = np.where(mx - mn == 0, 1e-9, mx - mn)
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6
     sat = np.where(mx == 0, 0, (mx - mn) / np.where(mx == 0, 1, mx))
-    return (hue >= KEY_HUE[0]) & (hue <= KEY_HUE[1]) & (sat > 0.35) & (mx > 0.25)
+    return (hue >= KEY_HUE[0]) & (hue <= KEY_HUE[1]) & (sat > 0.10) & (mx > 0.25)
 
 
 def recolor(im: Image.Image, color: str) -> Image.Image:
