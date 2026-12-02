@@ -22,4 +22,9 @@ describe('shopLines: «Сегодня в лавке» на ТВ', () => {
     const late = emptySnapshot(1, { serverNow: '2026-12-10T18:00:00+03:00' });
     expect(shopLines(late, buildFacts(late, '2026-12-10')).day).toBeNull();
   });
+
+  test('игрушка дня, купленная во время показа, остаётся в панели, пока сцена покупки ждёт', () => {
+    const s = emptySnapshot(1, { purchases: [buy(1, 'СР5', 502, 30, { date: '2026-12-10' })] });
+    expect(shopLines(s, buildFacts(s, '2026-12-10'), new Set([1])).day).toEqual({ art: 'toy-502', name: 'Музыкальная шкатулка' });
+  });
 });

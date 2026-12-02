@@ -1,6 +1,7 @@
 import type { Facts } from '@/data/facts';
 import { itemByCode, type RoomPlace } from '@/engine/catalog';
-import type { HouseState } from '@/engine/house';
+import { houseState, type HouseState } from '@/engine/house';
+import type { Purchase } from '@/engine/purchase';
 import type { Hung } from '@/engine/tree';
 import type { GroupCode } from '@/engine/types';
 import { ROOM_ART, thingArt } from '@/square/art';
@@ -32,6 +33,15 @@ export function roomView(group: GroupCode, house: HouseState, hung: readonly Hun
     return art ? [{ art, slot: h.slot }] : [];
   });
   return { group, bg: ROOM_ART[group], things, toys, filled, highlight: tryOn?.place ?? null };
+}
+
+/**
+ * Комната на ТВ: покупки, чья сцена ещё ждёт в очереди режиссёра (`hide`), пока не видны — ни вещь, ни перекраска,
+ * ни игрушка на ёлке комнаты. Так покупка во время часового показа не «выпрыгивает» дважды.
+ */
+export function roomViewShown(purchases: readonly Purchase[], f: Facts, g: GroupCode, hide: ReadonlySet<number>): RoomView {
+  if (!hide.size) return roomViewFor(f, g);
+  return roomView(g, houseState(g, purchases.filter((p) => !hide.has(p.id))), f.tree.hung.filter((h) => !hide.has(h.purchaseId)));
 }
 
 /** Комната группы по фактам: её вещи и её игрушки с большой ёлки. */

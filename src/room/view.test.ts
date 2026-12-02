@@ -4,7 +4,23 @@ import { emptySnapshot } from '@/data/testkit';
 import { buy, thing } from '@/engine/testkit';
 import { ROOM_ART } from '@/square/art';
 import { ITEM_SCALE, PLACE_BOX } from './layout';
-import { roomView, roomViewFor } from './view';
+import { roomView, roomViewFor, roomViewShown } from './view';
+
+describe('roomViewShown: комната на ТВ без покупок, чья сцена ещё в очереди', () => {
+  test('ждущие вещь, перекраска и игрушка не видны; без очереди — видны', () => {
+    const s = emptySnapshot(1, { purchases: [
+      thing(1, 'СР9', 314, { color: 0 }), thing(2, 'СР9', 314, { color: 3 }), buy(3, 'СР9', 1, 5), thing(4, 'СР9', 220, { color: 1 }),
+    ] });
+    const f = buildFacts(s, '2026-12-10');
+    const hidden = roomViewShown(s.purchases, f, 'СР9', new Set([2, 3, 4]));
+    expect(hidden.things.map((t) => t.art)).toEqual(['assets/room/thing-314-0.webp']);
+    expect(hidden.toys).toEqual([]);
+    expect(hidden.filled).toBe(1);
+    const all = roomViewShown(s.purchases, f, 'СР9', new Set());
+    expect(all.things.map((t) => t.art)).toEqual(['assets/room/thing-220-1.webp', 'assets/room/thing-314-3.webp']);
+    expect(all.toys).toEqual([{ art: 'toy-01', slot: 5 }]);
+  });
+});
 
 describe('roomView: комната группы', () => {
   test('empty room shows background and the common tree', () => {

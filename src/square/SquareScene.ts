@@ -14,7 +14,7 @@ import { Director } from './Director';
 import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
 import { DEPTH, GROUP_STYLE, H, W } from './layout';
-import { roomViewFor } from '@/room/view';
+import { roomViewShown } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
 import { Life } from './life';
 import { Showcase } from './Showcase';
@@ -113,10 +113,10 @@ export class SquareScene extends Phaser.Scene {
       now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
       honor: (card, at) => this.hud.honor.show(card, at ? this.toScreen(at) : null),
       room: (group, o) => {
-        const v = roomViewFor(this.prev!.facts, group);
+        const v = roomViewShown(this.prev!.snapshot.purchases ?? [], this.prev!.facts, group, this.waiting());
         return this.hud.room.show(v, { title: `${group} · ${GROUP_STYLE[group].name} — комната`, sub: `обставлено ${v.filled} из 10`, mascot: group, ms: o.ms, pop: o.pop });
       },
-      shop: (ms) => this.hud.shop.show(shopLines(this.prev!.snapshot, this.prev!.facts), ms),
+      shop: (ms) => this.hud.shop.show(shopLines(this.prev!.snapshot, this.prev!.facts, this.waiting()), ms),
     };
     this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
@@ -177,6 +177,14 @@ export class SquareScene extends Phaser.Scene {
     this.director.push(plan(events));
     this.syncWorld(null);
     if (!this.director.busy) this.settle();
+  }
+
+  /** Покупки, чья сцена ещё в очереди (играющая сейчас покупка — уже видна): их не показывают комната и лавка. */
+  private waiting(): Set<number> {
+    const pending = this.director.pending();
+    const now = this.director.playing();
+    if (now?.kind === 'purchase') pending.delete(now.purchase.id);
+    return pending;
   }
 
   /** Ёлка и вещи домиков — по фактам, кроме покупок, чья сцена впереди. */

@@ -4,7 +4,6 @@ import type { GroupCode } from './types';
 export type Shop = 'tree' | 'gift' | 'attic' | 'cellar';
 export type Currency = 'coins' | 'flakes' | 'keys';
 export type Tier = 1 | 2 | 3 | 4 | 5;
-/** Места домика: пять фасадных (чердак) и пять дворовых (подвал). На месте одна вещь. */
 /** Места комнаты домика (волна 2б): пять «уюта» за снежинки (attic) и пять «большого» за ключики (cellar). */
 export type RoomPlace = 'wall' | 'window' | 'light' | 'rug' | 'smalls' | 'sofa' | 'fireplace' | 'corner' | 'table' | 'shelves';
 export const ROOM_PLACES: readonly RoomPlace[] = ['wall', 'window', 'light', 'rug', 'smalls', 'sofa', 'fireplace', 'corner', 'table', 'shelves'];
@@ -15,6 +14,17 @@ export const PLACE_SHOP: Record<RoomPlace, 'attic' | 'cellar'> = {
 export const PLACE_TITLE: Record<RoomPlace, string> = {
   wall: 'Стена', window: 'Окно', light: 'Свет', rug: 'Ковёр', smalls: 'Мелочи на подоконнике',
   sofa: 'Диван', fireplace: 'Камин', corner: 'Угол комнаты', table: 'Стол', shelves: 'Полки',
+};
+
+/**
+ * Места вещей снаружи домика до волны 2б — заморожены: по ним старые покупки (без цвета) заменяли друг друга.
+ * Вещь, которую группа заменила снаружи, в комнате не возвращается, даже если её новое место — другое.
+ */
+export const LEGACY_PLACE: Readonly<Record<number, string>> = {
+  201: 'door', 202: 'door', 203: 'door', 204: 'window', 205: 'window', 206: 'window', 207: 'eave', 208: 'eave', 209: 'eave',
+  210: 'roof', 211: 'roof', 212: 'porch', 213: 'porch',
+  301: 'left', 302: 'left', 303: 'left', 304: 'right', 305: 'right', 306: 'right', 307: 'path', 308: 'path',
+  309: 'big', 310: 'big', 311: 'big', 312: 'live', 313: 'live',
 };
 
 /** Палитры перекраски вещей комнаты: цвет покупки — индекс 0…4, у старых покупок — 0. */

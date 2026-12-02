@@ -163,21 +163,39 @@ for (const [tag, viewport] of [['телефон', PHONE], ['ноутбук', LAP
     check(await page.locator('.place-btn').count() === 10, `мест ${await page.locator('.place-btn').count()} из 10`);
 
     // примерка: диван — листаем до вещи, которой сейчас нет, цвет горчичный; комната сразу показывает, запросов нет
-    await page.click('.place-btn[data-place="sofa"]');
-    const now = (await page.textContent('.place-detail h3')) ?? '';
+    const sofaArt = () => page.getAttribute('.room-panel .room-thing[data-place="sofa"]', 'src', { timeout: 2000 }).catch(() => null);
+    const was = await sofaArt();
     const cardName = () => page.textContent('.carousel .card .name');
-    await page.locator('.carousel .arrow').nth(1).click();
-    while (now.includes(`сейчас: ${await cardName()} (`)) await page.locator('.carousel .arrow').nth(1).click();
-    await page.locator('.colors .color').nth(3).click();
-    const name = (await cardName()) ?? '';
+    const tryOnSofa = async () => {
+      await page.click('.place-btn[data-place="sofa"]');
+      const now = (await page.textContent('.place-detail h3')) ?? '';
+      await page.locator('.carousel .arrow').nth(1).click();
+      while (now.includes(`сейчас: ${await cardName()} (`)) await page.locator('.carousel .arrow').nth(1).click();
+      await page.locator('.colors .color').nth(3).click();
+      return (await cardName()) ?? '';
+    };
+    let name = await tryOnSofa();
     const item = CATALOG.find((i) => i.place === 'sofa' && i.name === name);
-    const art = await page.getAttribute('.room-panel .room-thing[data-place="sofa"]', 'src');
+    const art = await sofaArt();
     check(item !== undefined && (art ?? '').endsWith(`thing-${item.code}-3.webp`), `примерка в комнате: ${art} для «${name}»`);
     check(await page.locator('.room-panel .room-hl').count() === 1, 'место примерки не подсвечено');
     check(buys === 0, `примерка отправила покупку: ${buys}`);
     const before = await snapshotOf(mock);
     check(before.purchases.length === start, `примерка записала покупку на сервер: ${start} → ${before.purchases.length}`);
     if (OUT) await page.screenshot({ path: `${OUT}/rg-${tag}-room-try.png`, fullPage: true });
+
+    // РГ примерил и ушёл: после обновления страницы в комнате прежняя вещь, покупок нет
+    await page.reload();
+    if (await page.locator('input[type=password]').count()) {
+      await page.selectOption('select', 'СР1');
+      await page.fill('input[type=password]', mock.groupPins['СР1']);
+      await page.click('button[type=submit]');
+    }
+    await page.waitForSelector('.room-panel .room', { timeout: 30000 });
+    const back = await sofaArt();
+    check(back === was, `после обновления на месте дивана: ${back}, было ${was}`);
+    check(buys === 0 && (await snapshotOf(mock)).purchases.length === start, `после обновления покупок: ${buys}`);
+    name = await tryOnSofa();
 
     // покупка с цветом
     const q = await askOf(page, '.buy-room');

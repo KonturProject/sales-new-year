@@ -180,6 +180,15 @@ try {
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await ready(page);
     await settled(page);
+    // картинки комнат — с задержкой, как первая загрузка на медленной сети: комната не должна проявиться пустой рамкой
+    await page.route(/\/assets\/room\//, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue().catch(() => {}); });
+    await page.evaluate(() => {
+      const o = document.querySelector('.room-overlay');
+      window.__roomBlank = null;
+      new MutationObserver(() => {
+        if (!o.hidden && window.__roomBlank === null) window.__roomBlank = [...o.querySelectorAll('.room-bg, .room-thing')].filter((i) => !i.complete || !i.naturalWidth).length;
+      }).observe(o, { attributes: true, attributeFilter: ['hidden'] });
+    });
     await page.evaluate(() => {
       const s = window.__square.prev.snapshot;
       const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
@@ -195,6 +204,9 @@ try {
     }));
     check(r.group === 'СР5' && /thing-315-2\.webp$/.test(r.sofa ?? '') && r.pop, `комната на ТВ: ${JSON.stringify(r)}`);
     check((r.title ?? '').startsWith('СР5 · Йода'), `табличка комнаты: ${r.title}`);
+    const blank = await page.evaluate(() => window.__roomBlank);
+    check(blank === 0, `комната проявилась с незагруженными картинками: ${blank}`);
+    await page.unroute(/\/assets\/room\//);
     // игрушки группы на ёлке комнаты не выходят за её рамку
     const toysOut = await page.evaluate(() => {
       const t = document.querySelector('.room-overlay .room-tree')?.getBoundingClientRect();
@@ -322,6 +334,38 @@ try {
     await settled(page, 150_000);
     const kinds = await page.evaluate(() => window.__showLog.kinds.filter(Boolean));
     check(kinds.join(',') === 'show,payment', `сцены по порядку: ${kinds.join(',')}`);
+  });
+
+  await scenario('покупка во время часового показа: до своей сцены её нет в комнате; две покупки одного места играют по очереди, каждая своим цветом', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordShow(page);
+    await page.evaluate(() => {
+      window.__sofa9 = [];
+      setInterval(() => {
+        const room = document.querySelector('.room-overlay:not([hidden]) .room');
+        const k = window.__square.director.playing()?.kind ?? null;
+        const src = room?.querySelector('.room-thing[data-place="sofa"]')?.getAttribute('src') ?? '';
+        const e = room?.dataset.group === 'СР9' ? `${k}:${src.replace(/^.*\//, '')}` : '-';
+        if (window.__sofa9[window.__sofa9.length - 1] !== e) window.__sofa9.push(e);
+      }, 100);
+    });
+    await toHour(page, '13:00');
+    await page.waitForFunction(() => document.querySelector('.room-overlay:not([hidden])'), null, { timeout: 40_000 });
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
+      const p = (n, color) => ({ id: id + n, at: s.serverNow, date: s.serverNow.slice(0, 10), group: 'СР9', shop: 'cellar', item: 317, slot: null, employeeId: null, cancelledAt: null, color });
+      window.__push({ ...s, version: s.version + 1, purchases: [...s.purchases, p(0, 3), p(1, 4)] });
+    });
+    await settled(page, 150_000);
+    const kinds = await page.evaluate(() => window.__showLog.kinds.filter(Boolean));
+    const sofa = await page.evaluate(() => window.__sofa9);
+    check(kinds[0] === 'show' && kinds.slice(1).every((k) => k === 'purchase'), `сцены по порядку: ${kinds.join(',')}`);
+    check(!sofa.some((e) => /^show:thing-317-[34]/.test(e)), `покупка видна в комнате во время показа: ${sofa.join(' ')}`);
+    const pops = sofa.filter((e) => e.startsWith('purchase:'));
+    check(pops.join(' ') === 'purchase:thing-317-3.webp purchase:thing-317-4.webp', `сцены покупок показали: ${pops.join(' ')}`);
   });
 
   await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {

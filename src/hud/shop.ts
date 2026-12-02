@@ -11,12 +11,15 @@ export interface ShopLines {
   day: { art: string; name: string } | null;
 }
 
-/** «Сегодня в лавке» для часового показа: общие игрушки открытого яруса с ценами и игрушка дня, пока она в продаже. */
-export function shopLines(s: Snapshot, f: Facts): ShopLines {
+/**
+ * «Сегодня в лавке» для часового показа: общие игрушки открытого яруса с ценами и игрушка дня, пока она в продаже.
+ * `hide` — покупки, чья сцена ещё в очереди: игрушка дня, купленная во время показа, до своей сцены ещё на витрине.
+ */
+export function shopLines(s: Snapshot, f: Facts, hide: ReadonlySet<number> = new Set()): ShopLines {
   const tier = f.tree.free.length ? tierOfSlot(Math.min(...f.tree.free)) : null;
   const toys = tier === null ? [] : CATALOG.filter((i) => i.tier === tier && i.kind === 'common').map((i) => ({ art: i.art, name: i.name, price: i.price }));
   const date = serverToday(s);
-  const st = toyOfDayState({ purchases: s.purchases, date, time: s.serverNow.slice(11, 16), working: isWorkingDay(date, f.rank.cfg), overrides: s.toyOfDay ?? {} });
+  const st = toyOfDayState({ purchases: s.purchases.filter((p) => !hide.has(p.id)), date, time: s.serverNow.slice(11, 16), working: isWorkingDay(date, f.rank.cfg), overrides: s.toyOfDay ?? {} });
   const item = st.status === 'open' ? itemByCode(st.item) : undefined;
   return { tier, toys, day: item ? { art: item.art, name: item.name } : null };
 }
@@ -59,6 +62,7 @@ export function createShopPanel(root: HTMLElement): { show(l: ShopLines, ms: num
       await done(panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }));
       for (const a of panel.getAnimations()) a.cancel();
       panel.hidden = true;
+      panel.replaceChildren();
       open = false;
     },
   };

@@ -6,6 +6,11 @@ import type { RoomView } from '@/room/view';
 const div = (cls: string, text = '') => Object.assign(document.createElement('div'), { className: cls, textContent: text });
 const done = (a: Animation) => a.finished.then(() => undefined, () => undefined);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Сколько ждать картинки комнаты, прежде чем проявить её (первая загрузка вещи в новом цвете — с сервера). */
+const LOAD_MS = 2500;
+/** Фон и вещи загружены и раскодированы — или вышло время: комната не проявляется пустой рамкой. */
+const loaded = (root: HTMLElement) =>
+  Promise.race([Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => undefined))), sleep(LOAD_MS)]);
 
 /**
  * Комната поверх площади на ТВ (волна 2б): табличка «СР5 · Йода — комната», сама комната (та же отрисовка, что на
@@ -35,6 +40,7 @@ export function createRoomOverlay(root: HTMLElement): {
       sub.textContent = o.sub;
       renderRoom(room, v, { mascot: o.mascot, pop: o.pop });
       open = true;
+      await loaded(room);
       layer.hidden = false;
       await done(layer.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.2,.8,.25,1)', fill: 'forwards' }));
       const mascot = room.querySelector<HTMLElement>('.room-mascot');
@@ -46,6 +52,8 @@ export function createRoomOverlay(root: HTMLElement): {
       await done(layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }));
       for (const a of layer.getAnimations()) a.cancel();
       layer.hidden = true;
+      // закрытая комната не держит узлы и картинки: ТВ работает весь день
+      room.replaceChildren();
       open = false;
     },
   };
