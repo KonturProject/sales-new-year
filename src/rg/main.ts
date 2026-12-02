@@ -9,7 +9,10 @@ import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem, type Currency } fro
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { ART, iconPath } from '@/square/art';
 import { treeGeometry } from '@/room/treeGeometry';
-import { amount, anywhereTarget, askAccepted, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, houseCards, paymentState, rareCard, treeCards, type Card } from './model';
+import { amount, anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, paymentState, rareCard, roomPlaces, treeCards, type Card } from './model';
+import { colorOf, COLORS, PALETTE_OF, PALETTES, type RoomPlace } from '@/engine/catalog';
+import { renderRoom } from '@/room/render';
+import { roomViewFor } from '@/room/view';
 import { createSpender } from './spend';
 
 const NAMES: Record<GroupCode, string> = { СР1: 'Лев', СР2: 'Скрудж', СР3: 'Гринч', СР5: 'Йода', СР6: 'Знайка', СР9: 'Смурфетта' };
@@ -76,13 +79,13 @@ function showWork(group: GroupCode, groupPin: string): void {
   /** записка к именной игрушке (волна 2а): видна на ТВ при облёте ёлки */
   let memo = '';
   let memoEl: HTMLInputElement | null = null;
+  /** комната (волна 2б): выбранное место и что на нём примеряется — номер вещи в списке места и цвет */
+  let roomPlace: RoomPlace = 'wall';
+  const trying = new Map<RoomPlace, { index: number; color: number }>();
   const spender = createSpender<string>({
     send: (key, ref) => {
-      const [kind, a, b] = key.split(':');
-      if (kind === 'pay') return api.post('addPayment', { group, groupPin, delta: Number(a), ref });
-      const named = kind === 'tree' && employee ? employee : null;
-      const text = named ? memo.trim().slice(0, 60) : '';
-      return api.post('buy', { group, groupPin, shop: kind, item: Number(a), slot: b ? Number(b) : null, employeeId: named, ...(text ? { note: text } : {}), ref });
+      const { action, body } = buyBody(key, { group, groupPin, employee, memo }, ref);
+      return api.post(action, body);
     },
   });
 
@@ -208,10 +211,44 @@ function showWork(group: GroupCode, groupPin: string): void {
     const gifts = h('section', { class: 'panel' }, h('h2', {}, 'Подарки под ёлку'),
       h('div', { class: 'cards' }, ...giftCards(s, f, group).map((c) => cardEl(c, () => void run(`gift:${c.item.code}`, confirmText(c.item, {}))))));
 
-    const house = (shop: 'attic' | 'cellar', title: string, hint: string) => h('section', { class: 'panel' }, h('h2', {}, title), h('p', { class: 'muted' }, hint),
-      ...houseCards(s, f, group, shop).map((p) => h('div', { class: 'place' },
-        h('h3', {}, p.title, p.owned ? h('span', { class: 'muted' }, ` · сейчас: ${p.owned.name}`) : null),
-        h('div', { class: 'cards' }, ...p.options.map((c) => cardEl(c, () => void run(`${shop}:${c.item.code}`, confirmText(c.item, { replaces: p.owned }))))))));
+    // комната: примерка без запросов — листаем вещи места и цвета, комната сразу показывает выбранное
+    const places = roomPlaces(s, f, group);
+    const cur = places.find((p) => p.place === roomPlace)!;
+    const ownedIndex = cur.owned ? cur.options.findIndex((o) => o.item.code === cur.owned!.item.code) : 0;
+    const t = trying.get(roomPlace) ?? { index: Math.max(0, ownedIndex), color: cur.owned?.color ?? 0 };
+    const opt = cur.options[t.index]!;
+    const same = cur.owned?.item.code === opt.item.code && cur.owned.color === t.color;
+    const setTry = (next: { index: number; color: number }) => { trying.set(roomPlace, next); render(s); };
+    const preview = h('div', { class: 'room-preview' });
+    renderRoom(preview, roomViewFor(f, group, { place: roomPlace, item: opt.item.code, color: t.color }), { mascot: group });
+    const placeBtn = (p: (typeof places)[number]) => h('button', {
+      type: 'button', class: `place-btn${p.place === roomPlace ? ' on' : ''}`, 'data-place': p.place,
+      onclick: () => { roomPlace = p.place; render(s); },
+    }, p.owned ? h('img', { src: iconPath(p.owned.item.art), alt: '' }) : h('span', { class: 'plus' }, '+'), h('span', {}, p.title));
+    const label = same ? 'Уже стоит' : opt.state === 'closed' ? 'Лавка закрыта' : opt.state === 'poor' ? `Не хватает ${opt.lack}` : cur.owned?.item.code === opt.item.code ? 'Перекрасить' : 'Поставить';
+    const palette = PALETTES[PALETTE_OF[roomPlace]];
+    const roomEl = h('section', { class: 'panel room-panel' },
+      h('h2', {}, 'Комната'),
+      h('p', { class: 'muted' }, 'Листайте вещи и цвета — комната сразу показывает, как будет. Примерка ничего не покупает.'),
+      preview,
+      h('h3', {}, 'Уют — снежинки'), h('div', { class: 'place-row' }, ...places.filter((p) => p.currency === 'flakes').map(placeBtn)),
+      h('h3', {}, 'Большое — ключики'), h('div', { class: 'place-row' }, ...places.filter((p) => p.currency === 'keys').map(placeBtn)),
+      h('div', { class: 'place-detail' },
+        h('h3', {}, cur.title, h('span', { class: 'muted' }, cur.owned ? ` · сейчас: ${cur.owned.item.name} (${colorOf(cur.owned.item, cur.owned.color).name})` : ' · пусто')),
+        h('div', { class: 'carousel' },
+          h('button', { type: 'button', class: 'arrow', 'aria-label': 'Предыдущая вещь', onclick: () => setTry({ index: (t.index + cur.options.length - 1) % cur.options.length, color: t.color }) }, '◀'),
+          h('div', { class: 'card' }, icon(opt.item), h('div', { class: 'name' }, opt.item.name), h('div', { class: 'price' }, price(opt.item)),
+            h('div', { class: 'muted' }, `${t.index + 1} из ${cur.options.length}`)),
+          h('button', { type: 'button', class: 'arrow', 'aria-label': 'Следующая вещь', onclick: () => setTry({ index: (t.index + 1) % cur.options.length, color: t.color }) }, '▶')),
+        h('div', { class: 'colors', role: 'radiogroup', 'aria-label': 'Цвет' }, ...Array.from({ length: COLORS }, (_, c) => {
+          const b = h('button', { type: 'button', class: `color${c === t.color ? ' on' : ''}`, role: 'radio', 'aria-checked': String(c === t.color), title: palette[c]!.name, 'aria-label': palette[c]!.name, onclick: () => setTry({ index: t.index, color: c }) });
+          b.style.background = palette[c]!.hex;
+          return b;
+        })),
+        h('button', {
+          type: 'button', class: opt.state === 'buy' && !same ? 'primary buy-room' : 'buy-room', disabled: same || opt.state !== 'buy' || spender.busy,
+          onclick: () => void run(`${opt.item.shop}:${opt.item.code}:${t.color}`, confirmText(opt.item, { color: t.color, replaces: cur.owned })),
+        }, label)));
 
     const mine = f.tree.hung.filter((x) => x.group === group);
     const nameOf = new Map(s.staff.map((e) => [e.id, e.shortName || e.name]));
@@ -221,10 +258,7 @@ function showWork(group: GroupCode, groupPin: string): void {
         return h('li', {}, icon(item), h('span', {}, item.name), h('span', { class: 'muted' }, ` · ${tierOfSlot(x.slot)}-й ярус${x.employeeId ? ` · ${nameOf.get(x.employeeId) ?? ''}` : ''}`));
       })) : h('p', { class: 'muted' }, 'Пока ни одной. Первая — самая памятная!'));
 
-    body.replaceChildren(wallet, payments, shopEl, gifts,
-      house('attic', 'Чердак', 'Снежинки дают счета от 6 минут. Лёгкие украшения на фасад.'),
-      house('cellar', 'Подвал', 'Ключики дают счета от 20 минут. Большие украшения во двор.'),
-      list);
+    body.replaceChildren(wallet, payments, shopEl, gifts, roomEl, list);
     if (caret !== null) { memoInput.focus(); memoInput.setSelectionRange(caret, caret); }
   }
 

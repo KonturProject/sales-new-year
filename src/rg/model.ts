@@ -1,6 +1,6 @@
 import { ApiError, serverToday, type Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
-import { CATALOG, CURRENCY_OF, itemByCode, PLACE_TITLE, seriesOf, slotsOfTier, type CatalogItem, type Currency, type Tier } from '@/engine/catalog';
+import { CATALOG, colorOf, CURRENCY_OF, itemByCode, PLACE_SHOP, PLACE_TITLE, ROOM_PLACES, seriesOf, slotsOfTier, type CatalogItem, type RoomPlace, type Currency, type Tier } from '@/engine/catalog';
 import { toyOfDayState, type ToyOfDayState } from '@/engine/toyOfDay';
 import { isPresent, groupOn, type Employee } from '@/engine/staff';
 import type { GroupCode } from '@/engine/types';
@@ -57,19 +57,36 @@ export function giftCards(s: Snapshot, f: Facts, g: GroupCode): Card[] {
 }
 
 
-/** Чердак или подвал: по местам, что стоит сейчас и что можно достать. */
-export function houseCards(s: Snapshot, f: Facts, g: GroupCode, shop: 'attic' | 'cellar') {
+/** Комната (волна 2б): 10 мест по порядку, что стоит сейчас (вещь и цвет) и вещи места. «Уже стоит» решает страница по вещи и цвету. */
+export function roomPlaces(s: Snapshot, f: Facts, g: GroupCode): { place: RoomPlace; title: string; currency: Currency; owned: { item: CatalogItem; color: number } | null; options: Card[] }[] {
   const view = f.groups[g];
-  const balance = shown(view.balance[CURRENCY_OF[shop]]);
-  const places = [...new Set(CATALOG.filter((i) => i.shop === shop).map((i) => i.place!))];
-  return places.map((place) => {
-    const ownedCode = view.house[place]?.item;
-    const owned = ownedCode === undefined ? null : CATALOG.find((i) => i.code === ownedCode) ?? null;
+  return ROOM_PLACES.map((place) => {
+    const currency = CURRENCY_OF[PLACE_SHOP[place]];
+    const balance = shown(view.balance[currency]);
+    const have = view.house[place];
+    const item = have ? itemByCode(have.item) : undefined;
     return {
-      place, title: PLACE_TITLE[place], owned,
-      options: CATALOG.filter((i) => i.shop === shop && i.place === place).map((i) => card(i, balance, s, i.code === ownedCode)),
+      place, title: PLACE_TITLE[place], currency,
+      owned: item && have ? { item, color: have.color } : null,
+      options: CATALOG.filter((i) => i.place === place).map((i) => card(i, balance, s)),
     };
   });
+}
+
+/** Тело запроса по ключу траты: `pay:1`, `tree:код:место`, `gift:код`, `attic|cellar:код:цвет`. */
+export function buyBody(key: string, c: { group: GroupCode; groupPin: string; employee: string; memo: string }, ref: string): { action: 'buy' | 'addPayment'; body: Record<string, unknown> } {
+  const [kind, a, b] = key.split(':');
+  if (kind === 'pay') return { action: 'addPayment', body: { group: c.group, groupPin: c.groupPin, delta: Number(a), ref } };
+  const room = kind === 'attic' || kind === 'cellar';
+  const named = kind === 'tree' && c.employee ? c.employee : null;
+  const note = named ? c.memo.trim().slice(0, 60) : '';
+  return {
+    action: 'buy',
+    body: {
+      group: c.group, groupPin: c.groupPin, shop: kind, item: Number(a), slot: kind === 'tree' && b ? Number(b) : null,
+      ...(room ? { color: b ? Number(b) : 0 } : {}), employeeId: named, ...(note ? { note } : {}), ref,
+    },
+  };
 }
 
 export function paymentState(s: Snapshot, g: GroupCode): { today: number; canAdd: boolean; canRemove: boolean; reason: string | null } {
@@ -115,9 +132,8 @@ export function anywhereTarget(free: readonly number[], slot: number | null): { 
   return slot !== null && free.includes(slot) ? { slot, gift: false } : null;
 }
 
-export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number; gift?: boolean; employee?: string; note?: string; replaces?: CatalogItem | null }): string {
+export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number; gift?: boolean; employee?: string; note?: string; color?: number; replaces?: { item: CatalogItem; color: number } | null }): string {
   const price = amount(item.price, CURRENCY_OF[item.shop]);
-  const tail = o.replaces ? ` Встанет вместо «${o.replaces.name}».` : '';
   const who = `${o.employee ? ` Посвящение: ${o.employee}` : ''}${o.employee && o.note ? `; записка: «${o.note}»` : ''}`;
   switch (item.shop) {
     case 'tree':
@@ -126,8 +142,13 @@ export function confirmText(item: CatalogItem, o: { tier?: number; slot?: number
       if (item.kind === 'rare') return `Повесить редкую «${item.name}» за ${price} на место ${o.slot}?${who}`;
       return `Повесить «${item.name}» за ${price} на ${o.tier}-й ярус?${who}`;
     case 'gift': return `Положить под ёлку «${item.name}» за ${price}?`;
-    case 'attic': return `Достать с чердака «${item.name}» за ${price}?${tail}`;
-    case 'cellar': return `Достать из подвала «${item.name}» за ${price}?${tail}`;
+    case 'attic':
+    case 'cellar': {
+      const color = colorOf(item, o.color ?? 0).name;
+      if (o.replaces?.item.code === item.code) return `Перекрасить «${item.name}» в ${color} за ${price}?`;
+      const tail = o.replaces ? ` Заменит «${o.replaces.item.name}».` : '';
+      return `Поставить на место «${PLACE_TITLE[item.place!]}» «${item.name}» (${color}) за ${price}?${tail}`;
+    }
   }
 }
 

@@ -4,7 +4,7 @@ import { buildFacts } from '@/data/facts';
 import { emptySnapshot } from '@/data/testkit';
 import { itemByCode } from '@/engine/catalog';
 import { buy, person } from '@/engine/testkit';
-import { anywhereTarget, askAccepted, noteError, buyError, confirmText, dayCard, employeesOf, houseCards, paymentState, rareCard, treeCards } from './model';
+import { anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, paymentState, rareCard, roomPlaces, treeCards } from './model';
 
 // СР1: двое с планом 11 → 1 оплата ≈ 4,5 монеты
 const staff = [person({ id: 'a', name: 'Иванов Иван', shortName: 'Иванов И.', paymentPlan: 11 }), person({ id: 'b', name: 'Петров Пётр', shortName: 'Петров П.', paymentPlan: 11 })];
@@ -40,17 +40,21 @@ describe('лавка', () => {
   });
 });
 
-describe('домик', () => {
-  test('по местам; стоящая вещь отмечена, остальные — с ценой', () => {
-    const s = snap({
-      funnelThrough: '2026-12-09',
-      funnel: [{ employeeId: 'a', date: '2026-12-09', quality: 40, long: 0 }], // 40 из 176 → 22 снежинки, венок за 10 → осталось 12
-      purchases: [buy(1, 'СР1', 201, null, { shop: 'attic' })],
-    });
-    const cards = houseCards(s, facts(s), 'СР1', 'attic');
-    expect(cards.map((c) => c.place)).toEqual(['wall', 'window', 'light', 'rug', 'smalls']);
-    expect(cards[0]!.owned?.code).toBe(201);
-    expect(cards[0]!.options.map((o) => o.state)).toEqual(['owned', 'buy', 'poor', 'poor', 'poor']);
+describe('комната (волна 2б)', () => {
+  test('room places in table order with currency', () => {
+    const s = snap();
+    expect(roomPlaces(s, facts(s), 'СР1').map((p) => [p.place, p.title, p.currency])).toEqual([
+      ['wall', 'Стена', 'flakes'], ['window', 'Окно', 'flakes'], ['light', 'Свет', 'flakes'], ['rug', 'Ковёр', 'flakes'], ['smalls', 'Мелочи на подоконнике', 'flakes'],
+      ['sofa', 'Диван', 'keys'], ['fireplace', 'Камин', 'keys'], ['corner', 'Угол комнаты', 'keys'], ['table', 'Стол', 'keys'], ['shelves', 'Полки', 'keys'],
+    ]);
+  });
+
+  test('owned shows item and color; options — вещи места по порядку каталога', () => {
+    const s = snap({ purchases: [buy(1, 'СР1', 315, null, { shop: 'cellar', color: 1 })] });
+    const sofa = roomPlaces(s, facts(s), 'СР1').find((p) => p.place === 'sofa')!;
+    expect([sofa.owned?.item.code, sofa.owned?.color]).toEqual([315, 1]);
+    expect(sofa.options.map((o) => o.item.code)).toEqual([314, 315, 316, 317, 310]);
+    expect(sofa.options.every((o) => o.state !== 'owned')).toBe(true);
   });
 });
 
@@ -81,8 +85,8 @@ describe('тексты', () => {
   test('вопрос перед покупкой', () => {
     expect(confirmText(itemByCode(26)!, { tier: 5 })).toBe('Повесить «Щелкунчик» за 12 монет на 5-й ярус?');
     expect(confirmText(itemByCode(26)!, { tier: 5, employee: 'Иванов И.' })).toBe('Повесить «Щелкунчик» за 12 монет на 5-й ярус? Посвящение: Иванов И.');
-    expect(confirmText(itemByCode(203)!, { replaces: itemByCode(201) })).toBe('Достать с чердака «Большой бант» за 14 снежинок? Встанет вместо «Еловый венок».');
-    expect(confirmText(itemByCode(309)!, {})).toBe('Достать из подвала «Камин с изразцами» за 28 ключиков?');
+    expect(confirmText(itemByCode(203)!, { color: 0, replaces: { item: itemByCode(201)!, color: 2 } })).toBe('Поставить на место «Стена» «Большой бант» (бордовый) за 14 снежинок? Заменит «Еловый венок».');
+    expect(confirmText(itemByCode(309)!, { color: 4 })).toBe('Поставить на место «Камин» «Камин с изразцами» (графит) за 28 ключиков?');
     expect(confirmText(itemByCode(101)!, {})).toBe('Положить под ёлку «Маленький подарок» за 5 монет?');
   });
 
@@ -98,8 +102,19 @@ describe('тексты', () => {
   });
 });
 
-test('замена во дворе: нейтральный текст без рода', () => {
-  expect(confirmText(itemByCode(302)!, { replaces: itemByCode(301) })).toBe('Достать из подвала «Полка с оленями» за 16 ключиков? Встанет вместо «Полка со снеговиками».');
+test('confirm text for room thing with and without replace; та же вещь — перекрасить', () => {
+  expect(confirmText(itemByCode(315)!, { color: 1, replaces: { item: itemByCode(314)!, color: 0 } })).toBe('Поставить на место «Диван» «Кресло-качалка» (изумрудный) за 20 ключиков? Заменит «Диван-честерфилд».');
+  expect(confirmText(itemByCode(220)!, { color: 0 })).toBe('Поставить на место «Ковёр» «Ковёр с узором» (бордовый) за 18 снежинок?');
+  expect(confirmText(itemByCode(315)!, { color: 3, replaces: { item: itemByCode(315)!, color: 1 } })).toBe('Перекрасить «Кресло-качалка» в горчичный за 20 ключиков?');
+});
+
+test('buy key carries color: тело запроса по ключу траты', () => {
+  const c = { group: 'СР1' as const, groupPin: 'p', employee: '', memo: '' };
+  expect(buyBody('attic:214:3', c, 'r1')).toEqual({ action: 'buy', body: { group: 'СР1', groupPin: 'p', shop: 'attic', item: 214, slot: null, color: 3, employeeId: null, ref: 'r1' } });
+  expect(buyBody('tree:5:12', { ...c, employee: 'e1', memo: ' Спасибо! ' }, 'r2')).toEqual({ action: 'buy', body: { group: 'СР1', groupPin: 'p', shop: 'tree', item: 5, slot: 12, employeeId: 'e1', note: 'Спасибо!', ref: 'r2' } });
+  expect(buyBody('gift:101', c, 'r3').body).toMatchObject({ shop: 'gift', item: 101, slot: null, employeeId: null });
+  expect(buyBody('gift:101', c, 'r3').body).not.toHaveProperty('color');
+  expect(buyBody('pay:1', c, 'r4')).toEqual({ action: 'addPayment', body: { group: 'СР1', groupPin: 'p', delta: 1, ref: 'r4' } });
 });
 
 describe('волна 2а: серия, редкая, игрушка дня', () => {

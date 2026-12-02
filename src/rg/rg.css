@@ -97,3 +97,19 @@ dialog.ask .row { display: flex; gap: 10px; justify-content: flex-end; }
 .day-row { display: grid; grid-template-columns: minmax(140px, 180px) 1fr; gap: 12px; align-items: center; }
 .who + input { width: 100%; margin: 4px 0 10px; }
 @media (max-width: 420px) { .day-row { grid-template-columns: 1fr; } }
+
+/* волна 2б: комната с примеркой */
+.room-preview { margin: 8px 0 12px; }
+.place-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px; }
+.place-btn { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border-radius: 10px; font-size: 12px; line-height: 1.15; }
+.place-btn img { width: 34px; height: 34px; object-fit: contain; }
+.place-btn .plus { width: 34px; height: 34px; display: grid; place-items: center; font-size: 22px; opacity: .6; }
+.place-btn.on { outline: 2px solid #f5c451; }
+.place-detail h3 { margin: 10px 0 6px; }
+.carousel { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; }
+.carousel .arrow { height: 64px; font-size: 20px; }
+.colors { display: flex; gap: 10px; justify-content: center; margin: 10px 0; }
+.colors .color { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #ffffff33; padding: 0; }
+.colors .color.on { border-color: #fff; box-shadow: 0 0 0 2px #f5c451; }
+.buy-room { width: 100%; }
+@media (max-width: 420px) { .place-btn span:last-child { font-size: 10px; } }

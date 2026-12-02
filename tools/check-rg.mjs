@@ -32,8 +32,8 @@ async function post(mock, body) {
   const r = await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
   return r.json();
 }
-async function grant(mock, group, delta) {
-  const r = await post(mock, { action: 'grant', pin: MOCK_ADMIN_PIN, group, kind: 'coins', delta, reason: 'проверка лавки РГ', ref: `check-rg-${group}-${Date.now()}` });
+async function grant(mock, group, delta, kind = 'coins') {
+  const r = await post(mock, { action: 'grant', pin: MOCK_ADMIN_PIN, group, kind, delta, reason: 'проверка лавки РГ', ref: `check-rg-${group}-${Date.now()}` });
   if (!r.ok) throw new Error(`выдача на моке: ${r.error}`);
 }
 
@@ -147,6 +147,47 @@ for (const [tag, viewport] of [['телефон', PHONE], ['ноутбук', LAP
     check(await page.locator('.card.rare button').isDisabled(), 'редкую можно купить второй раз');
 
     if (OUT) await page.screenshot({ path: `${OUT}/rg-${tag}-after.png`, fullPage: true });
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    check(!wide, 'горизонтальная прокрутка');
+  });
+}
+
+for (const [tag, viewport] of [['телефон', PHONE], ['ноутбук', LAPTOP]]) {
+  await scenario(`комната РГ (${tag}): примерка без покупки, покупка дивана в горчичном`, async ({ mock, check, open }) => {
+    await grant(mock, 'СР1', 60, 'keys');
+    const page = await open('СР1', viewport);
+    let buys = 0;
+    const start = (await snapshotOf(mock)).purchases.length;
+    page.on('request', (r) => { if (r.method() === 'POST' && (r.postData() ?? '').includes('"action":"buy"')) buys++; });
+    check(await page.locator('.room-panel .room').count() === 1, 'нет комнаты на странице');
+    check(await page.locator('.place-btn').count() === 10, `мест ${await page.locator('.place-btn').count()} из 10`);
+
+    // примерка: диван — листаем до вещи, которой сейчас нет, цвет горчичный; комната сразу показывает, запросов нет
+    await page.click('.place-btn[data-place="sofa"]');
+    const now = (await page.textContent('.place-detail h3')) ?? '';
+    const cardName = () => page.textContent('.carousel .card .name');
+    await page.locator('.carousel .arrow').nth(1).click();
+    while (now.includes(`сейчас: ${await cardName()} (`)) await page.locator('.carousel .arrow').nth(1).click();
+    await page.locator('.colors .color').nth(3).click();
+    const name = (await cardName()) ?? '';
+    const item = CATALOG.find((i) => i.place === 'sofa' && i.name === name);
+    const art = await page.getAttribute('.room-panel .room-thing[data-place="sofa"]', 'src');
+    check(item !== undefined && (art ?? '').endsWith(`thing-${item.code}-3.webp`), `примерка в комнате: ${art} для «${name}»`);
+    check(await page.locator('.room-panel .room-hl').count() === 1, 'место примерки не подсвечено');
+    check(buys === 0, `примерка отправила покупку: ${buys}`);
+    const before = await snapshotOf(mock);
+    check(before.purchases.length === start, `примерка записала покупку на сервер: ${start} → ${before.purchases.length}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/rg-${tag}-room-try.png`, fullPage: true });
+
+    // покупка с цветом
+    const q = await askOf(page, '.buy-room');
+    check(new RegExp(`^Поставить на место «Диван» «${name}» \\(горчичный\\) за \\d+ ключ\\S*\\?( Заменит «[^»]+»\\.)?$`).test(q), `вопрос: ${q}`);
+    await confirm(page);
+    await page.waitForFunction((n) => document.querySelector('.place-detail h3')?.textContent?.includes(`сейчас: ${n} (горчичный)`), name, { timeout: 30000 });
+    const after = await snapshotOf(mock);
+    const bought = after.purchases.find((p) => p.group === 'СР1' && p.item === item?.code && p.date === after.serverNow.slice(0, 10) && p.cancelledAt === null);
+    check(bought?.color === 3 && bought?.shop === 'cellar', `на сервере: ${JSON.stringify(bought && { shop: bought.shop, color: bought.color })}`);
+    check((await page.textContent('.buy-room'))?.trim() === 'Уже стоит', `кнопка после покупки: ${await page.textContent('.buy-room')}`);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     check(!wide, 'горизонтальная прокрутка');
   });
