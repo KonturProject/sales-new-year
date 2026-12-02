@@ -86,3 +86,15 @@ describe('grantPlan: выдача валюты', () => {
     expect(grantPlan(s, form({ kind: 'keys', delta: '2' }))).toMatchObject({ preview: 'СР2: ключики 0 → 2' });
   });
 });
+
+describe('purchaseLines: старые вещи, которым не хватило места в комнате', () => {
+  test('у прежней — подсказка отменить, у оставшейся и у отменённой — нет', () => {
+    const s = emptySnapshot(1, { purchases: [thing(1, 'СР2', 207), thing(2, 'СР2', 212), thing(3, 'СР2', 301), thing(4, 'СР2', 302, { cancelledAt: '2026-12-02T12:00:00+03:00' })] });
+    const lines = purchaseLines(s, {});
+    const text = (id: number) => lines.find((l) => l.id === id)!.text;
+    expect(text(1)).toMatch(/ · в комнате не видна: место «Свет» заняла №2 — отмените, валюта вернётся$/);
+    expect(text(2)).not.toMatch(/в комнате не видна/);
+    expect(text(3)).not.toMatch(/в комнате не видна/);
+    expect(text(4)).not.toMatch(/в комнате не видна/);
+  });
+});

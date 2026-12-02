@@ -46,11 +46,14 @@ function readBody(req) {
 }
 
 /** Поднимает мок на 127.0.0.1 (`port: 0` — свободный). Возвращает адрес `/exec`, PIN групп и `close()`. */
-export async function startMockBackend({ port = 8788, demo = 'middle', realClock = true } = {}) {
+/** `extraPurchases` — покупки сверх демо (номера выдаются после демо), например старые вещи снаружи без цвета. */
+export async function startMockBackend({ port = 8788, demo = 'middle', realClock = true, extraPurchases = [] } = {}) {
   const vite = await createVite({ logLevel: 'error', appType: 'custom', server: { middlewareMode: true } });
   let snapshot;
   try {
     snapshot = (await vite.ssrLoadModule('/src/demo/demo.ts')).demoSnapshot(demo);
+    const last = Math.max(0, ...snapshot.purchases.map((p) => p.id));
+    snapshot.purchases.push(...extraPurchases.map((p, i) => ({ employeeId: null, slot: null, cancelledAt: null, at: snapshot.serverNow, date: snapshot.serverNow.slice(0, 10), ...p, id: last + 1 + i })));
   } finally {
     await vite.close();
   }

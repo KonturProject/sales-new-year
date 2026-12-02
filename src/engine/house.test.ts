@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { buy, thing } from './testkit';
-import { houseState } from './house';
+import { houseState, oldThingClashes } from './house';
 
 test('old exterior codes land in room places: неотменённые — на своих местах цветом 0, отменённая не появляется', () => {
   const state = houseState('СР2', [
@@ -31,4 +31,20 @@ test('вещь старого номера, купленная уже в ком�
 test('новые номера без цвета (демо, старая страница) идут обычным путём: последняя на месте', () => {
   const s = houseState('СР1', [thing(1, 'СР1', 314), thing(2, 'СР1', 316)]);
   expect(s).toEqual({ sofa: { purchaseId: 2, item: 316, color: 0 } });
+});
+
+test('oldThingClashes: две старые вещи разных мест снаружи на одном месте комнаты — видна последняя, прежние к отмене', () => {
+  const clashes = oldThingClashes([
+    thing(1, 'СР2', 207), thing(2, 'СР2', 212), // карниз и крыльцо → «Свет»
+    thing(3, 'СР2', 301), thing(4, 'СР2', 307), thing(5, 'СР2', 313), // двор слева, дорожка, уголок → «Полки»
+    thing(6, 'СР2', 309), thing(7, 'СР2', 310), // «главное во дворе»: 309 заменён снаружи — не к отмене
+    thing(8, 'СР2', 208, { cancelledAt: '2026-12-03T12:00:00+03:00' }), // отменённая не в счёт
+    thing(9, 'СР2', 218, { color: 1 }), // новая вещь комнаты заменяет как обычно — не к отмене
+    thing(10, 'СР5', 204), thing(11, 'СР5', 216, { color: 0 }), // одна старая вещь на месте — не к отмене
+  ]);
+  expect([...clashes]).toEqual([
+    [1, { place: 'light', kept: 2 }],
+    [3, { place: 'shelves', kept: 5 }],
+    [4, { place: 'shelves', kept: 5 }],
+  ]);
 });

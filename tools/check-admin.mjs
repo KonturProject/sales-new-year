@@ -16,6 +16,8 @@ const browserPath = [
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 
 const OUT = process.env.OUT;
+/** ONLY=часть названия — прогнать только эти сценарии (при работе над одним) */
+const ONLY = process.env.ONLY;
 if (OUT) mkdirSync(OUT, { recursive: true });
 /** Слова «Питомцев», которых в админке площади быть не должно. Кроме загрузки штата: она принимает снимок той игры. */
 const PET_WORDS = /питом|кучк|аптечк|вылупл|яйц|скуча|погиб/i;
@@ -31,8 +33,9 @@ const browser = await chromium.launch({ executablePath: browserPath });
 const fx = await server.ssrLoadModule('/src/import/fixtures.ts');
 
 /** Свежий мок и контекст; ошибки консоли, страницы и сети становятся провалами сценария. */
-async function scenario(name, fn, viewport = { width: 1280, height: 800 }) {
-  const mock = await startMockBackend({ port: 0, demo: 'middle' });
+async function scenario(name, fn, viewport = { width: 1280, height: 800 }, mockOptions = {}) {
+  if (ONLY && !name.includes(ONLY)) return;
+  const mock = await startMockBackend({ port: 0, demo: 'middle', ...mockOptions });
   const context = await browser.newContext({ viewport });
   const logs = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
@@ -272,6 +275,26 @@ try {
     check(after.grants.some((g) => g.group === 'СР2' && g.kind === 'flakes' && g.delta === -5), 'в снимке нет выдачи');
     check(!JSON.stringify(after).includes('Проверка выдачи W3'), 'причина выдачи попала в публичный снимок');
   });
+
+  await scenario('переезд в комнаты (решение 02.12): старая вещь, которой не хватило места, помечена в журнале; после отмены пометки нет', async ({ page, check, url, mock }) => {
+    const snap = await snapshotOf(mock);
+    const [a, b] = snap.purchases.filter((p) => p.group === 'СР2' && p.shop === 'attic' && (p.item === 207 || p.item === 212)).sort((x, y) => x.id - y.id);
+    check(a?.item === 207 && b?.item === 212, `старые вещи на моке: ${JSON.stringify([a?.item, b?.item])}`);
+    await login(page, url);
+    await openTab(page, 'purchases');
+    await page.selectOption('[data-purchases-filter]', 'СР2');
+    const older = await textOf(page, `li[data-purchase="${a.id}"]`);
+    check(older.includes(`в комнате не видна: место «Свет» заняла №${b.id} — отмените, валюта вернётся`), `у прежней нет пометки: ${older}`);
+    check(!(await textOf(page, `li[data-purchase="${b.id}"]`)).includes('в комнате не видна'), 'пометка у оставшейся вещи');
+    if (OUT) await page.screenshot({ path: `${OUT}/admin-old-things.png`, fullPage: true });
+    await page.click(`[data-cancel-open="${a.id}"]`);
+    await page.fill(`input[data-cancel-reason="${a.id}"]`, 'переезд в комнату: место занято');
+    await page.click(`form[data-cancel="${a.id}"] button[type="submit"]`);
+    await answerYes(page);
+    check((await waitForText(page, '[data-status="cancel"]', 'отменена')).includes(`Покупка №${a.id} отменена`), 'отмена старой вещи не прошла');
+    check(!(await textOf(page, `li[data-purchase="${a.id}"]`)).includes('в комнате не видна'), 'после отмены пометка осталась');
+    check((await snapshotOf(mock)).purchases.find((x) => x.id === a.id)?.cancelledAt, 'в снимке старая вещь не отменена');
+  }, undefined, { extraPurchases: [{ group: 'СР2', shop: 'attic', item: 207 }, { group: 'СР2', shop: 'attic', item: 212 }] });
 
   await scenario('игрушка дня: замена на завтра видна в снимке; купленную сегодня заменить нельзя', async ({ page, check, url, mock }) => {
     await login(page, url);

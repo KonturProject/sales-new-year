@@ -8,18 +8,41 @@ export type HouseState = Partial<Record<RoomPlace, { purchaseId: number; item: n
 /** Покупка снаружи домика до 2б: старый номер и нет цвета (сервер 2б пишет цвет каждой вещи комнаты). */
 const legacyPlace = (p: Purchase): string | undefined => (p.color === undefined || p.color === null ? LEGACY_PLACE[p.item] : undefined);
 
-export function houseState(group: GroupCode, purchases: readonly Purchase[]): HouseState {
-  const mine = [...purchases].sort(byId).filter((p) => p.group === group && p.cancelledAt === null && itemOf(p));
-  // старые вещи сначала заменяют друг друга по старым местам снаружи — заменённая снаружи в комнату не возвращается
+/** Неотменённые вещи группы по порядку; старые — только те, что стояли снаружи (заменённая снаружи в комнату не возвращается). */
+function standing(group: GroupCode, purchases: readonly Purchase[]): Purchase[] {
+  const mine = [...purchases].sort(byId).filter((p) => p.group === group && p.cancelledAt === null && itemOf(p)?.place);
   const lastOld = new Map<string, number>();
   for (const p of mine) {
     const old = legacyPlace(p);
     if (old) lastOld.set(old, p.id);
   }
-  const state: HouseState = {};
-  for (const p of mine) {
+  return mine.filter((p) => {
     const old = legacyPlace(p);
-    if (old && lastOld.get(old) !== p.id) continue;
+    return !old || lastOld.get(old) === p.id;
+  });
+}
+
+/**
+ * Старые вещи, которым не хватило места в комнате: снаружи стояли на разных местах, в комнате попали на одно — видна
+ * последняя (`kept`), прежние координатор отменяет, валюта возвращается группе (решение владельца 02.12, вариант 1).
+ */
+export function oldThingClashes(purchases: readonly Purchase[]): Map<number, { place: RoomPlace; kept: number }> {
+  const out = new Map<number, { place: RoomPlace; kept: number }>();
+  for (const g of new Set(purchases.map((p) => p.group))) {
+    const old = standing(g, purchases).filter((p) => legacyPlace(p));
+    const last = new Map<RoomPlace, number>();
+    for (const p of old) last.set(itemOf(p)!.place!, p.id);
+    for (const p of old) {
+      const place = itemOf(p)!.place!;
+      if (last.get(place) !== p.id) out.set(p.id, { place, kept: last.get(place)! });
+    }
+  }
+  return out;
+}
+
+export function houseState(group: GroupCode, purchases: readonly Purchase[]): HouseState {
+  const state: HouseState = {};
+  for (const p of standing(group, purchases)) {
     const place = itemOf(p)?.place;
     if (place) state[place] = { purchaseId: p.id, item: p.item, color: p.color ?? 0 };
   }

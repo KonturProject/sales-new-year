@@ -1,6 +1,7 @@
 import { serverToday, type Snapshot } from '@/data/api';
 import { buildFacts } from '@/data/facts';
-import { colorOf, itemByCode, type Currency, type Shop } from '@/engine/catalog';
+import { colorOf, itemByCode, PLACE_TITLE, type Currency, type Shop } from '@/engine/catalog';
+import { oldThingClashes } from '@/engine/house';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { num } from './resultsText';
 
@@ -42,6 +43,7 @@ export interface PurchaseLine {
 /** Журнал покупок, новые сверху; `reasons` — причины отмен из `getPrivate` (ключ — номер покупки). */
 export function purchaseLines(s: Snapshot, reasons: Record<string, string>, group?: GroupCode): PurchaseLine[] {
   const names = new Map(s.staff.map((e) => [e.id, e.shortName]));
+  const clashes = oldThingClashes(s.purchases);
   return [...s.purchases]
     .filter((p) => !group || p.group === group)
     .sort((a, b) => b.id - a.id)
@@ -55,6 +57,8 @@ export function purchaseLines(s: Snapshot, reasons: Record<string, string>, grou
       const memo = (p.note ?? '').trim();
       if (memo) parts.push(`записка: «${memo}»`);
       if (item?.place && p.color !== undefined && p.color !== null) parts.push(`цвет: ${colorOf(item, p.color).name}`);
+      const clash = clashes.get(p.id);
+      if (clash) parts.push(`в комнате не видна: место «${PLACE_TITLE[clash.place]}» заняла №${clash.kept} — отмените, валюта вернётся`);
       return {
         id: p.id,
         group: p.group,
