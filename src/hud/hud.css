@@ -118,3 +118,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .room-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(20px, 2.2vw, 42px); }
 .room-sub { font: 800 clamp(13px, 1vw, 20px) 'Nunito Variable', Nunito, sans-serif; color: #e9c27a; }
 .room-screen { box-shadow: 0 10px 0 #1c1009, 0 0 0 4px var(--gold, #e9c27a); border-radius: 12px; }
+
+/* «Сегодня в лавке» — минута часового показа у прилавка Круэллы */
+.shop-panel {
+  position: fixed; left: 50%; bottom: calc(var(--pic-bottom, 0px) + 3vh); z-index: 3; pointer-events: none; transform: translateX(-50%);
+  width: min(78vw, 1300px); padding: 1.2vh 1.6vw 1.4vh; border-radius: 16px; text-align: center;
+  background: linear-gradient(#fff6e2, #f1dfb8); color: #3a2414; border: 3px solid var(--gold, #e9c27a); box-shadow: 0 8px 0 #1c1009;
+}
+.shop-panel[hidden] { display: none; }
+.shop-title { font-family: Marmelad, 'Nunito Variable', sans-serif; font-size: clamp(20px, 2vw, 38px); color: #6b2f1a; }
+.shop-sub { font: 800 clamp(13px, 1vw, 19px) 'Nunito Variable', Nunito, sans-serif; color: #8a6a4a; margin-bottom: 1vh; }
+.shop-row { display: flex; justify-content: center; gap: 1.2vw; flex-wrap: wrap; }
+.shop-toy { width: clamp(80px, 8vw, 150px); display: grid; justify-items: center; gap: .3vh; }
+.shop-toy img { width: 70%; aspect-ratio: 1; object-fit: contain; }
+.shop-toy.day { padding: .4vh .4vw; border-radius: 12px; outline: 2px dashed #8a1f3a; }
+.shop-name { font: 800 clamp(11px, .85vw, 17px)/1.15 'Nunito Variable', Nunito, sans-serif; }
+.shop-price { font: 700 clamp(10px, .8vw, 15px) 'Nunito Variable', Nunito, sans-serif; color: #8a6a4a; }
+.shop-note { margin-top: 1vh; font: italic 700 clamp(12px, .9vw, 17px) 'Nunito Variable', Nunito, sans-serif; color: #6b2f1a; }

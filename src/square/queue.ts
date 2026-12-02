@@ -6,8 +6,8 @@ export interface Planned {
   mode: 'full' | 'short' | 'instant';
 }
 
-/** Порядок очереди: финал → возврат Гринча → покупки → платёжки → остальное → облёт ёлки (его обгоняет всё). */
-const RANK: Partial<Record<SceneEvent['kind'], number>> = { finale: 0, grinchReturn: 1, purchase: 2, payment: 3, tour: 5 };
+/** Порядок очереди: финал → возврат Гринча → покупки → платёжки → остальное → часовой показ (встаёт последним; начавшись, не прерывается). */
+const RANK: Partial<Record<SceneEvent['kind'], number>> = { finale: 0, grinchReturn: 1, purchase: 2, payment: 3, show: 5 };
 const rank = (e: SceneEvent) => RANK[e.kind] ?? 4;
 
 /** Сколько покупок показываем полностью и сколько коротко, когда их накопилось больше `CROWD`. */

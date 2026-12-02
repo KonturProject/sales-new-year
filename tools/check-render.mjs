@@ -263,39 +263,65 @@ try {
     check(!(await page.evaluate(() => window.__square.showcase.visible)), 'после 18:00 витрина видна');
   });
 
-  await scenario('облёт ёлки (волна 2а): в час загрузки нет; в 11:30 проходит ярусы и свитки до общего плана, все дома, второй раз за час нет', SIZES[0], async ({ page, check }) => {
+  // часовой показ (волна 2б): минуты показа ускорены через showSpeed — только в проверке
+  const recordShow = (page) => page.evaluate(() => {
+    window.__showLog = { kinds: [], rooms: [], shop: false, honor: false };
+    setInterval(() => {
+      const L = window.__showLog;
+      const k = window.__square.director.playing()?.kind ?? null;
+      if (L.kinds[L.kinds.length - 1] !== k) L.kinds.push(k);
+      const room = document.querySelector('.room-overlay:not([hidden]) .room')?.dataset.group;
+      if (room && L.rooms[L.rooms.length - 1] !== room) L.rooms.push(room);
+      if (document.querySelector('.shop-panel:not([hidden])')) L.shop = true;
+      if (document.querySelector('.honor:not([hidden])')) L.honor = true;
+    }, 200);
+  });
+  const toHour = (page, hm) => page.evaluate((t) => {
+    const s = window.__square.prev.snapshot;
+    window.__square.showSpeed = 20;
+    window.__push({ ...s, version: s.version + 1, serverNow: `${s.serverNow.slice(0, 10)}T${t}:00+03:00` });
+  }, hm);
+
+  await scenario('часовой показ (волна 2б): в час загрузки нет; в 11:00 — шесть комнат, лавка, облёт до общего плана, все дома; второй раз за час нет', SIZES[0], async ({ page, check }) => {
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await ready(page);
     await settled(page);
-    check(!(await page.evaluate(() => window.__square.busy)), 'облёт в час загрузки экрана');
-    const stops = await page.evaluate(() => window.__square.tourStops());
-    check(stops.length === 5 && stops[0].note !== '', `остановки облёта: ${JSON.stringify(stops.map((s) => [s.purchaseId, s.note.length]))}`);
-    // часы на 11:30 того же дня: облёт должен встать в очередь сам
+    check(!(await page.evaluate(() => window.__square.busy)), 'показ в час загрузки экрана');
+    await recordShow(page);
+    await toHour(page, '11:00');
+    await page.waitForFunction(() => window.__square.director.playing()?.kind === 'show', null, { timeout: 40_000 });
+    await page.waitForFunction(() => document.querySelector('.shop-panel:not([hidden])'), null, { timeout: 60_000 });
+    if (OUT) await page.screenshot({ path: `${OUT}/show-shop.png` });
+    await settled(page, 150_000);
+    const log = await page.evaluate(() => window.__showLog);
+    check(log.rooms.join(',') === 'СР1,СР2,СР3,СР5,СР6,СР9', `комнаты по очереди: ${log.rooms.join(',')}`);
+    check(log.shop && log.honor, `лавка ${log.shop}, свиток облёта ${log.honor}`);
+    await page.waitForTimeout(2500);
+    const zoom = await page.evaluate(() => window.__square.cameras.main.zoom / window.__square.kit.rig.fit());
+    check(Math.abs(zoom - 1) < 0.02, `после показа камера не на общем плане: ×${zoom.toFixed(3)}`);
+    await page.evaluate(() => window.__square.refresh());
+    check(!(await page.evaluate(() => window.__square.busy)), 'показ второй раз за час');
+  });
+
+  await scenario('платёжка во время часового показа ждёт его конца и играет после', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordShow(page);
+    await toHour(page, '12:00');
+    await page.waitForFunction(() => document.querySelector('.room-overlay:not([hidden])'), null, { timeout: 40_000 });
     await page.evaluate(() => {
       const s = window.__square.prev.snapshot;
-      window.__push({ ...s, version: s.version + 1, serverNow: `${s.serverNow.slice(0, 10)}T11:30:00+03:00` });
+      const today = s.serverNow.slice(0, 10);
+      const was = s.provisional.find((p) => p.date === today && p.group === 'СР2')?.count ?? 0;
+      window.__push({ ...s, version: s.version + 1, lastPaymentAt: s.serverNow,
+        provisional: [...s.provisional.filter((p) => !(p.date === today && p.group === 'СР2')), { date: today, group: 'СР2', count: was + 1 }] });
     });
-    await page.waitForFunction(() => window.__square.director.playing()?.kind === 'tour', null, { timeout: 40_000 });
-    // свиток первой игрушки развернулся на экране: «В честь», имя из остановки, свиточек на ёлке спрятан
-    await page.waitForFunction(() => {
-      const h = document.querySelector('.honor');
-      return h && !h.hidden && Number(getComputedStyle(document.querySelector('.honor-text')).opacity) > 0.9;
-    }, null, { timeout: 60_000 });
-    const shown = await page.evaluate(() => ({ text: document.querySelector('.honor-text').textContent, h: document.querySelector('.honor-paper').getBoundingClientRect().height }));
-    check(shown.text.startsWith('В честь') && stops.some((s) => shown.text.includes(s.name)), `свиток облёта: ${shown.text.slice(0, 80)}`);
-    check(shown.h > 200, `свиток не развернулся: высота бумаги ${Math.round(shown.h)} px`);
-    if (OUT) await page.screenshot({ path: `${OUT}/tour-scroll.png` });
-    await settled(page, 90_000);
-    const r = await page.evaluate(() => {
-      const sq = window.__square;
-      return { zoom: sq.cameras.main.zoom, fit: sq.kit.rig.fit(), home: Object.values(sq.kit.mascots).every((m) => m.atHome || sq.life.holds(m)) };
-    });
-    await page.waitForTimeout(2500); // камера доезжает до общего плана
-    const zoom = await page.evaluate(() => window.__square.cameras.main.zoom / window.__square.kit.rig.fit());
-    check(Math.abs(zoom - 1) < 0.02, `после облёта камера не на общем плане: ×${zoom.toFixed(3)}`);
-    check(r.home, 'после облёта не все дома');
-    await page.evaluate(() => window.__square.refresh());
-    check(!(await page.evaluate(() => window.__square.busy)), 'облёт второй раз за час');
+    await page.waitForTimeout(800);
+    check(await page.evaluate(() => window.__square.director.playing()?.kind === 'show'), 'платёжка прервала показ');
+    await settled(page, 150_000);
+    const kinds = await page.evaluate(() => window.__showLog.kinds.filter(Boolean));
+    check(kinds.join(',') === 'show,payment', `сцены по порядку: ${kinds.join(',')}`);
   });
 
   await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {

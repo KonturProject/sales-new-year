@@ -17,8 +17,8 @@ export type SceneEvent =
   | { kind: 'week'; n: number; winners: GroupCode[] }
   | { kind: 'morning'; flakes: Record<GroupCode, number>; keys: Record<GroupCode, number> }
   | { kind: 'command'; command: ScreenCommand['kind']; group: GroupCode | null }
-  /** облёт ёлки раз в час (волна 2а): ставит сам экран по часам, не разница снимков */
-  | { kind: 'tour' };
+  /** часовой показ (волна 2б): комнаты, лавка, облёт ёлки; ставит сам экран по часам, не разница снимков */
+  | { kind: 'show' };
 
 /** Что экран видит в момент: снимок, факты на сегодня и Гринч на часы сервера. */
 export interface View {

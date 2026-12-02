@@ -39,6 +39,8 @@ export interface SceneKit {
   honor(card: HonorCard, at: Pt | null): Promise<void>;
   /** комната группы поверх площади (волна 2б); `pop` — новая вещь места «выпрыгивает» */
   room(group: GroupCode, o: { ms: number; pop?: RoomPlace }): Promise<void>;
+  /** панель «Сегодня в лавке» на `ms` (часовой показ) */
+  shop(ms: number): Promise<void>;
 }
 
 export const wait = (scene: Phaser.Scene, ms: number) => new Promise<void>((r) => scene.time.delayedCall(ms, () => r()));

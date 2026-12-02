@@ -30,8 +30,11 @@ import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
 import { tierScene } from './scenes/tier';
-import { tourScene, type TourStop } from './scenes/tour';
-import { tourDue, tourPicks } from './tour';
+import type { TourStop } from './scenes/tour';
+import { tourPicks } from './tour';
+import { showDue } from './show';
+import { showScene } from './scenes/show';
+import { shopLines } from '@/hud/shop';
 import { weekScene } from './scenes/week';
 import { loadArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
 import { Tree } from './Tree';
@@ -77,8 +80,10 @@ export class SquareScene extends Phaser.Scene {
   private scrollN = 0;
   private life!: Life;
   private scrollTimer: Phaser.Time.TimerEvent | null = null;
-  /** когда облёт ёлки поставлен в очередь (ISO сервера); экран включили посреди часа — этот час уже не облетаем */
-  private lastTourAt: string | null = null;
+  /** когда часовой показ поставлен в очередь (ISO сервера); экран включили посреди окна показа — этот час пропускаем */
+  private lastShowAt: string | null = null;
+  /** только для проверок: во сколько раз ускорить минуты показа */
+  showSpeed = 1;
 
   constructor(private readonly feed: Feed, private readonly hud: Hud) {
     super('square');
@@ -111,6 +116,7 @@ export class SquareScene extends Phaser.Scene {
         const v = roomViewFor(this.prev!.facts, group);
         return this.hud.room.show(v, { title: `${group} · ${GROUP_STYLE[group].name} — комната`, sub: `обставлено ${v.filled} из 10`, mascot: group, ms: o.ms, pop: o.pop });
       },
+      shop: (ms) => this.hud.shop.show(shopLines(this.prev!.snapshot, this.prev!.facts), ms),
     };
     this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
@@ -155,13 +161,13 @@ export class SquareScene extends Phaser.Scene {
     // Гринч на экране: пока его сцены впереди — прежний, иначе — по фактам
     if (!this.director.busy) this.grinchShown = events.some((e) => GRINCH_KINDS.includes(e.kind)) ? this.prev?.grinch ?? view.grinch : view.grinch;
     if (events.length) this.hideScroll();
-    // облёт ёлки раз в час — только когда площадь свободна; ставим один раз: час запомнен в момент постановки
-    if (first) this.lastTourAt = now;
+    // часовой показ — только когда площадь свободна; ставим один раз: час запомнен в момент постановки
+    if (first) this.lastShowAt = now;
     const working = this.kind === 'game' && !this.snapshot.finale && isWorkingDay(view.today, view.facts.rank.cfg);
-    if (!events.length && !this.director.busy && tourDue(now, this.lastTourAt, working)) {
-      this.lastTourAt = now;
+    if (!events.length && !this.director.busy && showDue(now, this.lastShowAt, working)) {
+      this.lastShowAt = now;
       this.hideScroll();
-      events.push({ kind: 'tour' });
+      events.push({ kind: 'show' });
     }
     this.prev = view;
     if (first && this.feed.seen.get() === null) {
@@ -249,8 +255,8 @@ export class SquareScene extends Phaser.Scene {
       else if (e.command === 'opening') await openingScene(this.kit);
       else if (e.command === 'finale') await finaleScene(this.kit, true);
     } else if (e.kind === 'finale') await finaleScene(this.kit, false);
-    // облёт прерывает любая сцена, вставшая в очередь: она важнее
-    else if (e.kind === 'tour') await tourScene(this.kit, this.tourStops(), () => this.director.upcoming().length > 0);
+    // часовой показ не прерывается: сцены, вставшие в очередь, играют после него
+    else if (e.kind === 'show') await showScene(this.kit, this.tourStops(), this.showSpeed);
     // полная церемония (ночь, номинации) — отдельный план после старта
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }

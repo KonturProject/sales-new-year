@@ -1,31 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Hung } from '@/engine/tree';
 import { buy } from '@/engine/testkit';
-import { tourDue, tourPicks } from './tour';
-
-const at = (hm: string, date = '2026-12-10') => `${date}T${hm}:00+03:00`;
-
-describe('tourDue: облёт ёлки раз в час', () => {
-  test('в 10:30 пора, в 10:29 — ещё нет', () => {
-    expect(tourDue(at('10:30'), null, true)).toBe(true);
-    expect(tourDue(at('10:29'), null, true)).toBe(false);
-  });
-  test('не дважды за час, но в следующий час снова', () => {
-    expect(tourDue(at('10:45'), at('10:31'), true)).toBe(false);
-    expect(tourDue(at('11:30'), at('10:31'), true)).toBe(true);
-  });
-  test('вчерашний облёт в тот же час не мешает сегодняшнему', () => {
-    expect(tourDue(at('11:30'), at('11:40', '2026-12-09'), true)).toBe(true);
-  });
-  test('с 10 до 18: в 9:30 и 18:30 облёта нет, в 17:59 — есть', () => {
-    expect(tourDue(at('09:30'), null, true)).toBe(false);
-    expect(tourDue(at('17:59'), null, true)).toBe(true);
-    expect(tourDue(at('18:30'), null, true)).toBe(false);
-  });
-  test('в выходной облёта нет', () => {
-    expect(tourDue(at('11:30', '2026-12-12'), null, false)).toBe(false);
-  });
-});
+import { tourPicks } from './tour';
 
 describe('tourPicks: какие именные игрушки показать', () => {
   const hung = (purchaseId: number, employeeId: string | null): Hung => ({ purchaseId, slot: purchaseId, item: 1, group: 'СР1', employeeId });

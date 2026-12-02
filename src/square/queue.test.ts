@@ -19,9 +19,9 @@ describe('plan: очередь сцен', () => {
     expect(modes(purchases(12))).toEqual([...Array(2).fill('full'), ...Array(8).fill('short'), ...Array(2).fill('instant')]);
   });
 
-  test('облёт ёлки — самый последний: его обгоняет любая сцена', () => {
-    const events: SceneEvent[] = [{ kind: 'tour' }, { kind: 'tier', tier: 1 }, { kind: 'command', command: 'salute', group: null }, ...purchases(1)];
-    expect(plan(events).map((p) => p.event.kind)).toEqual(['purchase', 'tier', 'command', 'tour']);
+  test('show is last in queue: часовой показ встаёт после всех сцен', () => {
+    const events: SceneEvent[] = [{ kind: 'show' }, { kind: 'tier', tier: 1 }, { kind: 'command', command: 'salute', group: null }, ...purchases(1)];
+    expect(plan(events).map((p) => p.event.kind)).toEqual(['purchase', 'tier', 'command', 'show']);
   });
 
   test('порядок: финал, возврат Гринча, покупки, платёжки, остальное; внутри — как пришли', () => {

@@ -20,10 +20,9 @@ const TIER_MS = 3000;
 /**
  * Облёт ёлки (волна 2а): камера проходит ярусы снизу вверх, затем подлетает к именным игрушкам — свиточек каждой слетает
  * с ёлки и разворачивается на весь экран: «В честь Фамилия И.», записка РГ, группа и игрушка (правка владельца 01.12), —
- * и уходит на общий план. Любая сцена в очереди (покупка, платёжка…)
- * прерывает облёт на границе шага: `interrupted` проверяется после яруса и после игрушки.
+ * и уходит на общий план. Часть часового показа: не прерывается (решение владельца 01.12).
  */
-export async function tourScene(kit: SceneKit, stops: readonly TourStop[], interrupted: () => boolean): Promise<void> {
+export async function tourScene(kit: SceneKit, stops: readonly TourStop[]): Promise<void> {
   const { scene, rig, tree } = kit;
   try {
     for (const t of TIERS) {
@@ -33,7 +32,6 @@ export async function tourScene(kit: SceneKit, stops: readonly TourStop[], inter
       rig.look(x, y, 1.7, 1.3);
       if (t === TIERS[0]) say(scene, x, y - 140, 'Облёт ёлки', 2400);
       await wait(scene, TIER_MS);
-      if (interrupted()) return;
     }
     for (const s of stops) {
       if (!tree.isShown(s.purchaseId)) continue; // Гринч унёс или отменили, пока летели
@@ -44,7 +42,6 @@ export async function tourScene(kit: SceneKit, stops: readonly TourStop[], inter
       tree.spotlight(s.purchaseId);
       await kit.honor({ name: s.name, group: s.group, toy: s.toy, note: s.note }, at);
       tree.spotlight(null);
-      if (interrupted()) return;
     }
   } finally {
     tree.spotlight(null);
