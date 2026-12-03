@@ -221,6 +221,58 @@ try {
     await settled(page);
   });
 
+  await scenario('комната по нажатию на домик (02.12): открывается и закрывается нажатием или Esc; сцена закрывает её; во время сцены не открывается', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    // экранная точка двери домика: из координат площади через камеру и размер холста
+    const door = (g) => page.evaluate(async (g) => {
+      const L = await import('/src/square/layout.ts');
+      const s = window.__square;
+      const cam = s.cameras.main;
+      const d = L.HOUSE_ANCHORS[g].door;
+      const r = s.game.canvas.getBoundingClientRect();
+      return { x: r.left + (d.x * L.K - cam.worldView.x) * cam.zoom * (r.width / s.scale.width), y: r.top + (d.y * L.K - cam.worldView.y) * cam.zoom * (r.height / s.scale.height) };
+    }, g);
+    const viewing = () => page.evaluate(() => {
+      const o = document.querySelector('.room-overlay.viewing');
+      return o && !o.hidden ? { group: o.querySelector('.room')?.dataset.group, title: o.querySelector('.room-title')?.textContent } : null;
+    });
+    const click = async (g) => { const p = await door(g); await page.mouse.click(p.x, p.y); };
+    const closed = () => page.waitForFunction(() => document.querySelector('.room-overlay')?.hidden === true, null, { timeout: 5000 });
+
+    await click('СР3');
+    await page.waitForFunction(() => document.querySelector('.room-overlay.viewing:not([hidden]) .room-thing'), null, { timeout: 8000 });
+    await page.waitForTimeout(600);
+    const v = await viewing();
+    check(v?.group === 'СР3' && (v.title ?? '').startsWith('СР3 · Гринч'), `нажатие на домик Гринча: ${JSON.stringify(v)}`);
+    if (OUT) await page.screenshot({ path: `${OUT}/room-click.png` });
+    await page.mouse.click(30, 30);
+    await closed();
+
+    await click('СР5');
+    await page.waitForFunction(() => document.querySelector('.room-overlay.viewing:not([hidden])'), null, { timeout: 8000 });
+    check((await viewing())?.group === 'СР5', 'нажатие на домик Йоды');
+    await page.keyboard.press('Escape');
+    await closed();
+
+    // пришла покупка, пока комната открыта: просмотр закрывается, сцена покупки играет
+    await click('СР9');
+    await page.waitForFunction(() => document.querySelector('.room-overlay.viewing:not([hidden])'), null, { timeout: 8000 });
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const id = Math.max(...s.purchases.map((x) => x.id)) + 1;
+      window.__push({ ...s, version: s.version + 1, purchases: [...s.purchases, { id, at: s.serverNow, date: s.serverNow.slice(0, 10), group: 'СР1', shop: 'cellar', item: 315, slot: null, employeeId: null, cancelledAt: null, color: 2 }] });
+    });
+    await page.waitForFunction(() => window.__square.director.playing()?.kind === 'purchase', null, { timeout: 10_000 });
+    check(!(await page.evaluate(() => document.querySelector('.room-overlay.viewing'))), 'просмотр не закрылся, когда пришла сцена');
+    // во время сцены нажатие на домик ничего не открывает
+    await click('СР3');
+    await page.waitForTimeout(400);
+    check(!(await viewing()), 'во время сцены открылась комната по нажатию');
+    await settled(page);
+  });
+
   await scenario('свиточки (правка 01.12): на полной ёлке у каждой из 66 именных игрушек свиточек, лент с фамилиями нет', SIZES[0], async ({ page, check }) => {
     await page.goto(`${base}?demo=full`, { waitUntil: 'load' });
     await ready(page);

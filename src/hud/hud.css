@@ -135,3 +135,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .shop-name { font: 800 clamp(11px, .85vw, 17px)/1.15 'Nunito Variable', Nunito, sans-serif; }
 .shop-price { font: 700 clamp(10px, .8vw, 15px) 'Nunito Variable', Nunito, sans-serif; color: #8a6a4a; }
 .shop-note { margin-top: 1vh; font: italic 700 clamp(12px, .9vw, 17px) 'Nunito Variable', Nunito, sans-serif; color: #6b2f1a; }
+
+/* просмотр комнаты по нажатию на домик (для руководства): нажатие или Esc закрывает */
+.room-overlay.viewing { pointer-events: auto; cursor: pointer; }
+.room-hint { justify-self: center; font: 700 clamp(12px, .9vw, 17px) 'Nunito Variable', Nunito, sans-serif; color: #e9c27a; opacity: .85; }

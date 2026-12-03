@@ -13,7 +13,8 @@ import { SKY, skyAt } from './daytime';
 import { Director } from './Director';
 import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
-import { DEPTH, GROUP_STYLE, H, W } from './layout';
+import { DEPTH, GROUP_STYLE, H, K, W } from './layout';
+import { houseAt } from './houseHit';
 import { roomViewShown } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
 import { Life } from './life';
@@ -67,6 +68,9 @@ const OPENING_KEY = 'squareOpeningShown';
 const GRINCH_KINDS: readonly SceneEvent['kind'][] = ['grinchSteal', 'grinchGarland', 'grinchReturn'];
 
 /** Общий экран площади: снимок → вид → разница → очередь сцен; состояние всегда сходится к фактам. */
+/** Комната, открытая нажатием на домик, закрывается сама через минуту. */
+const VIEW_MS = 60_000;
+
 export class SquareScene extends Phaser.Scene {
   private kit!: SceneKit;
   private rig!: Rig;
@@ -113,8 +117,8 @@ export class SquareScene extends Phaser.Scene {
       now: () => this.feed.now() ?? this.prev!.snapshot.serverNow,
       honor: (card, at) => this.hud.honor.show(card, at ? this.toScreen(at) : null),
       room: (group, o) => {
-        const v = roomViewShown(this.prev!.snapshot.purchases ?? [], this.prev!.facts, group, this.waiting());
-        return this.hud.room.show(v, { title: `${group} · ${GROUP_STYLE[group].name} — комната`, sub: `обставлено ${v.filled} из 10`, mascot: group, ms: o.ms, pop: o.pop });
+        const r = this.roomFor(group);
+        return this.hud.room.show(r.v, { ...r.plate, ms: o.ms, pop: o.pop });
       },
       shop: (ms) => this.hud.shop.show(shopLines(this.prev!.snapshot, this.prev!.facts, this.waiting()), ms),
     };
@@ -126,6 +130,14 @@ export class SquareScene extends Phaser.Scene {
       if (this.prev) this.settle();
     });
     this.scale.on('resize', () => this.rig.snap());
+    // руководство смотрит, кто как обставил комнату: нажатие на домик открывает её, пока на площади нет сцены (02.12)
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      const g = this.houseUnder(p);
+      if (!g) return;
+      const r = this.roomFor(g);
+      this.hud.room.view(r.v, { ...r.plate, ms: VIEW_MS });
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.input.setDefaultCursor(this.houseUnder(p) ? 'pointer' : 'default'));
     this.feed.onSnapshot((s) => { this.snapshot = s; this.refresh(); });
     this.feed.onLink((l) => { this.link = l; this.refresh(); });
     this.time.addEvent({ delay: TICK_MS, loop: true, callback: () => this.refresh() });
@@ -177,6 +189,19 @@ export class SquareScene extends Phaser.Scene {
     this.director.push(plan(events));
     this.syncWorld(null);
     if (!this.director.busy) this.settle();
+  }
+
+  /** Домик под курсором — только когда площадь свободна (сцена важнее просмотра). */
+  private houseUnder(p: Phaser.Input.Pointer): GroupCode | null {
+    if (!this.prev || this.director.busy || this.hud.room.open) return null;
+    const w = this.cameras.main.getWorldPoint(p.x, p.y);
+    return houseAt(w.x / K, w.y / K);
+  }
+
+  /** Комната группы как её видно сейчас (без покупок, чья сцена ещё в очереди) и табличка над ней. */
+  private roomFor(group: GroupCode) {
+    const v = roomViewShown(this.prev!.snapshot.purchases ?? [], this.prev!.facts, group, this.waiting());
+    return { v, plate: { title: `${group} · ${GROUP_STYLE[group].name} — комната`, sub: `обставлено ${v.filled} из 10`, mascot: group } };
   }
 
   /** Покупки, чья сцена ещё в очереди (играющая сейчас покупка — уже видна): их не показывают комната и лавка. */
@@ -244,6 +269,8 @@ export class SquareScene extends Phaser.Scene {
 
   private async play(p: Planned): Promise<void> {
     const e = p.event;
+    // открытая по нажатию комната уступает место сцене
+    this.hud.room.closeView();
     if (e.kind === 'purchase') await purchaseScene(this.kit, e.purchase, e.slot, p.mode);
     else if (e.kind === 'payment') {
       await paymentScene(this.kit, e.group);

@@ -18,7 +18,12 @@ const loaded = (root: HTMLElement) =>
  */
 export function createRoomOverlay(root: HTMLElement): {
   show(v: RoomView, o: { title: string; sub: string; mascot: GroupCode; ms: number; pop?: RoomPlace }): Promise<void>;
+  /** Просмотр по нажатию на домик: открыта, пока не нажмут на неё или Esc (не дольше `ms`); сцена закрывает её сразу. */
+  view(v: RoomView, o: { title: string; sub: string; mascot: GroupCode; ms: number }): void;
+  /** Закрыть просмотр без анимации (перед сценой). */
+  closeView(): void;
   readonly open: boolean;
+  readonly viewing: boolean;
 } {
   const layer = div('room-overlay');
   layer.hidden = true;
@@ -30,15 +35,58 @@ export function createRoomOverlay(root: HTMLElement): {
   const room = div('room-screen');
   frame.append(plate, room);
   layer.append(frame);
+  const hint = div('room-hint', 'Нажмите, чтобы закрыть');
   root.append(layer);
   let open = false;
+  /** открытый просмотр: закрыть его */
+  let viewer: (() => void) | null = null;
+  const fill = (v: RoomView, o: { title: string; sub: string; mascot: GroupCode; pop?: RoomPlace }) => {
+    title.textContent = o.title;
+    sub.textContent = o.sub;
+    renderRoom(room, v, { mascot: o.mascot, pop: o.pop });
+  };
+  const closeView = () => viewer?.();
 
   return {
     get open() { return open; },
+    get viewing() { return viewer !== null; },
+    closeView,
+    view(v, o) {
+      closeView();
+      if (open) return;
+      fill(v, o);
+      open = true;
+      const close = () => {
+        if (viewer !== close) return;
+        viewer = null;
+        clearTimeout(timer);
+        layer.removeEventListener('click', close);
+        window.removeEventListener('keydown', onKey);
+        layer.classList.remove('viewing');
+        hint.remove();
+        for (const a of layer.getAnimations()) a.cancel();
+        layer.hidden = true;
+        room.replaceChildren();
+        open = false;
+      };
+      const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+      const timer = setTimeout(close, o.ms);
+      viewer = close;
+      window.addEventListener('keydown', onKey);
+      // как и сцена, проявляется с загруженными картинками
+      void loaded(room).then(() => {
+        if (viewer !== close) return;
+        layer.classList.add('viewing');
+        frame.append(hint);
+        layer.hidden = false;
+        layer.addEventListener('click', close);
+        layer.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.25,1)' });
+      });
+    },
     async show(v, o) {
-      title.textContent = o.title;
-      sub.textContent = o.sub;
-      renderRoom(room, v, { mascot: o.mascot, pop: o.pop });
+      // сцена важнее просмотра: открытую по нажатию комнату закрываем сразу
+      closeView();
+      fill(v, o);
       open = true;
       await loaded(room);
       layer.hidden = false;
