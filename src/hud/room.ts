@@ -8,6 +8,8 @@ const done = (a: Animation) => a.finished.then(() => undefined, () => undefined)
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Сколько ждать картинки комнаты, прежде чем проявить её (первая загрузка вещи в новом цвете — с сервера). */
 const LOAD_MS = 2500;
+/** Сколько после проявления комната по нажатию не закрывается щелчком (двойное нажатие). */
+const CLICK_GUARD_MS = 400;
 /** Фон и вещи загружены и раскодированы — или вышло время: комната не проявляется пустой рамкой. */
 const loaded = (root: HTMLElement) =>
   Promise.race([Promise.all([...root.querySelectorAll('img')].map((i) => i.decode().catch(() => undefined))), sleep(LOAD_MS)]);
@@ -23,7 +25,6 @@ export function createRoomOverlay(root: HTMLElement): {
   /** Закрыть просмотр без анимации (перед сценой). */
   closeView(): void;
   readonly open: boolean;
-  readonly viewing: boolean;
 } {
   const layer = div('room-overlay');
   layer.hidden = true;
@@ -49,7 +50,6 @@ export function createRoomOverlay(root: HTMLElement): {
 
   return {
     get open() { return open; },
-    get viewing() { return viewer !== null; },
     closeView,
     view(v, o) {
       closeView();
@@ -79,7 +79,8 @@ export function createRoomOverlay(root: HTMLElement): {
         layer.classList.add('viewing');
         frame.append(hint);
         layer.hidden = false;
-        layer.addEventListener('click', close);
+        // второй щелчок двойного нажатия не должен сразу закрыть только что открытую комнату
+        setTimeout(() => { if (viewer === close) layer.addEventListener('click', close); }, CLICK_GUARD_MS);
         layer.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: 'cubic-bezier(.2,.8,.25,1)' });
       });
     },

@@ -209,7 +209,10 @@ if (im := sheet('stand-001')):
 os.makedirs(OUT + '/room', exist_ok=True)
 for sr in ('sr1', 'sr2', 'sr3', 'sr5', 'sr6', 'sr9'):
     # 02.12: у Йоды и Знайки фон перерисован — декор компактно в левом углу (задание room-<sr>-corner)
-    if (im := sheet(f'room-{sr}-corner') or sheet(f'room-{sr}')):
+    im = sheet(f'room-{sr}-corner') or sheet(f'room-{sr}')
+    if sr in ('sr5', 'sr6') and not sheet(f'room-{sr}-corner'):
+        print(f'ВНИМАНИЕ: нет задания room-{sr}-corner — берётся старый фон, раскладка ROOM_SCENE рассчитана на новый')
+    if im:
         im.convert('RGB').save(f'{OUT}/room/room-{sr}.webp', 'WEBP', quality=86, method=6)
         print(f'{OUT}/room/room-{sr}.webp: {im.width}×{im.height}, {os.path.getsize(f"{OUT}/room/room-{sr}.webp") // 1024} КБ')
 # волна 2б: вещи комнаты — по 5 цветов (перекраска ключа #d23cc8, tools/recolor.py), картинки страницы; иконка — цвет 0

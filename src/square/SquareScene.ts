@@ -67,10 +67,10 @@ const SCROLL_SHOW_MS = 15_000;
 const OPENING_KEY = 'squareOpeningShown';
 const GRINCH_KINDS: readonly SceneEvent['kind'][] = ['grinchSteal', 'grinchGarland', 'grinchReturn'];
 
-/** Общий экран площади: снимок → вид → разница → очередь сцен; состояние всегда сходится к фактам. */
 /** Комната, открытая нажатием на домик, закрывается сама через минуту. */
 const VIEW_MS = 60_000;
 
+/** Общий экран площади: снимок → вид → разница → очередь сцен; состояние всегда сходится к фактам. */
 export class SquareScene extends Phaser.Scene {
   private kit!: SceneKit;
   private rig!: Rig;
@@ -132,6 +132,7 @@ export class SquareScene extends Phaser.Scene {
     this.scale.on('resize', () => this.rig.snap());
     // руководство смотрит, кто как обставил комнату: нажатие на домик открывает её, пока на площади нет сцены (02.12)
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (p.button !== 0) return;
       const g = this.houseUnder(p);
       if (!g) return;
       const r = this.roomFor(g);
@@ -195,7 +196,12 @@ export class SquareScene extends Phaser.Scene {
   private houseUnder(p: Phaser.Input.Pointer): GroupCode | null {
     if (!this.prev || this.director.busy || this.hud.room.open) return null;
     const w = this.cameras.main.getWorldPoint(p.x, p.y);
-    return houseAt(w.x / K, w.y / K);
+    // таблички — как они стоят на площади (их размер зависит от названия группы)
+    const plates = Object.fromEntries(GROUPS.map((g) => {
+      const b = this.kit.houses[g].plate.getBounds();
+      return [g, { x0: b.left / K, y0: b.top / K, x1: b.right / K, y1: b.bottom / K }];
+    }));
+    return houseAt(w.x / K, w.y / K, plates);
   }
 
   /** Комната группы как её видно сейчас (без покупок, чья сцена ещё в очереди) и табличка над ней. */

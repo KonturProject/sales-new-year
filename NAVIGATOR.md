@@ -10,7 +10,8 @@
 | Разбор выгрузок (правило Академии — `payments.ts`) | `src/import` |
 | Снимок, опрос, ключ экрана, факты, демо | `src/data/{api,store,facts,metrics}.ts`, `src/demo/demo.ts` |
 | Страница РГ: платёжки, лавка (серия, редкая, игрушка дня, записка), подарки, комната с примеркой и цветом | `src/rg/{main,model,spend}.ts` |
-| Комната домика (волна 2б, общая для ТВ и страницы РГ): раскладка 10 мест, модель, отрисовка страницей, места на ёлке | `src/room/{layout,view,render,treeGeometry}.ts` |
+| Комната домика (волна 2б, общая для ТВ и страницы РГ): замеры фонов и точки мест по комнатам, крепление и размер вещей, рамки (`roomView`), отрисовка с тенями и светом, места на ёлке; правила раскладки — тест по всем парам вещей | `src/room/{layout,view,render,treeGeometry,thingSize}.ts`, `src/room/layout.test.ts` |
+| Нажатие на домик на площади → комната группы (просмотр для руководства) | `src/square/houseHit.ts`, `src/hud/room.ts` (`view`) |
 | Админка: вход и PIN сессии, ключ экрана при входе | `src/admin/{main,session,ctx}.ts` |
 | Админка: «Сегодня» (задачи, прогноз ёлки) | `src/admin/today.ts` |
 | Админка: итоги групп, ручные правки фактов | `src/admin/{results,resultsText,resultsView,resultsTab,resultsFlow,correctionSaver}.ts` |
@@ -38,7 +39,7 @@
 | Мок сервера на настоящем `Code.gs` | `tools/mock-backend.mjs` |
 | Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs` |
 | Пробная площадь (автопоказ, `?stats=1`) | `public/trial` |
-| Сборка графики из листов; перекраска вещей комнаты, макет комнаты для Codex | `tools/pack.py`, `tools/recolor.py`, `tools/room-template.py` |
+| Сборка графики из листов; перекраска вещей комнаты, макет комнаты для Codex; размеры картинок вещей для раскладки | `tools/pack.py`, `tools/recolor.py`, `tools/room-template.py`, `tools/thing-sizes.py` |
 | Проверка перед коммитом и публикацией | `tools/audit-publish.mjs`, `tools/deploy-guard.mjs` |
 
 Тесты движка, перенесённые из ноябрьской игры, идут на ноябрьском календаре: `novemberConfig` в `src/engine/testkit.ts`.

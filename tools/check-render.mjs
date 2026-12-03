@@ -239,6 +239,15 @@ try {
       return o && !o.hidden ? { group: o.querySelector('.room')?.dataset.group, title: o.querySelector('.room-title')?.textContent } : null;
     });
     const click = async (g) => { const p = await door(g); await page.mouse.click(p.x, p.y); };
+    // левая треть таблички — рядом с карнизом соседа (у Льва это Скрудж)
+    const plateLeft = (g) => page.evaluate((g) => {
+      const s = window.__square;
+      const cam = s.cameras.main;
+      const b = s.kit.houses[g].plate.getBounds();
+      const r = s.game.canvas.getBoundingClientRect();
+      const wx = b.left + b.width * 0.15, wy = b.centerY;
+      return { x: r.left + (wx - cam.worldView.x) * cam.zoom * (r.width / s.scale.width), y: r.top + (wy - cam.worldView.y) * cam.zoom * (r.height / s.scale.height) };
+    }, g);
     const closed = () => page.waitForFunction(() => document.querySelector('.room-overlay')?.hidden === true, null, { timeout: 5000 });
 
     await click('СР3');
@@ -253,6 +262,22 @@ try {
     await click('СР5');
     await page.waitForFunction(() => document.querySelector('.room-overlay.viewing:not([hidden])'), null, { timeout: 8000 });
     check((await viewing())?.group === 'СР5', 'нажатие на домик Йоды');
+    await page.keyboard.press('Escape');
+    await closed();
+
+    // табличка Льва слева — комната Льва, не Скруджа
+    const pl = await plateLeft('СР1');
+    await page.mouse.click(pl.x, pl.y);
+    await page.waitForFunction(() => document.querySelector('.room-overlay.viewing:not([hidden])'), null, { timeout: 8000 });
+    check((await viewing())?.group === 'СР1', `табличка Льва открыла: ${(await viewing())?.group}`);
+    await page.keyboard.press('Escape');
+    await closed();
+
+    // двойное нажатие: комната открывается и остаётся открытой
+    const dp = await door('СР2');
+    await page.mouse.dblclick(dp.x, dp.y);
+    await page.waitForTimeout(900);
+    check((await viewing())?.group === 'СР2', 'двойное нажатие закрыло комнату');
     await page.keyboard.press('Escape');
     await closed();
 
