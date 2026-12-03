@@ -50,7 +50,9 @@ const GRINCH_KINDS = ['steal', 'garland', 'return'];
 const GRINCH_COMMANDS_KEPT = 20;
 const QUIET_MIN = 30;
 const QUIET_MAX = 480;
-const SCREEN_KINDS = ['replay', 'salute', 'opening', 'snowball', 'finale'];
+const SCREEN_KINDS = ['replay', 'salute', 'opening', 'snowball', 'finale', 'showAll', 'showRooms', 'showTour'];
+/** Часовой показ по умолчанию (как в волне 2б): включён, все части, с 10 до 18, по 58 секунд на комнату и лавку. */
+const SHOW_DEFAULT = { on: true, rooms: true, shop: true, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 };
 const SCREEN_COMMANDS_KEPT = 10;
 const SCREEN_COMMAND_SEC = 600;
 /** Период игры (включительно): правки фактов и выходные только внутри него. */
@@ -973,6 +975,28 @@ function isWorkingDay_(date, settings) {
   return off.indexOf(date) < 0;
 }
 
+/** Настройки часового показа целиком верные: флаги — да/нет, часы 0…24 (с < до), секунды 10…120. Иначе null. */
+function validShow_(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const flags = ['on', 'rooms', 'shop', 'tour'];
+  for (let i = 0; i < flags.length; i++) if (typeof v[flags[i]] !== 'boolean') return null;
+  if (!isIntIn_(v.from, 0, 23) || !isIntIn_(v.to, 1, 24) || v.from >= v.to) return null;
+  if (!isIntIn_(v.roomSec, 10, 120) || !isIntIn_(v.shopSec, 10, 120)) return null;
+  return { on: v.on, rooms: v.rooms, shop: v.shop, tour: v.tour, from: v.from, to: v.to, roomSec: v.roomSec, shopSec: v.shopSec };
+}
+
+/** Настройки часового показа: сохранённые координатором или по умолчанию. */
+function readShow_(settings) {
+  return validShow_(parseJson_(settings.show, null)) || JSON.parse(JSON.stringify(SHOW_DEFAULT));
+}
+
+/** Пульт часового показа (03.12): только целиком верные настройки. */
+function setShowAction_(body) {
+  const show = validShow_(body.show);
+  if (!show) fail_();
+  return { ok: true, version: bump_({ show: JSON.stringify(show) }), show: show };
+}
+
 /** Замены игрушки дня координатором: { "2026-12-04": 506 }. */
 function readToyOverrides_(settings) {
   const raw = parseJson_(settings.toyOfDay, {});
@@ -1281,6 +1305,7 @@ const ACTIONS_ = {
   buy: { who: 'group', run: buyAction_ },
   cancelPurchase: { who: 'admin', run: cancelPurchaseAction_ },
   setToyOfDay: { who: 'admin', run: setToyOfDayAction_ },
+  setShow: { who: 'admin', run: setShowAction_ },
   grant: { who: 'admin', run: grantAction_ },
   setGrinch: { who: 'admin', run: setGrinchAction_ },
   grinchCommand: { who: 'admin', run: grinchCommandAction_ },
@@ -1371,6 +1396,7 @@ function doGet(e) {
       grinch: readGrinch_(settings),
       finale: readFinale_(settings),
       toyOfDay: readToyOverrides_(settings),
+      show: readShow_(settings),
       commands: readScreenCommands_(),
       corrections: readCorrections_().map(function (c) {
         return { id: c.id, date: c.date, employeeId: c.employeeId, kind: c.kind, delta: c.delta, base: c.base };

@@ -5,6 +5,7 @@ import type { Currency } from '@/engine/catalog';
 import type { Absence, Employee } from '@/engine/staff';
 import type { DateStr, GroupCode, Level } from '@/engine/types';
 import type { ImportedPayment } from '@/import/payments';
+import type { ShowConfig } from '@/square/show';
 
 /** Ручная правка факта сотрудника за день: к строке воронки или к оплатам. `base` — значение «из файла», которое админ видел. */
 export interface SnapshotCorrection {
@@ -57,6 +58,8 @@ export interface Snapshot {
   finale: { cutoff: DateStr; at: string } | null;
   /** замены игрушки дня координатором `{ дата: код }` (волна 2а); у сервера без этой возможности поля нет */
   toyOfDay?: Record<DateStr, number>;
+  /** пульт часового показа (03.12); у сервера без пульта поля нет */
+  show?: ShowConfig;
   /** команды экрану за последние 10 минут */
   commands: ScreenCommand[];
 }
@@ -64,7 +67,7 @@ export interface Snapshot {
 export interface ScreenCommand {
   id: number;
   at: string;
-  kind: 'replay' | 'salute' | 'opening' | 'snowball' | 'finale';
+  kind: 'replay' | 'salute' | 'opening' | 'snowball' | 'finale' | 'showAll' | 'showRooms' | 'showTour';
   group: GroupCode | null;
 }
 

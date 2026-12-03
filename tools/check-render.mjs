@@ -445,6 +445,34 @@ try {
     check(pops.join(' ') === 'purchase:thing-317-3.webp purchase:thing-317-4.webp', `сцены покупок показали: ${pops.join(' ')}`);
   });
 
+  await scenario('пульт показа (03.12): кнопка «Только комнаты» — шесть комнат без лавки и облёта; по расписанию с выключенными комнатами и лавкой — только облёт', SIZES[0], async ({ page, check }) => {
+    await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordShow(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      window.__square.showSpeed = 20;
+      const id = Math.max(0, ...s.commands.map((c) => c.id)) + 1;
+      window.__push({ ...s, version: s.version + 1, commands: [...s.commands, { id, at: s.serverNow, kind: 'showRooms', group: null }] });
+    });
+    await page.waitForFunction(() => window.__showLog.rooms.length > 0, null, { timeout: 30_000 });
+    await settled(page, 150_000);
+    let log = await page.evaluate(() => window.__showLog);
+    check(log.rooms.join(',') === 'СР1,СР2,СР3,СР5,СР6,СР9' && !log.shop && !log.honor, `кнопка «Только комнаты»: ${JSON.stringify(log)}`);
+
+    await recordShow(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const show = { on: true, rooms: false, shop: false, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 };
+      window.__push({ ...s, version: s.version + 1, show, serverNow: `${s.serverNow.slice(0, 10)}T13:00:00+03:00` });
+    });
+    await page.waitForFunction(() => window.__showLog.honor, null, { timeout: 60_000 });
+    await settled(page, 150_000);
+    log = await page.evaluate(() => window.__showLog);
+    check(log.rooms.length === 0 && !log.shop && log.honor, `только облёт: ${JSON.stringify(log)}`);
+  });
+
   await scenario('лёгкий режим: кнопка видна после движения мыши, запоминается; площадь вдвое меньше, 160 снежинок, без следов', SIZES[1], async ({ page, check }) => {
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await ready(page);

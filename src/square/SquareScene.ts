@@ -33,7 +33,7 @@ import { purchaseScene } from './scenes/purchase';
 import { tierScene } from './scenes/tier';
 import type { TourStop } from './scenes/tour';
 import { tourPicks } from './tour';
-import { showDue } from './show';
+import { showConfig, showDue, showParts } from './show';
 import { showScene } from './scenes/show';
 import { shopLines } from '@/hud/shop';
 import { weekScene } from './scenes/week';
@@ -177,7 +177,7 @@ export class SquareScene extends Phaser.Scene {
     // часовой показ — только когда площадь свободна; ставим один раз: час запомнен в момент постановки
     if (first) this.lastShowAt = now;
     const working = this.kind === 'game' && !this.snapshot.finale && isWorkingDay(view.today, view.facts.rank.cfg);
-    if (!events.length && !this.director.busy && showDue(now, this.lastShowAt, working)) {
+    if (!events.length && !this.director.busy && showDue(now, this.lastShowAt, working, showConfig(this.snapshot.show))) {
       this.lastShowAt = now;
       this.hideScroll();
       events.push({ kind: 'show' });
@@ -295,9 +295,13 @@ export class SquareScene extends Phaser.Scene {
       else if (e.command === 'snowball') await snowballScene(this.kit, e.group);
       else if (e.command === 'opening') await openingScene(this.kit);
       else if (e.command === 'finale') await finaleScene(this.kit, true);
+      // пульт: показ по кнопке — её части при любых флажках расписания
+      else if (e.command === 'showAll' || e.command === 'showRooms' || e.command === 'showTour') {
+        await showScene(this.kit, this.tourStops(), showParts(showConfig(this.prev!.snapshot.show), e.command), this.showSpeed);
+      }
     } else if (e.kind === 'finale') await finaleScene(this.kit, false);
     // часовой показ не прерывается: сцены, вставшие в очередь, играют после него
-    else if (e.kind === 'show') await showScene(this.kit, this.tourStops(), this.showSpeed);
+    else if (e.kind === 'show') await showScene(this.kit, this.tourStops(), showParts(showConfig(this.prev!.snapshot.show)), this.showSpeed);
     // полная церемония (ночь, номинации) — отдельный план после старта
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }

@@ -330,6 +330,45 @@ describe('команды экрану', () => {
   });
 });
 
+describe('пульт часового показа (03.12)', () => {
+  const DEF = { on: true, rooms: true, shop: true, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 };
+
+  test('по умолчанию — как было: включён, все части, 10–18, 58 секунд', () => {
+    expect(setup().b.get().show).toEqual(DEF);
+  });
+
+  test('setShow сохраняет настройки и двигает версию', () => {
+    const { b } = setup();
+    const v = b.get().version;
+    const show = { ...DEF, tour: false, from: 11, to: 17, roomSec: 30, shopSec: 20 };
+    const r = admin(b, 'setShow', { show });
+    expect(r).toMatchObject({ ok: true, version: v + 1, show });
+    expect(b.get().show).toEqual(show);
+  });
+
+  test('без админ-PIN не меняется', () => {
+    const { b, groupPins } = setup();
+    expect(b.post({ action: 'setShow', group: 'СР1', groupPin: groupPins['СР1'], show: DEF }).ok).toBe(false);
+    expect(b.get().show).toEqual(DEF);
+  });
+
+  test.each([
+    [{ ...DEF, from: 18, to: 18 }], [{ ...DEF, from: -1 }], [{ ...DEF, to: 25 }], [{ ...DEF, from: 10.5 }],
+    [{ ...DEF, roomSec: 9 }], [{ ...DEF, roomSec: 121 }], [{ ...DEF, shopSec: '30' }], [{ ...DEF, on: 'да' }],
+    [{ on: true }], [null], ['show'],
+  ])('мусор %j', (show) => {
+    const { b } = setup();
+    expect(admin(b, 'setShow', { show })).toEqual(bad);
+    expect(b.get().show).toEqual(DEF);
+  });
+
+  test('кнопки показа — команды экрану', () => {
+    const { b } = setup();
+    for (const kind of ['showAll', 'showRooms', 'showTour']) expect(admin(b, 'screenCommand', { kind }).ok).toBe(true);
+    expect(b.get().commands.map((c) => c.kind)).toEqual(['showAll', 'showRooms', 'showTour']);
+  });
+});
+
 describe('финал', () => {
   const imported = () => {
     const s = setup();

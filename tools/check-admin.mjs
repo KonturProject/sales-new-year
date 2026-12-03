@@ -378,6 +378,27 @@ try {
     }
   });
 
+  await scenario('пульт часового показа (03.12): настройки сохраняются, ошибка часов видна, кнопка запуска уходит на экраны', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'screen');
+    await page.waitForSelector('[data-show-form]');
+    await page.uncheck('[data-show="tour"]');
+    await page.fill('[data-show="from"]', '11');
+    await page.fill('[data-show="to"]', '17');
+    await page.fill('[data-show="roomSec"]', '30');
+    await page.click('[data-show-form] button[type="submit"]');
+    check((await waitForText(page, '[data-status="show"]', 'Сохранено')).includes('Сохранено'), 'настройки показа не сохранились');
+    const show = (await snapshotOf(mock)).show;
+    check(show?.tour === false && show.from === 11 && show.to === 17 && show.roomSec === 30 && show.rooms === true, `в снимке: ${JSON.stringify(show)}`);
+    await page.fill('[data-show="from"]', '17');
+    await page.click('[data-show-form] button[type="submit"]');
+    check((await waitForText(page, '[data-alert="show"]', 'позже')).includes('Час «до» должен быть позже часа «с»'), 'нет ошибки часов');
+    check((await snapshotOf(mock)).show?.from === 11, 'неверные часы ушли на сервер');
+    await page.click('[data-screen="showTour"]');
+    check((await waitForText(page, '[data-status="show"]', 'отправлено')).includes('Только облёт ёлки: отправлено'), 'кнопка облёта не отправила');
+    check((await snapshotOf(mock)).commands.some((c) => c.kind === 'showTour'), 'в снимке нет команды облёта');
+  });
+
   await scenario('финал: дата позже импорта не проходит; провести (два вопроса) — покупка отклонена; отменить — снова можно', async ({ page, check, url, mock }) => {
     await login(page, url);
     await openTab(page, 'finale');
