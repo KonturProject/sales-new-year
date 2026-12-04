@@ -27,6 +27,7 @@ const { port } = server.httpServer.address();
 const base = `http://localhost:${port}/`;
 const browser = await chromium.launch({ executablePath: browserPath });
 const { CATALOG, DAY_POOL } = await server.ssrLoadModule('/src/engine/catalog.ts');
+const { RUB_HINT } = await server.ssrLoadModule('/src/engine/format.ts');
 
 async function post(mock, body) {
   const r = await fetch(mock.url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify(body) });
@@ -38,13 +39,13 @@ async function grant(mock, group, delta, kind = 'coins') {
 }
 
 /** Вход РГ группы в своём контексте; ошибки консоли, страницы и сети становятся провалами сценария. */
-async function login(name, mock, group, viewport, fail) {
+async function login(name, mock, group, viewport, fail, query = '') {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error') fail(`${group} console: ${m.text()}`); });
   page.on('pageerror', (e) => fail(`${group} pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400) fail(`${group} HTTP ${r.status()}: ${r.url()}`); });
-  await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}`);
+  await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}${query}`);
   await page.selectOption('select', group);
   await page.fill('input[type=password]', mock.groupPins[group]);
   await page.click('button[type=submit]');
@@ -58,8 +59,8 @@ async function scenario(name, fn) {
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
   const check = (ok, message) => { if (!ok) fail(message); };
-  const open = async (group, viewport) => {
-    const r = await login(name, mock, group, viewport, fail);
+  const open = async (group, viewport, query = '') => {
+    const r = await login(name, mock, group, viewport, fail, query);
     contexts.push(r.context);
     return r.page;
   };
@@ -240,6 +241,114 @@ await scenario('две группы, вторая получает taken', async
   const today = snap.purchases.filter((p) => DAY_POOL.includes(p.item) && p.date === snap.serverNow.slice(0, 10) && p.cancelledAt === null);
   check(today.length === 1 && today[0].group === 'СР1', `игрушек дня сегодня: ${today.map((p) => p.group).join(', ')}`);
   if (OUT) await b.screenshot({ path: `${OUT}/rg-taken.png` });
+});
+
+// ── Снегурочки: блок B — карточки ёлки и недели, платёжка с суммой, заглушка поляны ──
+/** Текст без различий между пробелами: обычный, неразрывный и узкий — один пробел. */
+const flat = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
+/** Рубли недели из карточки Снегурочки («12 500 ₽ из …») в копейках. */
+async function snowKop(page) {
+  const m = /^(\d[\d ]*)(?:,(\d{2}))? ₽/.exec(flat(await page.textContent('[data-snow-amount]')));
+  return m ? Number(m[1].replace(/ /g, '')) * 100 + Number(m[2] ?? 0) : NaN;
+}
+/** Платёжки группы за сегодня по GET мока. */
+async function todayCount(mock, group) {
+  const s = await snapshotOf(mock);
+  const d = s.serverNow.slice(0, 10);
+  return s.provisional.filter((p) => p.date === d && p.group === group).reduce((a, p) => a + p.count, 0);
+}
+const PAY_BUTTON = '[data-pay-form] button[type=submit]';
+async function payFor(page, text) {
+  await page.fill('[data-pay-amount]', text);
+  await page.click(PAY_BUTTON);
+}
+const todayHas = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-pay-today]')?.textContent ?? ''), re.source, { timeout: 30000 });
+
+await scenario('Снегурочки: платёжка с суммой', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  check(flat(await page.textContent('[data-tree-card]')).includes('Ёлка · план на декабрь'), 'нет карточки ёлки');
+  check(/\d+ из [\d,]+ оплат/.test(flat(await page.textContent('[data-tree-card]'))), `карточка ёлки: ${flat(await page.textContent('[data-tree-card]'))}`);
+  check(flat(await page.textContent('[data-snow-card]')).includes('Снегурочка · неделя 1 (07.12–13.12)'), `карточка Снегурочки: ${flat(await page.textContent('[data-snow-card]'))}`);
+  // сетка 1:1: заглушка справа от карточек, сверху вровень
+  const [card, stage] = await Promise.all(['[data-tree-card]', '[data-snow-stage]'].map((s) => page.locator(s).boundingBox()));
+  check(stage.x >= card.x + card.width && Math.abs(stage.y - card.y) < 2, `ноутбук: заглушка не справа (${JSON.stringify({ card, stage })})`);
+
+  const before = await todayCount(mock, 'СР1');
+  const kop0 = await snowKop(page);
+  check(Number.isFinite(kop0), `сумма недели: ${await page.textContent('[data-snow-amount]')}`);
+  check(!/12\s500/.test(await page.textContent('[data-pay-today]')), 'в «Сегодня» уже есть 12 500');
+  await payFor(page, '12500');
+  await todayHas(page, /12\s500/);
+  check((await page.inputValue('[data-pay-amount]')) === '', 'поле суммы не очистилось');
+  const kop1 = await snowKop(page);
+  check(kop1 - kop0 === 1_250_000, `сумма недели: ${kop0} → ${kop1} коп.`);
+  check((await todayCount(mock, 'СР1')) === before + 1, `платёжек сегодня на сервере: ${before} → ${await todayCount(mock, 'СР1')}`);
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-snow.png` });
+});
+
+await scenario('Снегурочки: сумма переживает опрос', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP, '&pollMs=500');
+  const input = page.locator('[data-pay-amount]');
+  await input.click();
+  await page.keyboard.type('8900');
+  await page.keyboard.press('ArrowLeft');
+  // снимок меняется на сервере — опрос перерисовывает страницу
+  const coins = await page.textContent('.wallet .coin.coins b');
+  await grant(mock, 'СР1', 60);
+  await page.waitForFunction((c) => document.querySelector('.wallet .coin.coins b')?.textContent !== c, coins, { timeout: 10000 });
+  await page.waitForTimeout(1500);
+  check((await input.inputValue()) === '8900', `после опроса в поле: «${await input.inputValue()}»`);
+  check(await page.evaluate(() => document.activeElement?.matches('[data-pay-amount]') ?? false), 'после опроса фокус ушёл из поля');
+  check(await page.evaluate(() => document.activeElement?.selectionStart) === 3, 'после опроса курсор сдвинулся');
+});
+
+await scenario('Снегурочки: убрать последнюю', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  const before = await todayCount(mock, 'СР1');
+  await payFor(page, '8900');
+  await todayHas(page, /8\s900/);
+  const q = flat(await askOf(page, '[data-pay-remove]'));
+  check(q === 'Убрать последнюю платёжку на 8 900 ₽?', `вопрос: ${q}`);
+  await confirm(page);
+  await page.waitForFunction(() => !/8\s900/.test(document.querySelector('[data-pay-today]')?.textContent ?? ''), null, { timeout: 30000 });
+  check((await todayCount(mock, 'СР1')) === before, `платёжек сегодня на сервере: ${before} → ${await todayCount(mock, 'СР1')}`);
+  // числа дня внёс координатор: их РГ не убирает
+  check(await page.locator('[data-pay-remove]').isDisabled(), 'после снятия своей платёжки «Убрать последнюю» доступна');
+});
+
+await scenario('Снегурочки: пустая и непонятная сумма — сохранить нельзя', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  let posts = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && (r.postData() ?? '').includes('"action":"addPayment"')) posts++; });
+  const before = await todayCount(mock, 'СР1');
+  const button = page.locator(PAY_BUTTON);
+  const hint = page.locator('[data-pay-hint]');
+  check(await button.isDisabled(), 'пустое поле: кнопка доступна');
+  check(!(await hint.isVisible()), 'пустое поле: видна подсказка');
+  const nbsp = String.fromCharCode(0xa0);
+  for (const text of ['12 500', `12${nbsp}500`, '12.500', 'abc', '-5', '1e3']) {
+    await page.fill('[data-pay-amount]', text);
+    check(await button.isDisabled(), `«${text}»: кнопка доступна`);
+    check((await hint.isVisible()) && flat(await hint.textContent()) === RUB_HINT, `«${text}»: подсказка «${await hint.textContent()}»`);
+  }
+  check(await page.locator('[data-pay-amount].bad').count() === 1, 'непонятная сумма: поле не подсвечено');
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-snow-bad.png` });
+  await page.fill('[data-pay-amount]', '12 500');
+  await page.press('[data-pay-amount]', 'Enter');
+  await page.waitForTimeout(800);
+  check(posts === 0, `Enter с непонятной суммой отправил платёжек: ${posts}`);
+  check((await todayCount(mock, 'СР1')) === before, 'Enter с непонятной суммой изменил число на сервере');
+  await page.fill('[data-pay-amount]', '12500,50');
+  check((await button.isEnabled()) && !(await hint.isVisible()), 'годная сумма: кнопка выключена или видна подсказка');
+});
+
+await scenario('Снегурочки: телефон', async ({ check, open }) => {
+  const page = await open('СР1', PHONE);
+  for (const sel of ['[data-tree-card]', '[data-snow-card]', '[data-pay-form]', '[data-snow-stage]']) check(await page.locator(sel).isVisible(), `не видно ${sel}`);
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'горизонтальная прокрутка');
+  const [form, stage] = await Promise.all(['[data-pay-form]', '[data-snow-stage]'].map((s) => page.locator(s).boundingBox()));
+  check(stage.y >= form.y + form.height - 1, 'телефон: заглушка не под платёжкой');
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-телефон-snow.png`, fullPage: true });
 });
 
 await browser.close();

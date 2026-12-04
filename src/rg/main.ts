@@ -5,19 +5,20 @@ import { h, newVersionSlot } from '@/admin/dom';
 import { api, resolvePollMs, screenKey, type Snapshot } from '@/data/api';
 import { buildFacts, type Facts } from '@/data/facts';
 import { createStore } from '@/data/store';
-import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem, type Currency } from '@/engine/catalog';
+import { CATALOG, CURRENCY_OF, tierOfSlot, type CatalogItem } from '@/engine/catalog';
+import { formatRub } from '@/engine/format';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { ART, iconPath } from '@/square/art';
 import { treeGeometry } from '@/room/treeGeometry';
-import { amount, anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, paymentState, rareCard, roomPlaces, treeCards, type Card } from './model';
+import { amount, anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, giftCards, rareCard, roomPlaces, treeCards, type Card } from './model';
 import { colorOf, COLORS, PALETTE_OF, PALETTES, type RoomPlace } from '@/engine/catalog';
 import { renderRoom } from '@/room/render';
 import { roomViewFor } from '@/room/view';
+import { createSnowBlock, type PayOutcome } from './snowBlock';
 import { createSpender } from './spend';
 
 const NAMES: Record<GroupCode, string> = { СР1: 'Лев', СР2: 'Скрудж', СР3: 'Гринч', СР5: 'Йода', СР6: 'Знайка', СР9: 'Смурфетта' };
 const CATALOG_BY_CODE = new Map(CATALOG.map((i) => [i.code, i]));
-const CURRENCY_TITLE: Record<Currency, string> = { coins: 'Монеты', flakes: 'Снежинки', keys: 'Ключики' };
 
 const root = document.getElementById('app')!;
 const updateSlot = newVersionSlot();
@@ -90,34 +91,43 @@ function showWork(group: GroupCode, groupPin: string): void {
   });
 
   const status = h('p', { class: 'status', role: 'status' });
+  // блок Снегурочек строится один раз: опрос обновляет его тексты, набранная сумма остаётся в поле
+  const snow = createSnowBlock({
+    group,
+    pay: (kop) => run(`pay:1:${kop}`, null),
+    remove: (lastKop) => run('pay:-1', `Убрать последнюю платёжку на ${formatRub(lastKop)}?`),
+  });
   const body = h('div', { class: 'work' });
   root.replaceChildren(updateSlot,
     h('header', { class: 'bar' },
       h('img', { src: iconPath(`mascot-sr${group.slice(2)}`), alt: '' }),
       h('h1', {}, `${group} · ${NAMES[group]}`),
       h('button', { type: 'button', onclick: () => { store.stop(); showLogin(); } }, 'Выйти')),
-    status, body);
+    status, snow.el, body);
 
-  async function run(key: string, question: string | null): Promise<void> {
-    if (spender.busy) return;
+  async function run(key: string, question: string | null): Promise<PayOutcome> {
+    if (spender.busy) return 'cancelled';
     // записку проверяем до вопроса: сервер откажет такой без объяснений
     const bad = key.startsWith('tree:') && employee ? noteError(memo) : null;
     if (bad) {
       note = bad;
       status.textContent = bad;
-      return;
+      return 'failed';
     }
-    if (question && !(await ask(question))) return;
+    if (question && !(await ask(question))) return 'cancelled';
     note = '';
+    let outcome: PayOutcome = 'ok';
     try {
       await spender.spend(key);
       if (key.startsWith('tree:')) { slot = null; memo = ''; }
     } catch (e) {
       note = buyError(e);
+      outcome = 'failed';
     }
     await store.refresh();
     const s = store.current();
     if (s) render(s);
+    return outcome;
   }
 
   const icon = (item: CatalogItem) => h('img', { src: iconPath(item.art), alt: '', loading: 'lazy' });
@@ -133,20 +143,8 @@ function showWork(group: GroupCode, groupPin: string): void {
 
   function render(s: Snapshot): void {
     const f: Facts = buildFacts(s, s.serverNow.slice(0, 10));
-    const view = f.groups[group];
     status.textContent = note;
-
-    const wallet = h('section', { class: 'wallet' }, ...(['coins', 'flakes', 'keys'] as Currency[]).map((c) =>
-      h('div', { class: `coin ${c}` }, h('b', {}, String(Math.max(0, view.balance[c]))), h('span', {}, CURRENCY_TITLE[c]))));
-
-    const pay = paymentState(s, group);
-    const payments = h('section', { class: 'panel' },
-      h('h2', {}, 'Платёжки сегодня'),
-      h('div', { class: 'pay' },
-        h('b', { class: 'big' }, String(pay.today)),
-        h('button', { type: 'button', class: 'primary', disabled: !pay.canAdd || spender.busy, onclick: () => void run('pay:1', null) }, 'Пришла платёжка'),
-        h('button', { type: 'button', disabled: !pay.canRemove || spender.busy, onclick: () => void run('pay:-1', 'Убрать последнюю платёжку?') }, 'Убрать последнюю')),
-      pay.reason ? h('p', { class: 'muted' }, pay.reason) : h('p', { class: 'muted' }, 'Утром файл оплат заменит эти числа официальными.'));
+    snow.update(s, f, spender.busy);
 
     const tree = treeCards(s, f, group);
     const day = dayCard(s, f, group);
@@ -258,7 +256,7 @@ function showWork(group: GroupCode, groupPin: string): void {
         return h('li', {}, icon(item), h('span', {}, item.name), h('span', { class: 'muted' }, ` · ${tierOfSlot(x.slot)}-й ярус${x.employeeId ? ` · ${nameOf.get(x.employeeId) ?? ''}` : ''}`));
       })) : h('p', { class: 'muted' }, 'Пока ни одной. Первая — самая памятная!'));
 
-    body.replaceChildren(wallet, payments, shopEl, gifts, roomEl, list);
+    body.replaceChildren(shopEl, gifts, roomEl, list);
     if (caret !== null) { memoInput.focus(); memoInput.setSelectionRange(caret, caret); }
   }
 

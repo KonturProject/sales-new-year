@@ -113,3 +113,48 @@ dialog.ask .row { display: flex; gap: 10px; justify-content: flex-end; }
 .colors .color.on { border-color: #fff; box-shadow: 0 0 0 2px #f5c451; }
 .buy-room { width: 100%; }
 @media (max-width: 420px) { .place-btn span:last-child { font-size: 10px; } }
+
+/* Снегурочки, часть 1: блок B — слева карточки ёлки и недели и платёжка с суммой, справа заглушка поляны той же высоты */
+.snow-block {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; margin-bottom: 14px;
+  border-radius: 20px; border: 1.5px solid #ffffff26; background: #10143acc;
+}
+.snow-left { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.snow-card { background: #ffffff0d; border: 1.5px solid #ffffff22; border-radius: 16px; padding: 12px; min-width: 0; }
+.snow-card h2 { font-size: 19px; margin-bottom: 4px; }
+.snow-card p { margin: 2px 0; }
+.snow-big { font-size: 20px; font-weight: 800; }
+.meter-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.meter { flex: 1; height: 12px; border-radius: 6px; background: #ffffff1f; overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #e09b2d, #f5c451); }
+.snow-pct { min-width: 3.2em; text-align: right; font-weight: 800; color: #ffe2a0; }
+.snow-candies { font-size: 18px; font-weight: 800; }
+.tree-card .wallet { margin: 10px 0 0; gap: 8px; }
+.tree-card .coin { padding: 6px 4px; }
+.tree-card .coin b { font-size: 24px; }
+.pay-form { display: grid; gap: 8px; }
+.pay-form h2 { margin-bottom: 0; }
+.pay-label { display: grid; gap: 4px; }
+.pay-label input { width: 100%; }
+input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
+.pay-hint { margin: 0; color: #ffb4a8; }
+.pay-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pay-today { flex: 1 1 12em; font-weight: 800; }
+.snow-stage {
+  display: grid; place-content: center; gap: 8px; min-height: 260px; padding: 24px 16px; text-align: center;
+  border-radius: 16px; border: 1.5px solid #ffffff22;
+  background:
+    radial-gradient(2px 2px at 18% 22%, #eef3ffcc 50%, transparent 51%),
+    radial-gradient(2px 2px at 72% 14%, #eef3ffaa 50%, transparent 51%),
+    radial-gradient(3px 3px at 84% 40%, #eef3ff99 50%, transparent 51%),
+    radial-gradient(2px 2px at 34% 48%, #eef3ff88 50%, transparent 51%),
+    radial-gradient(3px 3px at 58% 30%, #eef3ffaa 50%, transparent 51%),
+    radial-gradient(140% 40% at 50% 100%, #dfe7ff38 0 60%, transparent 61%),
+    radial-gradient(120% 90% at 50% 0%, #3b3f8f 0%, var(--night) 65%);
+}
+.stage-slogan { margin: 0; font: 400 26px/1.2 Marmelad, 'Nunito Variable', serif; color: var(--gold); }
+.stage-soon { margin: 0; color: var(--muted); }
+@media (max-width: 719px) {
+  .snow-block { grid-template-columns: 1fr; padding: 10px; }
+  .snow-stage { min-height: 180px; }
+}
