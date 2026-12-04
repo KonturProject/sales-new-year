@@ -69,6 +69,17 @@ describe('createSpender', () => {
 });
 
 describe('createSpender: любой строковый ключ', () => {
+  test('spend: другая сумма — новый ref', async () => {
+    const send = vi.fn()
+      .mockRejectedValueOnce(new ApiError('network', 'Нет связи'))
+      .mockResolvedValue({ ok: true });
+    const spender = createSpender<string>({ send, newRef: refs() });
+    await expect(spender.spend('pay:1:100')).rejects.toBeInstanceOf(ApiError);
+    await spender.spend('pay:1:100');
+    await spender.spend('pay:1:200');
+    expect(send.mock.calls).toEqual([['pay:1:100', 'ref-1'], ['pay:1:100', 'ref-1'], ['pay:1:200', 'ref-2']]);
+  });
+
   test('покупка после обрыва связи несёт тот же ref, другая вещь — новый', async () => {
     const send = vi.fn()
       .mockRejectedValueOnce(new ApiError('network', 'Нет связи'))

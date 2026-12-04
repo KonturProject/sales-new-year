@@ -1,9 +1,11 @@
 import { ApiError, serverToday, type Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
+import { formatRub, parseRub, plural, rubNumber } from '@/engine/format';
+import { candies, snowCardWeek, weekKop, type WeekKey } from '@/engine/snow';
 import { CATALOG, colorOf, CURRENCY_OF, itemByCode, PLACE_SHOP, PLACE_TITLE, ROOM_PLACES, seriesOf, slotsOfTier, type CatalogItem, type RoomPlace, type Currency, type Tier } from '@/engine/catalog';
 import { toyOfDayState, type ToyOfDayState } from '@/engine/toyOfDay';
 import { isPresent, groupOn, type Employee } from '@/engine/staff';
-import type { GroupCode } from '@/engine/types';
+import type { DateStr, GroupCode } from '@/engine/types';
 
 export type CardState = 'buy' | 'poor' | 'closed' | 'owned';
 export interface Card { item: CatalogItem; state: CardState; lack: number }
@@ -73,10 +75,13 @@ export function roomPlaces(s: Snapshot, f: Facts, g: GroupCode): { place: RoomPl
   });
 }
 
-/** Тело запроса по ключу траты: `pay:1`, `tree:код:место`, `gift:код`, `attic|cellar:код:цвет`. */
+/**
+ * Тело запроса по ключу траты: `pay:1:<копейки>` (сумма входит в ключ: повтор после обрыва с той же суммой несёт тот же
+ * `ref`, другая сумма — новая платёжка), `pay:-1`, `tree:код:место`, `gift:код`, `attic|cellar:код:цвет`.
+ */
 export function buyBody(key: string, c: { group: GroupCode; groupPin: string; employee: string; memo: string }, ref: string): { action: 'buy' | 'addPayment'; body: Record<string, unknown> } {
   const [kind, a, b] = key.split(':');
-  if (kind === 'pay') return { action: 'addPayment', body: { group: c.group, groupPin: c.groupPin, delta: Number(a), ref } };
+  if (kind === 'pay') return { action: 'addPayment', body: { group: c.group, groupPin: c.groupPin, delta: Number(a), ...(b ? { amount: Number(b) } : {}), ref } };
   const room = kind === 'attic' || kind === 'cellar';
   const named = kind === 'tree' && c.employee ? c.employee : null;
   const note = named ? c.memo.trim().slice(0, 60) : '';
@@ -89,12 +94,99 @@ export function buyBody(key: string, c: { group: GroupCode; groupPin: string; em
   };
 }
 
-export function paymentState(s: Snapshot, g: GroupCode): { today: number; canAdd: boolean; canRemove: boolean; reason: string | null } {
+/** Сумма одной платёжки РГ: 1 коп. … 10 000 000 ₽ (`MAX_PAYMENT_KOP` в Code.gs). */
+export const PAY_MAX_KOP = 1_000_000_000;
+
+/** Сумма из поля платёжки: только целой строкой (решение владельца 04.12) и в пределах, иначе `null` — кнопка выключена. */
+export function payKop(text: string): number | null {
+  const kop = parseRub(text);
+  return kop !== null && kop >= 1 && kop <= PAY_MAX_KOP ? kop : null;
+}
+
+export interface PaymentState {
+  today: number;
+  /** рубли группы за сегодня, копейки */
+  todayKop: number;
+  /** суммы сегодняшних платёжек, которые можно убрать (`paymentEntries`), по порядку */
+  entries: number[];
+  canAdd: boolean;
+  canRemove: boolean;
+  reason: string | null;
+}
+
+/** Платёжки группы за сегодня. Убрать можно только записи из `paymentEntries`: после правки координатора — только он. */
+export function paymentState(s: Snapshot, g: GroupCode): PaymentState {
   const today = serverToday(s);
   const count = s.provisional.filter((p) => p.date === today && p.group === g).reduce((a, p) => a + p.count, 0);
+  const todayKop = (s.money ?? []).filter((m) => m.date === today && m.group === g).reduce((a, m) => a + m.kop, 0);
+  const entries = (s.paymentEntries ?? []).filter((e) => e.group === g).map((e) => e.kop);
   const reason = closed(s) ? 'Игра окончена, лавка закрыта'
     : s.paymentsImportedThrough && s.paymentsImportedThrough >= today ? 'Этот день уже загружен из файла' : null;
-  return { today: count, canAdd: !reason && count < MAX_PAYMENTS, canRemove: !reason && count > 0, reason };
+  return { today: count, todayKop, entries, canAdd: !reason && count < MAX_PAYMENTS, canRemove: !reason && entries.length > 0, reason };
+}
+
+const PAYMENT_WORDS: [string, string, string] = ['платёжка', 'платёжки', 'платёжек'];
+
+/**
+ * Строка под кнопкой: «Сегодня: 12 500 · 8 900 · 3 000 ₽», когда все сегодняшние платёжки — свои и снимаемые; иначе
+ * число и итог дня, а если есть что убрать — и последняя сумма.
+ */
+export function todayText(p: PaymentState): string {
+  if (p.entries.length && p.entries.length === p.today) return `Сегодня: ${p.entries.map(rubNumber).join(' · ')}\u00a0₽`;
+  if (!p.today) return 'Сегодня платёжек ещё нет';
+  const total = `Сегодня: ${p.today} ${plural(p.today, PAYMENT_WORDS)}${p.todayKop ? ` на ${formatRub(p.todayKop)}` : ''}`;
+  return p.entries.length ? `${total} · последняя ${formatRub(p.entries.at(-1)!)}` : total;
+}
+
+/** Карточка ёлки: оплаты группы с начала игры из плана на декабрь. */
+export function treeCard(f: Facts, g: GroupCode): { paid: number; plan: number; pct: number } {
+  const v = f.groups[g];
+  return { paid: v.paid, plan: v.gameCents / 100, pct: v.wallet.percent };
+}
+
+export interface SnowCardView {
+  n: 1 | 2 | 3;
+  from: DateStr;
+  to: DateStr;
+  resultsOn: DateStr;
+  phase: 'before' | 'running' | 'over';
+  kop: number;
+  planKop: number | null;
+  pct: number | null;
+  candies: number;
+  leftKop: number | null;
+}
+
+/** Карточка Снегурочки: неделя по сегодняшней дате сервера, рубли группы за неделю и её план. */
+export function snowCard(s: Snapshot, g: GroupCode): SnowCardView {
+  const { week, phase } = snowCardWeek(serverToday(s));
+  const kop = phase === 'before' ? 0 : weekKop(s.money ?? [], g, week.n);
+  const planKop = s.snow?.plans[String(week.n) as WeekKey]?.[g] ?? null;
+  const c = candies(kop, planKop);
+  return {
+    n: week.n, from: week.from, to: week.to, resultsOn: week.resultsOn, phase, kop,
+    planKop: c ? planKop : null, pct: c?.pct ?? null, candies: c?.candies ?? 0, leftKop: c && planKop !== null ? Math.max(0, planKop - kop) : null,
+  };
+}
+
+const short = (d: DateStr) => `${d.slice(8)}.${d.slice(5, 7)}`;
+const CANDY_WORDS: [string, string, string] = ['конфета', 'конфеты', 'конфет'];
+
+/** Тексты карточки Снегурочки. */
+export function snowCardText(v: SnowCardView): { title: string; amount: string; pct: string; candies: string; note: string } {
+  const planned = v.planKop !== null && v.pct !== null;
+  const note = v.phase === 'before' ? `Игра начнётся ${short(v.from)}`
+    : v.phase === 'over' ? 'Игра окончена — спасибо!'
+      : !planned ? 'План недели ещё не задан'
+        : v.pct! >= 100 ? 'План недели выполнен!'
+          : `до плана ${formatRub(v.leftKop ?? 0)}`;
+  return {
+    title: `Снегурочка · неделя ${v.n} (${short(v.from)}–${short(v.to)})`,
+    amount: planned ? `${formatRub(v.kop)} из ${formatRub(v.planKop!)}` : formatRub(v.kop),
+    pct: planned ? `${Math.floor(v.pct!)}%` : '—',
+    candies: planned ? `🍬 ${v.candies} ${plural(v.candies, CANDY_WORDS)}` : '🍬 —',
+    note,
+  };
 }
 
 /** Кому можно посвятить игрушку: свои, на месте сегодня, не скрытые из рейтинга. */

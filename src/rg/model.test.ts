@@ -4,7 +4,8 @@ import { buildFacts } from '@/data/facts';
 import { emptySnapshot } from '@/data/testkit';
 import { itemByCode } from '@/engine/catalog';
 import { buy, person } from '@/engine/testkit';
-import { anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, paymentState, rareCard, roomPlaces, treeCards } from './model';
+import { DEMO_SNOW } from '@/demo/demo';
+import { anywhereTarget, askAccepted, buyBody, noteError, buyError, confirmText, dayCard, employeesOf, payKop, paymentState, rareCard, roomPlaces, snowCard, snowCardText, todayText, treeCard, treeCards } from './model';
 
 // СР1: двое с планом 11 → 1 оплата ≈ 4,5 монеты
 const staff = [person({ id: 'a', name: 'Иванов Иван', shortName: 'Иванов И.', paymentPlan: 11 }), person({ id: 'b', name: 'Петров Пётр', shortName: 'Петров П.', paymentPlan: 11 })];
@@ -60,8 +61,32 @@ describe('комната (волна 2б)', () => {
 
 describe('платёжки', () => {
   test('счётчик за сегодня и границы', () => {
-    expect(paymentState(snap(), 'СР1')).toEqual({ today: 0, canAdd: true, canRemove: false, reason: null });
-    expect(paymentState(snap({ provisional: [{ date: '2026-12-10', group: 'СР1', count: 15 }] }), 'СР1')).toMatchObject({ canAdd: false, canRemove: true });
+    expect(paymentState(snap(), 'СР1')).toEqual({ today: 0, todayKop: 0, entries: [], canAdd: true, canRemove: false, reason: null });
+    expect(paymentState(snap({ provisional: [{ date: '2026-12-10', group: 'СР1', count: 15 }] }), 'СР1')).toMatchObject({ canAdd: false, canRemove: false });
+  });
+
+  test('paymentState: убрать можно только то, что в paymentEntries', () => {
+    const at = '2026-12-10T09:00:00+03:00';
+    const s = snap({
+      provisional: [{ date: '2026-12-10', group: 'СР1', count: 2 }, { date: '2026-12-10', group: 'СР2', count: 1 }],
+      money: [{ date: '2026-12-10', group: 'СР1', kop: 300 }, { date: '2026-12-09', group: 'СР1', kop: 999 }],
+      paymentEntries: [{ group: 'СР1', at, kop: 100 }, { group: 'СР2', at, kop: 7 }, { group: 'СР1', at, kop: 200 }],
+    });
+    expect(paymentState(s, 'СР1')).toEqual({ today: 2, todayKop: 300, entries: [100, 200], canAdd: true, canRemove: true, reason: null });
+    expect(paymentState({ ...s, paymentsImportedThrough: '2026-12-10' }, 'СР1')).toMatchObject({ canRemove: false, reason: 'Этот день уже загружен из файла' });
+  });
+
+  test('payKop: целой строкой и в пределах', () => {
+    expect(['0', '0,01', '10000000', '10000000,01', '12 500', '12.500'].map(payKop)).toEqual([null, 1, 1_000_000_000, null, null, null]);
+  });
+
+  test('todayText', () => {
+    const p = (today: number, todayKop: number, entries: number[]) => ({ today, todayKop, entries, canAdd: true, canRemove: entries.length > 0, reason: null });
+    expect(todayText(p(3, 2_440_000, [1_250_000, 890_000, 300_000]))).toBe('Сегодня: 12\u00a0500 · 8\u00a0900 · 3\u00a0000\u00a0₽');
+    expect(todayText(p(2, 2_140_000, []))).toBe('Сегодня: 2 платёжки на 21\u00a0400\u00a0₽');
+    expect(todayText(p(0, 0, []))).toBe('Сегодня платёжек ещё нет');
+    expect(todayText(p(2, 0, []))).toBe('Сегодня: 2 платёжки');
+    expect(todayText(p(4, 2_140_000, [300_000]))).toBe('Сегодня: 4 платёжки на 21\u00a0400\u00a0₽ · последняя 3\u00a0000\u00a0₽');
   });
 
   test('день уже загружен из файла', () => {
@@ -115,6 +140,46 @@ test('buy key carries color: тело запроса по ключу траты'
   expect(buyBody('gift:101', c, 'r3').body).toMatchObject({ shop: 'gift', item: 101, slot: null, employeeId: null });
   expect(buyBody('gift:101', c, 'r3').body).not.toHaveProperty('color');
   expect(buyBody('pay:1', c, 'r4')).toEqual({ action: 'addPayment', body: { group: 'СР1', groupPin: 'p', delta: 1, ref: 'r4' } });
+});
+
+test('buyBody: сумма в теле и в ключе', () => {
+  const c = { group: 'СР1' as const, groupPin: 'p', employee: '', memo: '' };
+  expect(buyBody('pay:1:125000', c, 'r4')).toEqual({ action: 'addPayment', body: { group: 'СР1', groupPin: 'p', delta: 1, amount: 125_000, ref: 'r4' } });
+  expect(buyBody('pay:-1', c, 'r5')).toEqual({ action: 'addPayment', body: { group: 'СР1', groupPin: 'p', delta: -1, ref: 'r5' } });
+});
+
+describe('карточки блока Снегурочек', () => {
+  test('treeCard: оплаты из плана на декабрь', () => {
+    const s = snap({ provisional: [{ date: '2026-12-10', group: 'СР1', count: 2 }] });
+    const f = facts(s);
+    expect(treeCard(f, 'СР1')).toEqual({ paid: 2, plan: 22, pct: f.groups['СР1'].wallet.percent });
+    expect(treeCard(f, 'СР1').pct).toBeCloseTo((2 / 22) * 100);
+  });
+
+  const money = [{ date: '2026-12-07', group: 'СР1' as const, kop: 1_000_000 }, { date: '2026-12-10', group: 'СР1' as const, kop: 250_000 }];
+  const at = (serverNow: string, over = {}) => snowCardText(snowCard(snap({ serverNow, money, snow: DEMO_SNOW, ...over }), 'СР1'));
+
+  test('snowCardText: идёт неделя с планом', () => {
+    expect(at('2026-12-10T10:00:00+03:00')).toEqual({
+      title: 'Снегурочка · неделя 1 (07.12–13.12)',
+      amount: '12\u00a0500\u00a0₽ из 345\u00a0678\u00a0₽',
+      pct: '3%',
+      candies: '🍬 3 конфеты',
+      note: 'до плана 333\u00a0178\u00a0₽',
+    });
+    expect(snowCard(snap({ money, snow: DEMO_SNOW }), 'СР1')).toMatchObject({ n: 1, phase: 'running', kop: 1_250_000, planKop: 34_567_800, candies: 3, leftKop: 33_317_800 });
+  });
+
+  test('snowCardText: план не задан, план выполнен, до игры, воскресенье в своей неделе, после игры', () => {
+    expect(at('2026-12-10T10:00:00+03:00', { snow: undefined })).toMatchObject({ amount: '12\u00a0500\u00a0₽', pct: '—', candies: '🍬 —', note: 'План недели ещё не задан' });
+    const big = [...money, { date: '2026-12-11', group: 'СР1' as const, kop: 40_000_000 }];
+    expect(at('2026-12-11T10:00:00+03:00', { money: big }).note).toBe('План недели выполнен!');
+    expect(at('2026-12-04T10:00:00+03:00')).toMatchObject({ title: 'Снегурочка · неделя 1 (07.12–13.12)', note: 'Игра начнётся 07.12' });
+    expect(snowCard(snap({ serverNow: '2026-12-04T10:00:00+03:00', money, snow: DEMO_SNOW }), 'СР1').kop).toBe(0);
+    expect(at('2026-12-13T12:00:00+03:00').note).toBe('до плана 333\u00a0178\u00a0₽');
+    expect(at('2026-12-26T12:00:00+03:00')).toMatchObject({ title: 'Снегурочка · неделя 3 (21.12–27.12)', note: 'до плана 345\u00a0678\u00a0₽' });
+    expect(at('2026-12-28T10:00:00+03:00')).toMatchObject({ title: 'Снегурочка · неделя 3 (21.12–27.12)', note: 'Игра окончена — спасибо!' });
+  });
 });
 
 describe('волна 2а: серия, редкая, игрушка дня', () => {
