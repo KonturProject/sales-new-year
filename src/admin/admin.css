@@ -349,6 +349,32 @@ th {
   color: var(--bad);
 }
 
+.snow-form {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.snow-form > button[type='submit'] {
+  justify-self: start;
+  padding: 0.55rem 2rem;
+}
+
+.snow-cell {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.snow-table input {
+  width: 9rem;
+  max-width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.snow-threshold input {
+  width: 4.5rem;
+}
+
 .pay-form > button[type='submit'] {
   justify-self: start;
   padding: 0.55rem 2rem;

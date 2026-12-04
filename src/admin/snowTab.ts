@@ -1,0 +1,99 @@
+import type { Snapshot } from '@/data/api';
+import { SNOW_WEEKS } from '@/engine/config';
+import { formatRub } from '@/engine/format';
+import { candies, type WeekKey } from '@/engine/snow';
+import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
+import type { AdminCtx } from './ctx';
+import { errorText, h } from './dom';
+import { snowBody, snowCells, snowFacts, WEEK_KEYS, type SnowCells } from './snow';
+import { THEME } from './theme';
+
+const short = (d: DateStr) => `${d.slice(8)}.${d.slice(5, 7)}`;
+
+/** «факт 123 456 ₽ · 35%» по сохранённому плану; без плана — только рубли. */
+function factText(kop: number, planKop: number | undefined): string {
+  const c = candies(kop, planKop);
+  return c ? `факт ${formatRub(kop)} · ${Math.floor(c.pct)}%` : `факт ${formatRub(kop)}`;
+}
+
+/** Вкладка «Снегурочки»: планы недель в рублях по группам и порог недели; под клеткой — факт недели. */
+export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
+  let snapshot = await ctx.snapshot();
+  const cells = snowCells(snapshot.snow);
+  const status = h('p', { role: 'status' });
+  const alert = h('p', { role: 'alert', class: 'bad' });
+
+  const planInputs = {} as Record<WeekKey, Record<GroupCode, HTMLInputElement>>;
+  const factLines = {} as Record<WeekKey, Record<GroupCode, HTMLElement>>;
+  for (const w of WEEK_KEYS) {
+    planInputs[w] = {} as Record<GroupCode, HTMLInputElement>;
+    factLines[w] = {} as Record<GroupCode, HTMLElement>;
+    for (const g of GROUPS) {
+      planInputs[w][g] = h('input', {
+        type: 'text', value: cells.plans[w][g], inputmode: 'decimal', autocomplete: 'off',
+        'data-snow-plan': `${w}:${g}`, 'aria-label': `Неделя ${w}, ${g}: план в рублях`,
+      });
+      factLines[w][g] = h('small', { class: 'muted', 'data-snow-fact': `${w}:${g}` });
+    }
+  }
+  const thresholdInputs = Object.fromEntries(WEEK_KEYS.map((w) => [w, h('input', {
+    type: 'text', value: cells.threshold[w], inputmode: 'numeric', autocomplete: 'off',
+    'data-snow-threshold': w, 'aria-label': `Порог недели ${w}, % плана`,
+  })])) as Record<WeekKey, HTMLInputElement>;
+
+  /** факты — по сохранённым планам из снимка */
+  const paintFacts = (s: Snapshot) => {
+    const facts = snowFacts(s);
+    for (const w of WEEK_KEYS) for (const g of GROUPS) factLines[w][g].textContent = factText(facts[w][g], s.snow?.plans[w]?.[g]);
+  };
+  paintFacts(snapshot);
+
+  const head = h('tr', {}, h('th', {}, 'Группа'), ...SNOW_WEEKS.map((wk) => h('th', {}, `Неделя ${wk.n} · ${short(wk.from)}–${short(wk.to)}`)));
+  const rows = GROUPS.map((g) => h(
+    'tr',
+    {},
+    h('th', {}, `${g} · ${THEME[g].species}`),
+    ...WEEK_KEYS.map((w) => h('td', {}, h('div', { class: 'snow-cell' }, planInputs[w][g], factLines[w][g]))),
+  ));
+  const thresholdRow = h('tr', { class: 'snow-threshold' }, h('th', {}, 'Порог, % плана'), ...WEEK_KEYS.map((w) => h('td', {}, thresholdInputs[w])));
+
+  const read = (): SnowCells => ({
+    plans: Object.fromEntries(WEEK_KEYS.map((w) => [w, Object.fromEntries(GROUPS.map((g) => [g, planInputs[w][g].value]))])) as SnowCells['plans'],
+    threshold: Object.fromEntries(WEEK_KEYS.map((w) => [w, thresholdInputs[w].value])) as SnowCells['threshold'],
+  });
+
+  const save = async () => {
+    status.textContent = '';
+    alert.textContent = '';
+    const body = snowBody(read());
+    if ('error' in body) {
+      alert.textContent = body.error;
+      return;
+    }
+    try {
+      await ctx.session.call('setSnow', body);
+      snapshot = await ctx.snapshot();
+      paintFacts(snapshot);
+      status.textContent = `Сохранено в ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
+    } catch (e) {
+      alert.textContent = errorText(e);
+    }
+  };
+
+  return h(
+    'form',
+    {
+      class: 'snow-form',
+      onsubmit: (e) => {
+        e.preventDefault();
+        void save();
+      },
+    },
+    h('h2', {}, 'Снегурочки на максималках — планы недели в рублях'),
+    h('p', { class: 'muted' }, '1% плана недели = 1 конфета. Пустая клетка — план не задан. Порог — сколько процентов плана нужно, чтобы бороться за победу. Суммы — целой строкой, без пробелов: 345678 или 345678,50.'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'bulk snow-table' }, h('thead', {}, head), h('tbody', {}, ...rows, thresholdRow))),
+    h('button', { type: 'submit' }, 'Сохранить'),
+    status,
+    alert,
+  );
+}

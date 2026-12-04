@@ -8,6 +8,7 @@ import { importTab } from './importTab';
 import { createNavLock } from './navLock';
 import { normsTab } from './normsTab';
 import { paymentsTab } from './payments';
+import { snowTab } from './snowTab';
 import { pinsTab } from './pins';
 import { purchasesTab } from './purchasesTab';
 import { createResultsFlow } from './resultsFlow';
@@ -93,6 +94,7 @@ function showWork(): void {
     tabs([
       { id: 'results', title: 'Итоги', render: () => resultsTab(ctx) },
       { id: 'payments', title: 'Оплаты', render: () => paymentsTab(ctx) },
+      { id: 'snow', title: 'Снегурочки', render: () => snowTab(ctx) },
       { id: 'import', title: 'Импорт', render: () => importTab(ctx) },
       { id: 'staff', title: 'Сотрудники', render: () => staffTab(ctx) },
       { id: 'norms', title: 'Нормы и календарь', render: () => normsTab(ctx) },

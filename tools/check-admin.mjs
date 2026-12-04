@@ -22,7 +22,7 @@ if (OUT) mkdirSync(OUT, { recursive: true });
 /** Слова «Питомцев», которых в админке площади быть не должно. Кроме загрузки штата: она принимает снимок той игры. */
 const PET_WORDS = /питом|кучк|аптечк|вылупл|яйц|скуча|погиб/i;
 const PETS_ALLOWED = /снимок «Питомцев»/gi;
-const TABS = ['results', 'payments', 'import', 'staff', 'norms', 'purchases', 'grinch', 'screen', 'finale', 'pins'];
+const TABS = ['results', 'payments', 'snow', 'import', 'staff', 'norms', 'purchases', 'grinch', 'screen', 'finale', 'pins'];
 const failures = [];
 
 const server = await createServer({ logLevel: 'error', server: { port: 0 } });
@@ -168,6 +168,28 @@ try {
     const top = await waitForText(page, '[data-pay-log] li', 'СР1');
     const diff = money.formatRub(1_250_000 - (beforeKop ?? 0));
     check(top.includes(`СР1 · +1 · ${diff} · координатор`), `журнал: ${top} (ждали разницу ${diff})`);
+  });
+
+  await scenario('Снегурочки: план и порог (непонятную сумму сохранить нельзя), факт недели с процентом', async ({ page, check, url }) => {
+    await login(page, url);
+    await openTab(page, 'snow');
+    const plan = page.locator('input[data-snow-plan="1:СР1"]');
+    const threshold = page.locator('input[data-snow-threshold="1"]');
+    await plan.fill('345 678');
+    await page.click('form.snow-form button[type="submit"]');
+    const refused = await waitForText(page, 'form.snow-form [role="alert"]', 'целой строкой');
+    check(refused.includes(`Неделя 1, СР1: ${money.RUB_HINT}`), `отказ: ${refused}`);
+    await plan.fill('345678');
+    await threshold.fill('60');
+    await page.click('form.snow-form button[type="submit"]');
+    await waitForText(page, 'form.snow-form [role="status"]', 'Сохранено');
+    await openTab(page, 'results');
+    await openTab(page, 'snow');
+    check(await page.locator('input[data-snow-plan="1:СР1"]').inputValue() === '345678', 'план не сохранился');
+    check(await page.locator('input[data-snow-threshold="1"]').inputValue() === '60', 'порог не сохранился');
+    const fact = await page.locator('[data-snow-fact="1:СР1"]').textContent();
+    const pct = Number(/· (\d+)%$/.exec(fact ?? '')?.[1]);
+    check(/^факт .+₽ · \d+%$/.test(fact ?? '') && pct > 0, `факт: ${fact}`);
   });
 
   await scenario('импорт оплат: бонус Академии 30 ₽ не засчитан, остальное загружено', async ({ page, check, url, mock }) => {
