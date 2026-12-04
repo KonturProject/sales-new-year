@@ -44,6 +44,9 @@ const MAX_BUYS_PER_DAY = 40;
 /** Платёжки РГ: сколько может стоять за день и сколько раз в день можно нажать. */
 const MAX_PAYMENTS_PER_DAY = 15;
 const MAX_PAYMENT_CLICKS = 40;
+/** Рубли в копейках: платёжка РГ — 1 коп.…10 млн ₽; рубли дня у координатора, строка импорта и план недели — до 1 млрд ₽. */
+const MAX_PAYMENT_KOP = 1000000000;
+const MAX_KOP = 100000000000;
 const CURRENCIES = ['coins', 'flakes', 'keys'];
 const GRANT_MAX = 500;
 const GRINCH_KINDS = ['steal', 'garland', 'return'];
@@ -68,11 +71,11 @@ const CORRECTIONS_MAX = 2000;
 /** Листы и колонки; первая строка — заголовок, данные с второй. */
 const SHEETS = {
   Payments: ['date', 'group', 'author', 'invoice'],
-  Provisional: ['date', 'group', 'count'],
+  Provisional: ['date', 'group', 'count', 'amount'],
   Funnel: ['employeeId', 'date', 'quality', 'long'],
   Staff: ['id', 'name', 'shortName', 'group', 'hireDate', 'fireDate', 'baseLevel', 'hiddenFromRating', 'transfers', 'hiddenReason', 'paymentPlan'],
   Absences: ['employeeId', 'kind', 'from', 'to'],
-  PaymentLog: ['id', 'at', 'date', 'group', 'delta', 'source', 'ref'],
+  PaymentLog: ['id', 'at', 'date', 'group', 'delta', 'source', 'ref', 'amount'],
   Purchases: ['id', 'at', 'date', 'group', 'shop', 'item', 'slot', 'employeeId', 'ref', 'cancelledAt', 'reason', 'note', 'color'],
   Grants: ['id', 'date', 'group', 'kind', 'delta', 'reason', 'ref'],
   Corrections: ['id', 'date', 'employeeId', 'kind', 'delta', 'base', 'ref'],
@@ -591,32 +594,73 @@ function groupLoginAction_(body, auth) {
   return { ok: true, group: auth.group, screenKey: screenKey_() || newScreenKey_() };
 }
 
-function provisionalOf_(rows, date, group) {
-  const row = rows.filter(function (r) {
+function provisionalRow_(rows, date, group) {
+  return rows.filter(function (r) {
     return r[0] === date && r[1] === group;
   })[0];
+}
+
+function provisionalOf_(rows, date, group) {
+  const row = provisionalRow_(rows, date, group);
   return row ? Number(row[2]) || 0 : 0;
 }
 
+/** Рубли дня группы в копейках; у листа до части 1 «Снегурочек» колонки нет — 0. */
+function provisionalKopOf_(rows, date, group) {
+  const row = provisionalRow_(rows, date, group);
+  return row ? Number(row[3]) || 0 : 0;
+}
+
 /**
- * Пишет число предварительных оплат группы за день и разницу — в журнал. Последняя платёжка (по ней просыпается Гринч)
- * двигается, только когда сумма филиала за сегодня превысила прежний максимум дня: «+1 и сразу −1» его не прогоняет.
+ * Стопка платёжек РГ за день по журналу: `+1` кладёт запись, `−1` снимает верхнюю. `lockedAfter` — номер последней
+ * правки координатора за этот день и группу (любой: и числа, и только рублей); записи с меньшим номером снять нельзя.
  */
-function writeProvisional_(date, group, count, source, ref) {
+function rgStack_(log, date, group) {
+  const entries = [];
+  let lockedAfter = 0;
+  log
+    .filter(function (r) {
+      return r[2] === date && r[3] === group;
+    })
+    .sort(function (a, b) {
+      return (Number(a[0]) || 0) - (Number(b[0]) || 0);
+    })
+    .forEach(function (r) {
+      if (r[5] === 'admin') lockedAfter = Math.max(lockedAfter, Number(r[0]) || 0);
+      else if (r[5] === 'rg' && Number(r[4]) > 0) entries.push(r);
+      else if (r[5] === 'rg' && Number(r[4]) < 0) entries.pop();
+    });
+  return { entries: entries, lockedAfter: lockedAfter };
+}
+
+/** Записи стопки, которые ещё можно снять: после последней правки координатора. */
+function removableEntries_(stack) {
+  return stack.entries.filter(function (r) {
+    return (Number(r[0]) || 0) > stack.lockedAfter;
+  });
+}
+
+/**
+ * Пишет число предварительных оплат группы за день и его рубли (копейки); разницы — в журнал, если изменилось число
+ * или рубли. Последняя платёжка (по ней просыпается Гринч) двигается, только когда сумма филиала за сегодня превысила
+ * прежний максимум дня: «+1 и сразу −1» его не прогоняет.
+ */
+function writeProvisional_(date, group, count, kop, source, ref) {
   const rows = readRows_('Provisional');
   const before = provisionalOf_(rows, date, group);
-  const row = rows.filter(function (r) {
-    return r[0] === date && r[1] === group;
-  })[0];
-  if (row) row[2] = String(count);
-  else rows.push([date, group, String(count)]);
+  const beforeKop = provisionalKopOf_(rows, date, group);
+  const row = provisionalRow_(rows, date, group);
+  if (row) {
+    row[2] = String(count);
+    row[3] = String(kop);
+  } else rows.push([date, group, String(count), String(kop)]);
   rows.sort(function (a, b) {
     return compare_(a[0], b[0]) || compare_(a[1], b[1]);
   });
   writeRows_('Provisional', rows);
-  if (count !== before) {
+  if (count !== before || kop !== beforeKop) {
     const log = readRows_('PaymentLog');
-    log.push([String(nextId_(log)), now_(), date, group, String(count - before), source, ref]);
+    log.push([String(nextId_(log)), now_(), date, group, String(count - before), source, ref, String(kop - beforeKop)]);
     writeRows_('PaymentLog', log);
   }
   const patch = {};
@@ -634,35 +678,57 @@ function writeProvisional_(date, group, count, source, ref) {
   return bump_(patch);
 }
 
+/** Правка дня координатором: число и, если пришли, рубли (копейки). Без `amount` рубли дня прежние; 0 оплат при рублях — нельзя. */
 function setProvisionalAction_(body) {
   const date = body.date;
   const group = body.group;
   if (!isDate_(date) || date > today_() || !isGroup_(group) || !isCount_(body.count)) fail_();
+  if (body.amount !== undefined && !isIntIn_(body.amount, 0, MAX_KOP)) fail_();
   const through = readSettings_().paymentsImportedThrough;
   if (through && date <= through) fail_();
-  return { ok: true, version: writeProvisional_(date, group, body.count, 'admin', '') };
+  const kop = body.amount !== undefined ? body.amount : provisionalKopOf_(readRows_('Provisional'), date, group);
+  if (body.count === 0 && kop > 0) fail_();
+  return { ok: true, version: writeProvisional_(date, group, body.count, kop, 'admin', '') };
 }
 
-/** Платёжка РГ: плюс или минус одна за сегодня. Утренний файл заменит. Повтор `ref` ничего не меняет. */
+/**
+ * Платёжка РГ за сегодня. `+1` — с суммой в копейках (старый кабинет без суммы — 0 ₽); `−1` снимает последнюю
+ * свою запись дня с её суммой, если после неё не было правки координатора. Утренний файл заменит. Повтор `ref`
+ * ничего не меняет.
+ */
 function addPaymentAction_(body, auth) {
   if (body.delta !== 1 && body.delta !== -1) fail_();
+  if (body.delta === 1 && body.amount !== undefined && !isIntIn_(body.amount, 1, MAX_PAYMENT_KOP)) fail_();
   const ref = ref_(body.ref);
   const group = auth.group;
   const date = today_();
   const settings = readSettings_();
-  const current = provisionalOf_(readRows_('Provisional'), date, group);
-  const mine = readRows_('PaymentLog').filter(function (r) {
+  const rows = readRows_('Provisional');
+  const current = provisionalOf_(rows, date, group);
+  const currentKop = provisionalKopOf_(rows, date, group);
+  const log = readRows_('PaymentLog');
+  const mine = log.filter(function (r) {
     return r[3] === group && r[5] === 'rg';
   });
-  if (mine.some(function (r) { return r[6] === ref; })) return { ok: true, version: currentVersion_(), count: current, duplicate: true };
+  if (mine.some(function (r) { return r[6] === ref; })) {
+    return { ok: true, version: currentVersion_(), count: current, kop: currentKop, duplicate: true };
+  }
   if (readFinale_(settings)) return { ok: false, error: 'finished' };
   if (settings.paymentsImportedThrough && date <= settings.paymentsImportedThrough) fail_();
+  let amount = body.delta === 1 && body.amount !== undefined ? body.amount : 0;
+  if (body.delta === -1) {
+    const stack = rgStack_(log, date, group);
+    const top = stack.entries[stack.entries.length - 1];
+    if (!top || (Number(top[0]) || 0) <= stack.lockedAfter) fail_();
+    amount = -(Number(top[7]) || 0);
+  }
   const count = current + body.delta;
+  const kop = currentKop + amount;
   const clicks = mine.filter(function (r) {
     return r[2] === date;
   }).length;
-  if (count < 0 || count > MAX_PAYMENTS_PER_DAY || clicks >= MAX_PAYMENT_CLICKS) fail_();
-  return { ok: true, version: writeProvisional_(date, group, count, 'rg', ref), count: count };
+  if (count < 0 || kop < 0 || count > MAX_PAYMENTS_PER_DAY || clicks >= MAX_PAYMENT_CLICKS) fail_();
+  return { ok: true, version: writeProvisional_(date, group, count, kop, 'rg', ref), count: count, kop: kop };
 }
 
 function importPaymentsAction_(body) {
@@ -859,7 +925,7 @@ function getPrivateAction_() {
     grantReasons[r[0]] = r[5];
   });
   const paymentLog = readRows_('PaymentLog').map(function (r) {
-    return { id: Number(r[0]) || 0, at: r[1], date: r[2], group: r[3], delta: Number(r[4]), source: r[5] };
+    return { id: Number(r[0]) || 0, at: r[1], date: r[2], group: r[3], delta: Number(r[4]), source: r[5], amount: Number(r[7]) || 0 };
   });
   return { ok: true, hiddenReasons: hiddenReasons, cancelReasons: cancelReasons, grantReasons: grantReasons, paymentLog: paymentLog };
 }
