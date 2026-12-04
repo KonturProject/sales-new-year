@@ -1,5 +1,6 @@
 import { THEME } from './theme';
 import { serverToday, type Snapshot } from '@/data/api';
+import { formatRub, parseRub, rubInput, RUB_HINT } from '@/engine/format';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { errorText, h, ruDate } from './dom';
@@ -14,40 +15,63 @@ export interface PaymentLogEntry {
   delta: number;
   /** `rg` — платёжка РГ, `admin` — координатор в админке */
   source: string;
+  /** разница рублей дня в копейках (со знаком); у записей до «Снегурочек» нет или 0 */
+  amount?: number;
 }
 
 const SOURCE_TITLE: Record<string, string> = { rg: 'РГ', admin: 'координатор' };
 
-/** Журнал за день, новые сверху: «09:05 · СР2 · +1 · РГ». */
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+
+/** Журнал за день, новые сверху: «09:05 · СР2 · +1 · 12 500 ₽ · РГ»; сумма — разница рублей дня, без суммы — не пишется. */
 export function paymentLogLines(log: PaymentLogEntry[], date: DateStr): string[] {
   return log
     .filter((e) => e.date === date)
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.id - a.id))
-    .map((e) => `${e.at.slice(11, 16)} · ${e.group} · ${e.delta > 0 ? '+' : '−'}${Math.abs(e.delta)} · ${SOURCE_TITLE[e.source] ?? 'другое'}`);
+    .map((e) => [e.at.slice(11, 16), e.group, signed(e.delta), e.amount ? formatRub(e.amount) : null, SOURCE_TITLE[e.source] ?? 'другое']
+      .filter((x) => x !== null).join(' · '));
 }
 
-/** Верхняя граница `setProvisional` на сервере (`MAX_COUNT` в Code.gs). */
+/** Верхние границы `setProvisional` на сервере (`MAX_COUNT`, `MAX_KOP` в Code.gs). */
 const MAX_COUNT = 10_000;
+const MAX_KOP = 100_000_000_000;
 
-/** Предварительные числа оплат на «сегодня» по часам сервера; где ничего не внесено — 0. */
-export function provisionalToday(s: Snapshot): Record<GroupCode, number> {
-  const today = serverToday(s);
-  const counts = Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
-  for (const p of s.provisional) if (p.date === today) counts[p.group] = p.count;
-  return counts;
+export interface DayEntry {
+  count: number;
+  /** рубли дня в копейках */
+  kop: number;
 }
 
-/** Из введённых строк — только изменённые группы с целым 0..10000; первое неверное значение останавливает всё. */
+/** Предварительные числа оплат и их рубли на «сегодня» по часам сервера; где ничего не внесено — 0. */
+export function provisionalToday(s: Snapshot): Record<GroupCode, DayEntry> {
+  const today = serverToday(s);
+  const out = Object.fromEntries(GROUPS.map((g) => [g, { count: 0, kop: 0 }])) as Record<GroupCode, DayEntry>;
+  for (const p of s.provisional) if (p.date === today) out[p.group].count = p.count;
+  for (const m of s.money ?? []) if (m.date === today) out[m.group].kop = m.kop;
+  return out;
+}
+
+/** Рубли из поля: пусто — 0, иначе только целой строкой (решение владельца 04.12); `null` — непонятно. */
+export const dayKop = (rub: string): number | null => (rub.trim() === '' ? 0 : parseRub(rub));
+
+/**
+ * Из введённых строк — только изменённые группы: число целое 0..10000, рубли целой строкой (пусто = 0 ₽),
+ * при 0 оплат — 0 ₽. Первое неверное значение останавливает всё.
+ */
 export function provisionalChanges(
-  current: Record<GroupCode, number>,
-  entered: Record<GroupCode, string>,
-): { changes: { group: GroupCode; count: number }[] } | { error: string } {
-  const changes: { group: GroupCode; count: number }[] = [];
+  current: Record<GroupCode, DayEntry>,
+  entered: Record<GroupCode, { count: string; rub: string }>,
+): { changes: ({ group: GroupCode } & DayEntry)[] } | { error: string } {
+  const changes: ({ group: GroupCode } & DayEntry)[] = [];
   for (const group of GROUPS) {
-    const text = entered[group].trim();
+    const text = entered[group].count.trim();
     if (!/^\d+$/.test(text) || Number(text) > MAX_COUNT) return { error: `${group}: введите целое число от 0 до ${MAX_COUNT}` };
     const count = Number(text);
-    if (count !== current[group]) changes.push({ group, count });
+    const kop = dayKop(entered[group].rub);
+    if (kop === null) return { error: `${group}: ${RUB_HINT}` };
+    if (kop > MAX_KOP) return { error: `${group}: сумма за день не больше ${formatRub(MAX_KOP)}` };
+    if (count === 0 && kop > 0) return { error: `${group}: при 0 оплат сумма должна быть 0 ₽` };
+    if (count !== current[group].count || kop !== current[group].kop) changes.push({ group, count, kop });
   }
   return { changes };
 }
@@ -66,13 +90,33 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
   const day = h('time', { 'data-today': today, datetime: today }, ruDate(today));
   const inputs = Object.fromEntries(
     GROUPS.map((g) => [g, h('input', {
-      type: 'number', min: 0, max: MAX_COUNT, step: 1, value: current[g], 'data-pay': g, required: true,
+      type: 'number', min: 0, max: MAX_COUNT, step: 1, value: current[g].count, 'data-pay': g, required: true,
       inputmode: 'numeric', 'aria-label': `${g}: оплат сегодня`, oninput: () => mark(),
     })]),
   ) as Record<GroupCode, HTMLInputElement>;
-  /** несохранённые числа подсвечены */
+  const rubs = Object.fromEntries(
+    GROUPS.map((g) => [g, h('input', {
+      type: 'text', value: rubInput(current[g].kop), 'data-pay-rub': g, inputmode: 'decimal', autocomplete: 'off',
+      'aria-label': `${g}: рублей за сегодня`, oninput: () => mark(),
+    })]),
+  ) as Record<GroupCode, HTMLInputElement>;
+  const hints = Object.fromEntries(GROUPS.map((g) => [g, h('small', { class: 'pay-hint', 'data-pay-hint': g, hidden: true }, RUB_HINT)])) as Record<GroupCode, HTMLElement>;
+  /** несохранённые числа и рубли подсвечены; непонятные рубли — красным, с подсказкой */
   const mark = () => {
-    for (const g of GROUPS) inputs[g].closest('.pay-card')?.classList.toggle('changed', inputs[g].value.trim() !== String(current[g]));
+    for (const g of GROUPS) {
+      const kop = dayKop(rubs[g].value);
+      const changed = inputs[g].value.trim() !== String(current[g].count) || kop !== current[g].kop;
+      inputs[g].closest('.pay-card')?.classList.toggle('changed', changed);
+      rubs[g].classList.toggle('bad', kop === null);
+      rubs[g].setAttribute('aria-invalid', String(kop === null));
+      hints[g].hidden = kop !== null;
+    }
+  };
+  const fill = () => {
+    for (const g of GROUPS) {
+      inputs[g].value = String(current[g].count);
+      rubs[g].value = rubInput(current[g].kop);
+    }
   };
   const step = (g: GroupCode, delta: number) => () => {
     inputs[g].value = String(Math.max(0, (Number(inputs[g].value) || 0) + delta));
@@ -89,6 +133,8 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
       inputs[g],
       h('button', { type: 'button', class: 'step', 'aria-label': `${g}: на одну больше`, onclick: step(g, 1) }, '+'),
     ),
+    h('label', { class: 'pay-rub' }, h('span', { class: 'muted' }, '₽ за день'), rubs[g]),
+    hints[g],
   );
 
   // журнал внесений за сегодня: кто (РГ или координатор) и когда сдвинул число группы
@@ -117,7 +163,7 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
       },
     },
     h('h2', {}, 'Оплаты за сегодня, ', day),
-    h('p', { class: 'muted' }, 'Сколько оплат у группы за сегодня — нарастающим итогом. РГ вносят свои платёжки сами, здесь их видно и можно поправить. Площадь на экране сразу пересчитает процент плана и монеты; утром файл оплат заменит эти числа точными.'),
+    h('p', { class: 'muted' }, 'Сколько оплат у группы за сегодня — нарастающим итогом. РГ вносят свои платёжки сами, здесь их видно и можно поправить. Площадь на экране сразу пересчитает процент плана и монеты; утром файл оплат заменит эти числа точными. Рубли — сумма платёжек дня; утром файл заменит и их. Сумму вносите целой строкой, без пробелов: 12500 или 12500,50.'),
     h('div', { class: 'pay-grid' }, ...GROUPS.map(card)),
     h('button', { type: 'submit' }, 'Сохранить'),
     status,
@@ -125,7 +171,7 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
   );
 
   async function save(): Promise<void> {
-    const entered = Object.fromEntries(GROUPS.map((g) => [g, inputs[g].value])) as Record<GroupCode, string>;
+    const entered = Object.fromEntries(GROUPS.map((g) => [g, { count: inputs[g].value, rub: rubs[g].value }])) as Record<GroupCode, { count: string; rub: string }>;
     const result = provisionalChanges(current, entered);
     if ('error' in result) {
       say(result.error, true);
@@ -143,7 +189,7 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
     if (serverToday(fresh) !== today) {
       today = serverToday(fresh);
       current = provisionalToday(fresh);
-      for (const g of GROUPS) inputs[g].value = String(current[g]);
+      fill();
       day.dateTime = today;
       day.dataset.today = today;
       day.textContent = ruDate(today);
@@ -158,8 +204,8 @@ export async function paymentsTab(ctx: AdminCtx): Promise<HTMLElement> {
     const saved: GroupCode[] = [];
     try {
       for (const c of result.changes) {
-        await ctx.session.call('setProvisional', { date: today, group: c.group, count: c.count });
-        current[c.group] = c.count;
+        await ctx.session.call('setProvisional', { date: today, group: c.group, count: c.count, amount: c.kop });
+        current[c.group] = { count: c.count, kop: c.kop };
         saved.push(c.group);
       }
       say(`Сохранено в ${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}: ${saved.join(', ')}`);

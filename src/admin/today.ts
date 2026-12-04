@@ -5,6 +5,7 @@ import { buildFacts, type Facts } from '@/data/facts';
 import { prevWorkingDay, workingDaysBetween } from '@/engine/calendar';
 import { TREE_SLOTS } from '@/engine/catalog';
 import type { Config } from '@/engine/config';
+import { snowWeekOf } from '@/engine/snow';
 import type { DateStr } from '@/engine/types';
 import { GROUPS } from '@/engine/types';
 import { dayLine } from '@/data/metrics';
@@ -35,7 +36,17 @@ export function todayTasks(s: Snapshot): TodayTask[] {
   tasks.push(s.paymentsImportedThrough && s.paymentsImportedThrough >= due
     ? { done: true, text: `Оплаты из файла по ${short(s.paymentsImportedThrough)}` }
     : { done: false, text: `Загрузите оплаты за ${short(due)} (Импорт)` });
+  const rub = unknownRubTask(s);
+  if (rub) tasks.push(rub);
   return tasks;
+}
+
+/** Дни недель Снегурочек, где у счетов из файла нет суммы (загружены до части 1): эти файлы нужно загрузить заново. */
+function unknownRubTask(s: Snapshot): TodayTask | null {
+  const unknown = [...new Set((s.money ?? []).filter((m) => (m.unknown ?? 0) > 0 && snowWeekOf(m.date) !== null).map((m) => m.date))].sort();
+  if (!unknown.length) return null;
+  const dates = unknown.slice(0, 5).map(short).join(', ') + (unknown.length > 5 ? '…' : '');
+  return { done: false, text: `Рубли не загружены за ${dates} — загрузите эти файлы оплат заново (Импорт)` };
 }
 
 /**

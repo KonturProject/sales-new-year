@@ -31,6 +31,7 @@ const { port } = server.httpServer.address();
 const base = `http://localhost:${port}/`;
 const browser = await chromium.launch({ executablePath: browserPath });
 const fx = await server.ssrLoadModule('/src/import/fixtures.ts');
+const money = await server.ssrLoadModule('/src/engine/format.ts');
 
 /** Свежий мок и контекст; ошибки консоли, страницы и сети становятся провалами сценария. */
 async function scenario(name, fn, viewport = { width: 1280, height: 800 }, mockOptions = {}) {
@@ -140,6 +141,33 @@ try {
     await page.click('details.pay-journal summary');
     const log = await waitForText(page, '[data-pay-log] li', 'СР1');
     check(/СР1 · \+2 · координатор/.test(log), `журнал: ${log}`);
+  });
+
+  await scenario('оплаты: рубли дня и журнал (непонятную сумму сохранить нельзя)', async ({ page, check, url }) => {
+    await login(page, url);
+    await openTab(page, 'payments');
+    const count = page.locator('input[data-pay="СР1"]');
+    const rub = page.locator('input[data-pay-rub="СР1"]');
+    const beforeCount = Number(await count.inputValue());
+    const beforeKop = money.parseRub(await rub.inputValue());
+    check(beforeKop !== null, `рубли в поле: ${await rub.inputValue()}`);
+    await rub.fill('12 500');
+    check(await page.locator('[data-pay-hint="СР1"]').isVisible(), 'нет подсказки у непонятной суммы');
+    await page.click('form.pay-form button[type="submit"]');
+    const refused = await waitForText(page, 'form.pay-form [role="status"]', 'целой строкой');
+    check(refused.includes(`СР1: ${money.RUB_HINT}`), `отказ: ${refused}`);
+    await count.fill(String(beforeCount + 1));
+    await rub.fill('12500');
+    await page.click('form.pay-form button[type="submit"]');
+    const status = await waitForText(page, 'form.pay-form [role="status"]', 'Сохранено');
+    check(status.includes('СР1'), `статус: ${status}`);
+    await openTab(page, 'results');
+    await openTab(page, 'payments');
+    check(await page.locator('input[data-pay-rub="СР1"]').inputValue() === '12500', 'рубли не сохранились');
+    await page.click('details.pay-journal summary');
+    const top = await waitForText(page, '[data-pay-log] li', 'СР1');
+    const diff = money.formatRub(1_250_000 - (beforeKop ?? 0));
+    check(top.includes(`СР1 · +1 · ${diff} · координатор`), `журнал: ${top} (ждали разницу ${diff})`);
   });
 
   await scenario('импорт оплат: бонус Академии 30 ₽ не засчитан, остальное загружено', async ({ page, check, url, mock }) => {

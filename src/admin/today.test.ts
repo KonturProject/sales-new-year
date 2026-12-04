@@ -39,6 +39,27 @@ const person = (id: string, o: Partial<Employee> = {}): Employee => ({
   id, name: id, shortName: id, group: 'СР1', hireDate: null, fireDate: null, baseLevel: 'experienced', hiddenFromRating: false, transfers: [], ...o,
 });
 
+describe('todayTasks: рубли задним числом', () => {
+  const done = { funnelThrough: '2026-12-09', paymentsImportedThrough: '2026-12-09', serverNow: '2026-12-10T10:00:00+03:00' };
+  const unknownOn = (date: string) => ({ date, group: 'СР1' as const, kop: 0, unknown: 2 });
+
+  test('todayTasks: рубли не загружены — задача перезалить файлы', () => {
+    const s = snap({ staff: [person('a')], ...done, money: [unknownOn('2026-12-03'), unknownOn('2026-12-07'), unknownOn('2026-12-08'), { ...unknownOn('2026-12-08'), group: 'СР5' }] });
+    expect(todayTasks(s)).toContainEqual({ done: false, text: 'Рубли не загружены за 07.12, 08.12 — загрузите эти файлы оплат заново (Импорт)' });
+  });
+
+  test('больше пяти дней — первые пять и «…»', () => {
+    const days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14'];
+    const s = snap({ staff: [person('a')], ...done, money: days.map(unknownOn) });
+    expect(todayTasks(s)).toContainEqual({ done: false, text: 'Рубли не загружены за 07.12, 08.12, 09.12, 10.12, 11.12… — загрузите эти файлы оплат заново (Импорт)' });
+  });
+
+  test('без unknown задачи нет', () => {
+    const s = snap({ staff: [person('a')], ...done, money: [{ date: '2026-12-08', group: 'СР1', kop: 100 }] });
+    expect(todayTasks(s).some((t) => t.text.startsWith('Рубли'))).toBe(false);
+  });
+});
+
 describe('todayTasks: что сделать сегодня', () => {
   test('первый день, штата нет: загрузить воронку — из неё добавится штат; файлов за «вчера» ещё не ждём', () => {
     expect(todayTasks(snap({ serverNow: '2026-12-01T09:00:00+03:00' }))).toEqual([

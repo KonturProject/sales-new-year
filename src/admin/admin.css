@@ -324,6 +324,31 @@ th {
   padding: 0;
 }
 
+.pay-rub {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.pay-rub input {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-rub input.bad {
+  border-color: var(--bad);
+  outline-color: var(--bad);
+}
+
+.pay-hint {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--bad);
+}
+
 .pay-form > button[type='submit'] {
   justify-self: start;
   padding: 0.55rem 2rem;
