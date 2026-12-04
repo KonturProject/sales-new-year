@@ -23,6 +23,14 @@ describe('мок площади', () => {
     expect(new Set(s.purchases.map((p) => p.date)).size).toBeGreaterThan(3);
   });
 
+  test('рубли и планы Снегурочек: money за 09.12 и сегодня, план недели 1', async () => {
+    const s = await get();
+    expect(s.money.some((m) => m.date === '2026-12-09' && m.kop > 0)).toBe(true);
+    expect(s.money.some((m) => m.date === '2026-12-10' && m.kop > 0)).toBe(true);
+    expect(s.money.some((m) => 'unknown' in m)).toBe(false);
+    expect(s.snow.plans['1'].СР1).toBe(34_567_800);
+  });
+
   test('без ключа снимка нет', async () => {
     expect(await fetch(mock.url).then((r) => r.json())).toEqual({ ok: false, error: 'key' });
   });

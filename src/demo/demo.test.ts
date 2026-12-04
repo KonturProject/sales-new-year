@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { buildFacts, grinchOf } from '@/data/facts';
 import { GROUPS } from '@/engine/types';
-import { DEMOS, demoSnapshot } from './demo';
+import { DEMO_SNOW, DEMOS, demoKop, demoSnapshot } from './demo';
 
 describe('демо-снимки', () => {
   test('у каждого демо свой день и «сейчас»', () => {
@@ -45,6 +45,34 @@ describe('демо-снимки', () => {
 
   test('финал проведён по 29.12', () => {
     expect(demoSnapshot('finale').finale?.cutoff).toBe('2026-12-29');
+  });
+
+  test('demoKop: целые рубли от 5 000 до 45 000, одинаково для одного ключа', () => {
+    const keys = Array.from({ length: 200 }, (_, i) => `D-${i}`);
+    for (const k of keys) {
+      const kop = demoKop(k);
+      expect(kop % 100, k).toBe(0);
+      expect(kop, k).toBeGreaterThanOrEqual(500_000);
+      expect(kop, k).toBeLessThanOrEqual(4_500_000);
+      expect(demoKop(k)).toBe(kop);
+    }
+    expect(new Set(keys.map(demoKop)).size).toBeGreaterThan(100);
+  });
+
+  test('middle: рубли дня = сумма demoKop счетов дня; сегодня — предварительные с суммами; snow = DEMO_SNOW', () => {
+    const s = demoSnapshot('middle');
+    const day = s.payments.filter((p) => p.date === '2026-12-09' && p.group === 'СР3');
+    expect(day.length).toBeGreaterThan(0);
+    expect(s.money?.find((m) => m.date === '2026-12-09' && m.group === 'СР3')?.kop).toBe(day.reduce((sum, p) => sum + demoKop(p.invoice), 0));
+    expect(s.provisional.length).toBeGreaterThan(0);
+    for (const p of s.provisional) {
+      const entries = (s.paymentEntries ?? []).filter((e) => e.group === p.group);
+      expect(entries, p.group).toHaveLength(p.count);
+      expect(s.money?.find((m) => m.date === p.date && m.group === p.group)?.kop, p.group).toBe(entries.reduce((sum, e) => sum + e.kop, 0));
+    }
+    expect(s.snow).toEqual(DEMO_SNOW);
+    expect(DEMO_SNOW.plans['1'].СР1).toBe(34_567_800);
+    expect(DEMO_SNOW.threshold).toEqual({ 1: 50, 2: null, 3: null });
   });
 
   test('пустое демо — без штата', () => {

@@ -25,6 +25,16 @@ describe('монеты', () => {
     expect(g.wallet.coins).toBe(18);
   });
 
+  test('paid — оплаты группы с начала игры по дату', () => {
+    const s = base({
+      payments: [pay('2026-12-09', 'Иванов Иван', '1'), pay('2026-12-09', 'Петров Пётр', '2'), pay('2026-11-30', 'Иванов Иван', '0')],
+      paymentsImportedThrough: '2026-12-09',
+      provisional: [{ date: '2026-12-10', group: 'СР1', count: 3 }, { date: '2026-12-11', group: 'СР1', count: 4 }],
+    });
+    expect(buildFacts(s, '2026-12-10').groups['СР1'].paid).toBe(5);
+    expect(buildFacts(s, '2026-12-10').groups['СР5'].paid).toBe(0);
+  });
+
   test('оплаты ноября не считаются', () => {
     const s = base({ payments: [pay('2026-11-30', 'Иванов Иван', '1')], paymentsImportedThrough: '2026-11-30' });
     expect(buildFacts(s, '2026-12-01').groups['СР1'].wallet.coins).toBe(0);

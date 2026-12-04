@@ -15,8 +15,11 @@ function must(result, what) {
   return result;
 }
 
-/** Кладёт демо в сервер его же действиями; покупки — прямо в лист, чтобы у них были свои даты и время. */
-function seed(backend, s) {
+/**
+ * Кладёт демо в сервер его же действиями; покупки — прямо в лист, чтобы у них были свои даты и время. Суммы счетов —
+ * `demoKop(номер)`, рубли сегодняшних платёжек — из `money` демо, планы Снегурочек — выдуманные `snow` демо.
+ */
+function seed(backend, s, demoKop) {
   const as = (body) => ({ pin: MOCK_ADMIN_PIN, ...body });
   if (!s.staff.length) return;
   must(backend.post(as({ action: 'setStaff', staff: s.staff.map((e) => ({ name: e.name, shortName: e.shortName, group: e.group, baseLevel: e.baseLevel, paymentPlan: e.paymentPlan })) })), 'загрузить штат');
@@ -24,9 +27,13 @@ function seed(backend, s) {
   const through = s.paymentsImportedThrough;
   if (through) {
     must(backend.post(as({ action: 'importFunnel', through, rows: s.funnel.map((r) => ({ name: nameById[r.employeeId], date: r.date, quality: r.quality, long: r.long })) })), 'загрузить воронку');
-    must(backend.post(as({ action: 'importPayments', from: '2026-12-01', to: through, rows: s.payments })), 'загрузить оплаты');
+    must(backend.post(as({ action: 'importPayments', from: '2026-12-01', to: through, rows: s.payments.map((p) => ({ ...p, amount: demoKop(p.invoice) })) })), 'загрузить оплаты');
   }
-  for (const p of s.provisional) must(backend.post(as({ action: 'setProvisional', date: p.date, group: p.group, count: p.count })), 'внести платёжки');
+  for (const p of s.provisional) {
+    const amount = (s.money ?? []).find((m) => m.date === p.date && m.group === p.group)?.kop ?? 0;
+    must(backend.post(as({ action: 'setProvisional', date: p.date, group: p.group, count: p.count, amount })), 'внести платёжки');
+  }
+  if (s.snow) must(backend.post(as({ action: 'setSnow', plans: s.snow.plans, threshold: s.snow.threshold })), 'задать планы Снегурочек');
   const idByName = Object.fromEntries(backend.get({}).staff.map((e) => [e.name, e.id]));
   backend.run('writeRows_', 'Purchases', s.purchases.map((p) => [
     String(p.id), p.at, p.date, p.group, p.shop, String(p.item), p.slot === null ? '' : String(p.slot),
@@ -50,8 +57,11 @@ function readBody(req) {
 export async function startMockBackend({ port = 8788, demo = 'middle', realClock = true, extraPurchases = [] } = {}) {
   const vite = await createVite({ logLevel: 'error', appType: 'custom', server: { middlewareMode: true } });
   let snapshot;
+  let demoKop;
   try {
-    snapshot = (await vite.ssrLoadModule('/src/demo/demo.ts')).demoSnapshot(demo);
+    const module = await vite.ssrLoadModule('/src/demo/demo.ts');
+    demoKop = module.demoKop;
+    snapshot = module.demoSnapshot(demo);
     const last = Math.max(0, ...snapshot.purchases.map((p) => p.id));
     snapshot.purchases.push(...extraPurchases.map((p, i) => ({ employeeId: null, slot: null, cancelledAt: null, at: snapshot.serverNow, date: snapshot.serverNow.slice(0, 10), ...p, id: last + 1 + i })));
   } finally {
@@ -59,7 +69,7 @@ export async function startMockBackend({ port = 8788, demo = 'middle', realClock
   }
   const startAt = Date.parse(snapshot.serverNow);
   const backend = loadBackend({ adminPin: MOCK_ADMIN_PIN, startAt, realClock: false });
-  seed(backend, snapshot);
+  seed(backend, snapshot, demoKop);
   const { groupPins } = must(backend.post({ action: 'setGroupPins', pin: MOCK_ADMIN_PIN }), 'выпустить PIN групп');
   // дальше часы мока идут вместе с настоящими, начиная с «сейчас» демо
   const started = Date.now();

@@ -2,6 +2,7 @@ import type { FunnelDay } from '@/engine/evaluate';
 import type { GrinchCommand, GrinchSettings } from '@/engine/grinch';
 import type { Purchase } from '@/engine/purchase';
 import type { Currency } from '@/engine/catalog';
+import type { MoneyDay, SnowSettings } from '@/engine/snow';
 import type { Absence, Employee } from '@/engine/staff';
 import type { DateStr, GroupCode, Level } from '@/engine/types';
 import type { PaymentFact } from '@/import/payments';
@@ -34,7 +35,14 @@ export interface ConfigChange {
   config: SnapshotConfig;
 }
 
-/** Снимок фактов по ключу экрана (без сумм, хешей, PIN и причин). */
+/** Сегодняшняя платёжка РГ, которую ещё можно убрать («Убрать последнюю»); `kop` — её сумма. */
+export interface PaymentEntry {
+  group: GroupCode;
+  at: string;
+  kop: number;
+}
+
+/** Снимок фактов по ключу экрана (без сумм отдельных счетов, хешей, PIN и причин). */
 export interface Snapshot {
   version: number;
   serverNow: string;
@@ -62,6 +70,12 @@ export interface Snapshot {
   show?: ShowConfig;
   /** команды экрану за последние 10 минут */
   commands: ScreenCommand[];
+  /** планы и пороги недель «Снегурочек» (часть 1); у сервера без них поля нет */
+  snow?: SnowSettings;
+  /** рубли по дню и группе (копейки): файл и предварительные */
+  money?: MoneyDay[];
+  /** сегодняшние платёжки РГ, которые можно убрать, по всем группам */
+  paymentEntries?: PaymentEntry[];
 }
 
 export interface ScreenCommand {

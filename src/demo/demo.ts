@@ -7,6 +7,7 @@ import { wallet } from '@/engine/coins';
 import type { FunnelDay } from '@/engine/evaluate';
 import { groupNorms, groupPlan } from '@/engine/evaluate';
 import type { Purchase } from '@/engine/purchase';
+import type { MoneyDay, SnowSettings } from '@/engine/snow';
 import type { Employee } from '@/engine/staff';
 import { treeState } from '@/engine/tree';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
@@ -37,6 +38,20 @@ function random(seed: number) {
   };
 }
 const iso = (d: DateStr, hhmm: string) => `${d}T${hhmm}:00+03:00`;
+
+/** Сумма счёта демо: целые рубли от 5 000 до 45 000, по ключу всегда одна и та же (FNV-1a). */
+export function demoKop(key: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193) >>> 0;
+  return (5000 + (h % 40001)) * 100;
+}
+
+/** Выдуманный план недели у всех групп (345 678 ₽) и порог первой недели 50 %; настоящие планы — только в админке. */
+export const DEMO_SNOW: SnowSettings = {
+  plans: Object.fromEntries((['1', '2', '3'] as const).map((w) => [w, Object.fromEntries(GROUPS.map((g) => [g, 34_567_800]))])) as SnowSettings['plans'],
+  threshold: { 1: 50, 2: null, 3: null },
+  closed: {},
+};
 
 export function demoSnapshot(name: DemoName): Snapshot {
   const now = iso(NOW[name].slice(0, 10), NOW[name].slice(11));
@@ -80,9 +95,22 @@ export function demoSnapshot(name: DemoName): Snapshot {
     long: Math.round(1.5 * (0.8 + rnd() * 0.9)),
   })));
 
+  // рубли: сумма demoKop счетов дня; сегодня — по записи на каждую предварительную платёжку
+  const paymentEntries = provisional.flatMap((p) => Array.from({ length: p.count }, (_, i) => ({ group: p.group, at: iso(today, '15:10'), kop: demoKop(`${p.group}-${i}`) })));
+  const kopByDay = new Map<string, MoneyDay>();
+  const add = (date: DateStr, group: GroupCode, kop: number) => {
+    const m = kopByDay.get(`${date}|${group}`) ?? { date, group, kop: 0 };
+    m.kop += kop;
+    kopByDay.set(`${date}|${group}`, m);
+  };
+  for (const p of payments) add(p.date, p.group, demoKop(p.invoice));
+  for (const e of paymentEntries) add(today, e.group, e.kop);
+  const money = [...kopByDay.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)));
+
   const snap: Snapshot = {
     ...base, staff, payments, provisional, funnel,
     funnelThrough: official.at(-1) ?? null, paymentsImportedThrough: official.at(-1) ?? null,
+    snow: DEMO_SNOW, money, paymentEntries,
   };
   snap.purchases = retime(shop(snap, days, rnd), now);
   if (name === 'grinch') snap.lastPaymentAt = iso(today, '10:30');

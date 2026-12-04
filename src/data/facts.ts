@@ -22,6 +22,8 @@ export interface GroupView {
   house: HouseState;
   /** план оплат на игру, в сотых */
   gameCents: number;
+  /** оплаты группы с начала игры по дату расчёта, после правок */
+  paid: number;
 }
 
 export interface Facts {
@@ -204,7 +206,7 @@ function compute(s: Snapshot, asOf: DateStr): Facts {
     const granted = { ...ZERO };
     for (const g of s.grants ?? []) if (g.group === group && g.date <= asOf) granted[g.kind] += g.delta;
     const spent = spentOf(group, purchases);
-    groups[group] = { wallet: w, spent, balance: balances(w, spent, granted), house: houseState(group, purchases), gameCents };
+    groups[group] = { wallet: w, spent, balance: balances(w, spent, granted), house: houseState(group, purchases), gameCents, paid };
     paidAll += paid;
     centsAll += gameCents;
   }
