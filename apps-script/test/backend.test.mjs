@@ -187,16 +187,25 @@ describe('GET', () => {
       show: { on: true, rooms: true, shop: true, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 },
       commands: [],
       corrections: [],
+      snow: { plans: { 1: {}, 2: {}, 3: {} }, threshold: { 1: null, 2: null, 3: null }, closed: {} },
+      money: [],
+      paymentEntries: [],
     });
   });
 
-  test('в снимке нет хешей, солей, PIN и сумм', () => {
+  test('в снимке нет хешей, солей, PIN и сумм отдельных счетов', () => {
     const { b } = withStaff();
     const { groupPins } = admin(b, 'setGroupPins');
     admin(b, 'changePin', { newPin: '7777' });
-    b.post({ action: 'importPayments', pin: '7777', from: '2026-12-09', to: '2026-12-10', rows: [pay('2026-12-09', 'СР1', 'Иванов Иван', 'A-1')] });
-    const raw = JSON.stringify(b.get());
+    const rows = [{ ...pay('2026-12-09', 'СР1', 'Иванов Иван', 'A-1'), amount: 100_001 }, { ...pay('2026-12-09', 'СР1', 'Петров Пётр', 'A-2'), amount: 200_002 }];
+    expect(b.post({ action: 'importPayments', pin: '7777', from: '2026-12-09', to: '2026-12-10', rows }).ok).toBe(true);
+    const snap = b.get();
+    const raw = JSON.stringify(snap);
     expect(raw).not.toMatch(/hash|salt|pin|amount/i);
+    expect(raw).toContain('300003');
+    expect(raw).not.toContain('100001');
+    expect(raw).not.toContain('200002');
+    expect(snap.payments.map((p) => Object.keys(p).sort())).toEqual([['author', 'date', 'group', 'invoice'], ['author', 'date', 'group', 'invoice']]);
     expect(b.props.size).toBeGreaterThan(0);
     for (const [key, value] of b.props) {
       if (key === 'SPREADSHEET_ID') continue;

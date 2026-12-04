@@ -47,6 +47,9 @@ const MAX_PAYMENT_CLICKS = 40;
 /** Рубли в копейках: платёжка РГ — 1 коп.…10 млн ₽; рубли дня у координатора, строка импорта и план недели — до 1 млрд ₽. */
 const MAX_PAYMENT_KOP = 1000000000;
 const MAX_KOP = 100000000000;
+/** Недели «Снегурочек на максималках» и предел порога недели, %. */
+const SNOW_WEEK_KEYS = ['1', '2', '3'];
+const SNOW_THRESHOLD_MAX = 300;
 const CURRENCIES = ['coins', 'flakes', 'keys'];
 const GRANT_MAX = 500;
 const GRINCH_KINDS = ['steal', 'garland', 'return'];
@@ -70,7 +73,7 @@ const CORRECTIONS_MAX = 2000;
 
 /** Листы и колонки; первая строка — заголовок, данные с второй. */
 const SHEETS = {
-  Payments: ['date', 'group', 'author', 'invoice'],
+  Payments: ['date', 'group', 'author', 'invoice', 'amount'],
   Provisional: ['date', 'group', 'count', 'amount'],
   Funnel: ['employeeId', 'date', 'quality', 'long'],
   Staff: ['id', 'name', 'shortName', 'group', 'hireDate', 'fireDate', 'baseLevel', 'hiddenFromRating', 'transfers', 'hiddenReason', 'paymentPlan'],
@@ -410,6 +413,115 @@ function readFinale_(settings) {
   return f && isDate_(f.cutoff) ? { cutoff: f.cutoff, at: String(f.at) } : null;
 }
 
+/** Планы недель Снегурочек (копейки по группам) и пороги (%): у каждой недели свой ключ, незаданное выброшено. */
+function readSnow_(settings) {
+  const s = parseJson_(settings.snow, {});
+  const plans = {};
+  const threshold = {};
+  SNOW_WEEK_KEYS.forEach(function (w) {
+    const week = isPlainObject_(s.plans) && isPlainObject_(s.plans[w]) ? s.plans[w] : {};
+    plans[w] = {};
+    GROUPS.forEach(function (g) {
+      if (isIntIn_(week[g], 0, MAX_KOP)) plans[w][g] = week[g];
+    });
+    const th = isPlainObject_(s.threshold) ? s.threshold[w] : null;
+    threshold[w] = isIntIn_(th, 0, SNOW_THRESHOLD_MAX) ? th : null;
+  });
+  return { plans: plans, threshold: threshold, closed: isPlainObject_(s.closed) ? s.closed : {} };
+}
+
+/** Объект «неделя → значение» из запроса: только известные недели, значение проверяет `check`; нет поля — пусто. */
+function snowWeeks_(v, check) {
+  if (v === undefined) return {};
+  if (!isPlainObject_(v)) fail_();
+  const out = {};
+  Object.keys(v).forEach(function (w) {
+    if (SNOW_WEEK_KEYS.indexOf(w) < 0) fail_();
+    out[w] = check(v[w]);
+  });
+  return out;
+}
+
+/** Планы и пороги недель целиком заменяются присланными; замороженные итоги (`closed`, часть 3) не трогаются. */
+function setSnowAction_(body) {
+  const plans = snowWeeks_(body.plans, function (week) {
+    if (!isPlainObject_(week)) fail_();
+    const out = {};
+    Object.keys(week).forEach(function (g) {
+      if (!isGroup_(g)) fail_();
+      if (week[g] === null) return;
+      if (!isIntIn_(week[g], 0, MAX_KOP)) fail_();
+      out[g] = week[g];
+    });
+    return out;
+  });
+  const threshold = snowWeeks_(body.threshold, function (v) {
+    if (v !== null && !isIntIn_(v, 0, SNOW_THRESHOLD_MAX)) fail_();
+    return v;
+  });
+  const closed = readSnow_(readSettings_()).closed;
+  return { ok: true, version: bump_({ snow: JSON.stringify({ plans: plans, threshold: threshold, closed: closed }) }) };
+}
+
+/**
+ * Рубли по дню и группе (копейки): сумма известных сумм счетов из файла и `unknown` — число счетов без суммы; для пар
+ * без счетов в файле — рубли предварительных чисел. Пустые дни не отдаются. Сумм отдельных счетов здесь нет.
+ */
+function readMoney_(payments, provisional) {
+  const byKey = {};
+  const keys = [];
+  const at = function (date, group) {
+    const key = date + '|' + group;
+    if (!byKey[key]) {
+      byKey[key] = { date: date, group: group, kop: 0, unknown: 0 };
+      keys.push(key);
+    }
+    return byKey[key];
+  };
+  payments.forEach(function (r) {
+    const m = at(r[0], r[1]);
+    if (r[4] === '') m.unknown++;
+    else m.kop += Number(r[4]) || 0;
+  });
+  provisional.forEach(function (r) {
+    if (byKey[r[0] + '|' + r[1]]) return;
+    at(r[0], r[1]).kop = Number(r[3]) || 0;
+  });
+  return keys
+    .map(function (k) {
+      return byKey[k];
+    })
+    .filter(function (m) {
+      return m.kop !== 0 || m.unknown > 0;
+    })
+    .sort(function (a, b) {
+      return compare_(a.date, b.date) || GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group);
+    })
+    .map(function (m) {
+      const out = { date: m.date, group: m.group, kop: m.kop };
+      if (m.unknown > 0) out.unknown = m.unknown;
+      return out;
+    });
+}
+
+/** Сегодняшние записи РГ, которые ещё можно убрать («Убрать последнюю»), по всем группам; без номера и `ref`. */
+function readPaymentEntries_(log) {
+  const date = today_();
+  const rows = [];
+  GROUPS.forEach(function (g) {
+    removableEntries_(rgStack_(log, date, g)).forEach(function (r) {
+      rows.push(r);
+    });
+  });
+  return rows
+    .sort(function (a, b) {
+      return (Number(a[0]) || 0) - (Number(b[0]) || 0);
+    })
+    .map(function (r) {
+      return { group: r[3], at: r[1], kop: Number(r[7]) || 0 };
+    });
+}
+
 /** Текст админа в ячейке: не пустой, не длинный и не формула. */
 function reason_(v) {
   if (typeof v !== 'string') fail_();
@@ -738,12 +850,14 @@ function importPaymentsAction_(body) {
   if (!Array.isArray(body.rows)) fail_();
   // Форма строки проверяется у всех (мусор отклоняет файл), а выгрузка «хвостом» (сегодня, прошлый месяц) не ломает
   // импорт: строки вне периода отбрасываются и считаются в ignored.
+  // Сумма счёта (копейки) — по желанию: без неё клетка пустая, «сумма неизвестна» (выгрузки до части 1 «Снегурочек»).
   const valid = body.rows.map(function (r) {
     const ok =
       r && typeof r === 'object' && isDate_(r.date) && isGroup_(r.group) &&
-      typeof r.author === 'string' && typeof r.invoice === 'string' && r.invoice.trim() !== '';
+      typeof r.author === 'string' && typeof r.invoice === 'string' && r.invoice.trim() !== '' &&
+      (r.amount === undefined || isIntIn_(r.amount, 0, MAX_KOP));
     if (!ok) fail_();
-    return [r.date, r.group, r.author.trim(), r.invoice.trim()];
+    return [r.date, r.group, r.author.trim(), r.invoice.trim(), r.amount === undefined ? '' : String(r.amount)];
   });
   const added = valid.filter(function (r) {
     return r[0] >= from && r[0] <= to;
@@ -1361,6 +1475,7 @@ const ACTIONS_ = {
   setGroupPins: { who: 'admin', run: setGroupPinsAction_ },
   groupLogin: { who: 'group', run: groupLoginAction_ },
   setProvisional: { who: 'admin', run: setProvisionalAction_ },
+  setSnow: { who: 'admin', run: setSnowAction_ },
   importPayments: { who: 'admin', run: importPaymentsAction_ },
   importFunnel: { who: 'admin', run: importFunnelAction_ },
   setStaff: { who: 'admin', run: setStaffAction_ },
@@ -1422,8 +1537,9 @@ function doPost(e) {
 }
 
 /**
- * Снимок по ключу экрана (`?k=`): ФИО и группы, оплаты, воронка, отсутствия, покупки, выдачи, правки фактов, Гринч, финал.
- * Сумм, хешей, PIN, ключа, причин и журнала внесений в нём нет. `?since=<версия>` при той же версии отдаёт
+ * Снимок по ключу экрана (`?k=`): ФИО и группы, оплаты, воронка, отсутствия, покупки, выдачи, правки фактов, Гринч, финал,
+ * планы Снегурочек. Сумм отдельных счетов, хешей, PIN, ключа, причин и журнала в нём нет; рубли — итоги дня группы
+ * (`money`) и сегодняшние записи РГ, которые можно убрать (`paymentEntries`). `?since=<версия>` при той же версии отдаёт
  * {unchanged, version, serverNow}: «сейчас» нужно клиенту для часов площади.
  */
 function doGet(e) {
@@ -1437,6 +1553,8 @@ function doGet(e) {
     const since = params.since;
     const serverNow = now_();
     if (typeof since === 'string' && /^\d+$/.test(since) && Number(since) === version) return jsonResponse_({ ok: true, unchanged: true, version: version, serverNow: serverNow });
+    const paymentRows = readRows_('Payments');
+    const provisionalRows = readRows_('Provisional');
     return jsonResponse_({
       ok: true,
       version: version,
@@ -1447,10 +1565,10 @@ function doGet(e) {
       configChanges: parseConfigChanges_(settings.configChanges),
       staff: readStaff_().map(publicStaff_),
       absences: readAbsences_(),
-      payments: readRows_('Payments').map(function (r) {
+      payments: paymentRows.map(function (r) {
         return { date: r[0], group: r[1], author: r[2], invoice: r[3] };
       }),
-      provisional: readRows_('Provisional').map(function (r) {
+      provisional: provisionalRows.map(function (r) {
         return { date: r[0], group: r[1], count: Number(r[2]) };
       }),
       funnel: readRows_('Funnel').map(function (r) {
@@ -1467,6 +1585,9 @@ function doGet(e) {
       corrections: readCorrections_().map(function (c) {
         return { id: c.id, date: c.date, employeeId: c.employeeId, kind: c.kind, delta: c.delta, base: c.base };
       }),
+      snow: readSnow_(settings),
+      money: readMoney_(paymentRows, provisionalRows),
+      paymentEntries: readPaymentEntries_(readRows_('PaymentLog')),
     });
   } catch (err) {
     console.error(String((err && err.stack) || err));
