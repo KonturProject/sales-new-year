@@ -25,3 +25,18 @@ export const defaultConfig: Config = {
   personalPlanPercent: 100,
   finaleCutoff: '2026-12-29',
 };
+
+/** Неделя «Снегурочек на максималках»: оплаты с понедельника по воскресенье, итоги — в следующий понедельник. */
+export interface SnowWeek {
+  n: 1 | 2 | 3;
+  from: DateStr;
+  to: DateStr;
+  resultsOn: DateStr;
+}
+
+/** Выходные считаются в прошедшую неделю (решение владельца 04.12). */
+export const SNOW_WEEKS: readonly SnowWeek[] = [
+  { n: 1, from: '2026-12-07', to: '2026-12-13', resultsOn: '2026-12-14' },
+  { n: 2, from: '2026-12-14', to: '2026-12-20', resultsOn: '2026-12-21' },
+  { n: 3, from: '2026-12-21', to: '2026-12-27', resultsOn: '2026-12-28' },
+];
