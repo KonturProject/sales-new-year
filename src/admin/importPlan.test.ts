@@ -2,13 +2,13 @@ import { describe, expect, test } from 'vitest';
 import { defaultConfig } from '@/engine/config';
 import type { Employee } from '@/engine/staff';
 import type { ParsedFunnel } from '@/import/funnel';
-import type { ImportedPayment } from '@/import/payments';
+import type { ImportedPayment, PaymentFact } from '@/import/payments';
 import type { Snapshot } from '@/data/api';
 import { paymentsSummary, planFunnelImport, skippedText, planPaymentsImport, withFunnelImport, withPaymentsImport, type FunnelPlan, type PaymentsPlan } from './importPlan';
 
 // Игра идёт с 1 декабря 2026; в снимках тестов — свой календарь выходных (см. snap)
 const START = '2026-12-01';
-const pay = (date: string, invoice: string): ImportedPayment => ({ date, group: 'СР1', author: 'Тест Один', invoice });
+const pay = (date: string, invoice: string): ImportedPayment => ({ date, group: 'СР1', author: 'Тест Один', invoice, amount: 50_000 });
 
 describe('planPaymentsImport', () => {
   test('период — от первой до последней даты файла; в rows только оплаты периода', () => {
@@ -33,6 +33,29 @@ describe('planPaymentsImport', () => {
   test('файл только за сегодня — ошибка', () => {
     const plan = planPaymentsImport({ rows: [pay('2026-12-11', 'A1')] }, { today: '2026-12-11', startDate: START });
     expect(plan).toHaveProperty('error');
+  });
+
+  const BAD = 'Исправьте её в файле целой строкой, без пробелов (12500 или 12500,50), и загрузите файл снова.';
+  const marked = [pay('2026-12-05', 'A1'), pay('2026-12-08', 'A2'), pay('2026-12-10', 'A3')];
+
+  test('битая сумма в периоде — загрузить нельзя', () => {
+    const bad = [{ row: 9, date: '2026-12-08' }, { row: 7, date: '2026-12-05' }];
+    expect(planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START }))
+      .toEqual({ error: `Загрузить нельзя: в строках 7, 9 «Сумма» непонятная. ${BAD}` });
+    expect(planPaymentsImport({ rows: marked, badAmounts: [bad[0]!] }, { today: '2026-12-10', startDate: START }))
+      .toEqual({ error: `Загрузить нельзя: в строке 9 «Сумма» непонятная. ${BAD}` });
+  });
+
+  test('больше десяти битых строк — первые десять и «и ещё»', () => {
+    const bad = Array.from({ length: 12 }, (_, i) => ({ row: i + 1, date: '2026-12-05' }));
+    expect(planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START }))
+      .toEqual({ error: `Загрузить нельзя: в строках 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 и ещё 2 «Сумма» непонятная. ${BAD}` });
+  });
+
+  test('битая сумма вне периода (сегодняшний «хвост» выгрузки, ноябрь) — не мешает', () => {
+    const bad = [{ row: 9, date: '2026-12-10' }, { row: 4, date: '2026-11-30' }];
+    const plan = planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START });
+    expect(plan).toMatchObject({ from: '2026-12-05', to: '2026-12-09', dropped: 1 });
   });
 
   test('файл целиком до старта игры и пустой файл — ошибка', () => {
@@ -148,15 +171,22 @@ describe('planFunnelImport', () => {
 });
 
 describe('paymentsSummary: строки превью оплат', () => {
-  const row = (group: ImportedPayment['group'], author: string, invoice: string): ImportedPayment => ({ date: '2026-12-02', group, author, invoice });
+  const row = (group: ImportedPayment['group'], author: string, invoice: string, amount = 0): ImportedPayment => ({ date: '2026-12-02', group, author, invoice, amount });
   const staff = [staffMember('Тест Один'), staffMember('Тест Ёлкин')];
 
   test('счета по группам (повтор счёта — одна оплата), все авторы найдены', () => {
     const rows = [row('СР1', 'Тест Один', 'A1'), row('СР1', 'Тест Один', 'A1'), row('СР2', ' тест  елкин ', 'B1'), row('СР2', 'Тест Ёлкин', 'B2')];
     expect(paymentsSummary(rows, staff)).toEqual([
       'По группам: СР1 1 · СР2 2 · СР3 0 · СР5 0 · СР6 0 · СР9 0',
+      'Рубли по группам: СР1 0\u00a0₽ · СР2 0\u00a0₽ · СР3 0\u00a0₽ · СР5 0\u00a0₽ · СР6 0\u00a0₽ · СР9 0\u00a0₽',
       'Привязано к сотрудникам: 3 из 3 оплат',
     ]);
+  });
+
+  test('рубли по группам — сумма счетов файла', () => {
+    const lines = paymentsSummary([row('СР1', 'Тест Один', 'A1', 1_000_000), row('СР1', 'Тест Один', 'A2', 250_000), row('СР5', 'Тест Один', 'C1', 50)], staff);
+    expect(lines[0]).toMatch(/^По группам:/);
+    expect(lines).toContain('Рубли по группам: СР1 12\u00a0500\u00a0₽ · СР2 0\u00a0₽ · СР3 0\u00a0₽ · СР5 0,50\u00a0₽ · СР6 0\u00a0₽ · СР9 0\u00a0₽');
   });
 
 });
@@ -243,7 +273,8 @@ describe('withFunnelImport: зеркало importFunnel и setStaff сервер
 });
 
 describe('withPaymentsImport: зеркало importPayments сервера', () => {
-  const p = (date: string, invoice: string, group: ImportedPayment['group'] = 'СР1', author = 'Тест Один'): ImportedPayment => ({ date, group, author, invoice });
+  const p = (date: string, invoice: string, group: ImportedPayment['group'] = 'СР1', author = 'Тест Один'): PaymentFact => ({ date, group, author, invoice });
+  const ip = (date: string, invoice: string, group: ImportedPayment['group'] = 'СР1', author = 'Тест Один'): ImportedPayment => ({ ...p(date, invoice, group, author), amount: 100 });
   const before = () => snap({
     paymentsImportedThrough: '2026-12-08',
     payments: [p('2026-12-07', 'O1'), p('2026-12-08', 'O2'), p('2026-12-09', 'O3'), p('2026-12-10', 'O4')],
@@ -256,13 +287,13 @@ describe('withPaymentsImport: зеркало importPayments сервера', () 
   const plan = (over: Partial<PaymentsPlan> = {}): PaymentsPlan => ({ from: '2026-12-09', to: '2026-12-10', rows: [], dropped: 0, ...over });
 
   test('оплаты периода заменяются файлом, оплаты вне периода остаются; порядок как у сервера', () => {
-    const after = withPaymentsImport(before(), plan({ rows: [p('2026-12-10', 'N2', 'СР2'), p('2026-12-09', 'N1')] }));
+    const after = withPaymentsImport(before(), plan({ rows: [ip('2026-12-10', 'N2', 'СР2'), ip('2026-12-09', 'N1')] }));
     expect(after.payments.map((r) => r.invoice)).toEqual(['O1', 'O2', 'N1', 'N2']);
     expect(after.payments.at(-1)).toMatchObject({ group: 'СР2' });
   });
 
   test('автор и номер счёта обрезаются по краям, как на сервере', () => {
-    const after = withPaymentsImport(before(), plan({ rows: [p('2026-12-09', ' N1 ', 'СР1', ' Тест Один  ')] }));
+    const after = withPaymentsImport(before(), plan({ rows: [ip('2026-12-09', ' N1 ', 'СР1', ' Тест Один  ')] }));
     expect(after.payments.at(-1)).toEqual(p('2026-12-09', 'N1'));
   });
 
@@ -280,7 +311,7 @@ describe('withPaymentsImport: зеркало importPayments сервера', () 
   test('исходный снимок не меняется', () => {
     const s = before();
     const copy = structuredClone(s);
-    const after = withPaymentsImport(s, plan({ rows: [p('2026-12-09', 'N1')] }));
+    const after = withPaymentsImport(s, plan({ rows: [ip('2026-12-09', 'N1')] }));
     expect(s).toEqual(copy);
     expect(after.payments).not.toBe(s.payments);
     expect(after.provisional).not.toBe(s.provisional);
@@ -291,7 +322,7 @@ describe('skippedText: что не засчитано в файле оплат',
   test('по причинам, по убыванию; пусто — просто ноль', () => {
     expect(skippedText([])).toBe('Не засчитано в файле: 0');
     expect(skippedText([
-      { row: 4, reason: 'academyBonus' }, { row: 5, reason: 'duplicate' }, { row: 6, reason: 'academyBonus' }, { row: 9, reason: 'noInvoice' },
-    ])).toBe('Не засчитано в файле: 4 (бонус Академии 30 ₽ — 2, повтор счёта — 1, без номера счёта — 1)');
+      { row: 4, reason: 'academyBonus' }, { row: 5, reason: 'unknownGroup' }, { row: 6, reason: 'academyBonus' }, { row: 9, reason: 'noInvoice' },
+    ])).toBe('Не засчитано в файле: 4 (бонус Академии 30 ₽ — 2, группа не из шести — 1, без номера счёта — 1)');
   });
 });

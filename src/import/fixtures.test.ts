@@ -4,12 +4,13 @@ import { parseFunnelXlsx } from './funnel';
 import { parsePaymentsXlsx } from './payments';
 
 describe('фикстуры выгрузок', () => {
-  test('paymentsXlsx разбирается парсером в те же оплаты', () => {
+  test('paymentsXlsx разбирается парсером в те же оплаты; сумма — 500 ₽, если не задана', () => {
     const rows = [
       { date: '2026-11-10', group: 'СР1', author: 'Тест Один', invoice: 'T-1' },
       { date: '2026-11-11', group: 'СР5', author: 'Тест Два', invoice: 'T-2' },
     ] as const;
-    expect(parsePaymentsXlsx(paymentsXlsx([...rows])).rows).toEqual(rows);
+    expect(parsePaymentsXlsx(paymentsXlsx([...rows])).rows).toEqual(rows.map((r) => ({ ...r, amount: 50_000 })));
+    expect(parsePaymentsXlsx(paymentsXlsx([{ ...rows[0], amount: 1_250_050 }])).rows[0]!.amount).toBe(1_250_050);
   });
 
   test('funnelXlsx разбирается парсером: сотрудники по группам, значения по дням, итоги недели не дни', () => {

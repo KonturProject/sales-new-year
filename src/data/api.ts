@@ -4,7 +4,7 @@ import type { Purchase } from '@/engine/purchase';
 import type { Currency } from '@/engine/catalog';
 import type { Absence, Employee } from '@/engine/staff';
 import type { DateStr, GroupCode, Level } from '@/engine/types';
-import type { ImportedPayment } from '@/import/payments';
+import type { PaymentFact } from '@/import/payments';
 import type { ShowConfig } from '@/square/show';
 
 /** Ручная правка факта сотрудника за день: к строке воронки или к оплатам. `base` — значение «из файла», которое админ видел. */
@@ -45,7 +45,7 @@ export interface Snapshot {
   configChanges: ConfigChange[];
   staff: Employee[];
   absences: Absence[];
-  payments: ImportedPayment[];
+  payments: PaymentFact[];
   provisional: { date: DateStr; group: GroupCode; count: number }[];
   funnel: FunnelDay[];
   corrections?: SnapshotCorrection[];

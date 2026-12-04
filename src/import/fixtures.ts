@@ -1,7 +1,7 @@
 // Вымышленные выгрузки для проверок: тесты парсеров и tools/check-admin.mjs. В игру и админку не попадают.
 import * as XLSX from 'xlsx';
 import type { DateStr, GroupCode } from '@/engine/types';
-import type { ImportedPayment } from './payments';
+import type { PaymentFact } from './payments';
 
 /** Серийная дата Excel: 46296 = 2026-10-01. */
 export const serialOf = (d: DateStr): number => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000) + 25_569;
@@ -29,9 +29,9 @@ export const paymentsGrid = (rows: unknown[][], headerAt = 2): unknown[][] => [
   ...rows,
 ];
 
-/** Файл оплат из готовых оплат: сумма у всех 500 ₽, группа вписана в длинное название отдела. */
-export const paymentsXlsx = (rows: ImportedPayment[]): ArrayBuffer =>
-  toXlsx({ Лист1: paymentsGrid(rows.map((r) => paymentLine(r.invoice, serialOf(r.date), `АП_НП_СР_Москва_${r.group}_ГБ_УД`, r.author, 500))) });
+/** Файл оплат из готовых оплат: сумма — `amount` в копейках или 500 ₽, группа вписана в длинное название отдела. */
+export const paymentsXlsx = (rows: (PaymentFact & { amount?: number })[]): ArrayBuffer =>
+  toXlsx({ Лист1: paymentsGrid(rows.map((r) => paymentLine(r.invoice, serialOf(r.date), `АП_НП_СР_Москва_${r.group}_ГБ_УД`, r.author, r.amount === undefined ? 500 : r.amount / 100))) });
 
 export interface FunnelFixtureGroup {
   group: GroupCode;

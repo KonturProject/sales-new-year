@@ -2,10 +2,11 @@ import type { Snapshot } from '@/data/api';
 import { addDays, prevWorkingDay } from '@/engine/calendar';
 import type { Config } from '@/engine/config';
 import { uniqueInvoices } from '@/engine/ranking';
+import { formatRub } from '@/engine/format';
 import { normalizeName, type Employee } from '@/engine/staff';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { ParsedFunnel, FunnelRow } from '@/import/funnel';
-import type { ImportedPayment, SkippedRow } from '@/import/payments';
+import type { BadAmount, ImportedPayment, SkippedRow } from '@/import/payments';
 
 export interface PaymentsPlan {
   from: DateStr;
@@ -15,12 +16,20 @@ export interface PaymentsPlan {
   dropped: number;
 }
 
+/** «в строках 7, 9» / «в строке 7» / «в строках 1, …, 10 и ещё 2». */
+function rowsText(rows: number[]): string {
+  const shown = rows.slice(0, 10).join(', ');
+  const more = rows.length > 10 ? ` и ещё ${rows.length - 10}` : '';
+  return `${rows.length === 1 ? 'в строке' : 'в строках'} ${shown}${more}`;
+}
+
 /**
  * Период загрузки оплат: от старта игры (или первой даты файла) до вчера (или последней даты файла).
  * Сервер принимает только дни строго до своего «сегодня», поэтому `today` — `serverToday(snapshot)` (R23).
+ * Засчитываемая строка периода с непонятной «Суммой» запрещает загрузку всего файла (решение владельца 04.12).
  */
 export function planPaymentsImport(
-  parsed: { rows: ImportedPayment[] },
+  parsed: { rows: ImportedPayment[]; badAmounts?: BadAmount[] },
   { today, startDate }: { today: DateStr; startDate: DateStr },
 ): PaymentsPlan | { error: string } {
   const first = parsed.rows[0]?.date;
@@ -30,6 +39,10 @@ export function planPaymentsImport(
   const from = first > startDate ? first : startDate;
   const to = last < yesterday ? last : yesterday;
   if (from > to) return { error: 'В файле нет оплат за прошедшие дни игры' };
+  const bad = (parsed.badAmounts ?? []).filter((b) => b.date >= from && b.date <= to).map((b) => b.row).sort((a, b) => a - b);
+  if (bad.length) {
+    return { error: `Загрузить нельзя: ${rowsText(bad)} «Сумма» непонятная. Исправьте её в файле целой строкой, без пробелов (12500 или 12500,50), и загрузите файл снова.` };
+  }
   const rows = parsed.rows.filter((r) => r.date >= from && r.date <= to);
   return { from, to, rows, dropped: parsed.rows.length - rows.length };
 }
@@ -40,7 +53,6 @@ export function planPaymentsImport(
  */
 const SKIP_TITLE: Record<SkippedRow['reason'], string> = {
   academyBonus: 'бонус Академии 30 ₽',
-  duplicate: 'повтор счёта',
   unknownGroup: 'группа не из шести',
   noInvoice: 'без номера счёта',
   badDate: 'непонятная дата',
@@ -57,17 +69,22 @@ export function skippedText(skipped: SkippedRow[]): string {
 export function paymentsSummary(rows: ImportedPayment[], staff: Employee[]): string[] {
   const known = new Set(staff.map((e) => normalizeName(e.name)));
   const byGroup = Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
+  const kopByGroup = Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
   const unmatched = new Map<string, string>();
   const unique = uniqueInvoices(rows, (p) => normalizeName(p.author));
   let matched = 0;
   for (const r of unique) {
-    if (r.group in byGroup) byGroup[r.group]++;
+    if (r.group in byGroup) {
+      byGroup[r.group]++;
+      kopByGroup[r.group] += r.amount;
+    }
     const key = normalizeName(r.author);
     if (known.has(key)) matched++;
     else unmatched.set(key, r.author.trim().replace(/\s+/g, ' '));
   }
   const lines = [
     `По группам: ${GROUPS.map((g) => `${g} ${byGroup[g]}`).join(' · ')}`,
+    `Рубли по группам: ${GROUPS.map((g) => `${g} ${formatRub(kopByGroup[g])}`).join(' · ')}`,
     `Привязано к сотрудникам: ${matched} из ${unique.length} оплат`,
   ];
   if (unmatched.size) {

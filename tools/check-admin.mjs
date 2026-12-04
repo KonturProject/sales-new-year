@@ -155,12 +155,27 @@ try {
     const report = await waitForText(page, '[data-report="payments"]', 'Не засчитано');
     check(report.includes('Не засчитано в файле: 1 (бонус Академии 30 ₽ — 1)'), `разбор: ${report.slice(0, 200)}`);
     check(report.includes('Оплат к загрузке: 2'), `к загрузке: ${report.slice(0, 200)}`);
+    check(report.includes('Рубли по группам: СР1 4\u00a0900\u00a0₽ · СР2 31\u00a0₽'), `рубли: ${report.slice(0, 300)}`);
     await page.click('[data-confirm="payments"]');
     const done = await waitForText(page, '[data-report="payments"]', 'Загружено оплат');
     check(done.includes('Загружено оплат: 2'), `итог: ${done.slice(0, 200)}`);
     const snap = await (await fetch(`${mock.url}?k=${MOCK_SCREEN_KEY}`)).json();
     const invoices = (snap.payments ?? []).map((p) => p.invoice);
     check(invoices.includes('NY-1') && invoices.includes('NY-3') && !invoices.includes('NY-2'), `в снимке: ${invoices.filter((i) => i.startsWith('NY')).join(',')}`);
+  });
+
+  await scenario('файл с непонятной суммой: загрузить нельзя, строка названа', async ({ page, check, url }) => {
+    await login(page, url);
+    await openTab(page, 'import');
+    const d = fx.serialOf('2026-12-09');
+    const grid = fx.paymentsGrid([
+      fx.paymentLine('NB-1', d, 'АП_НП_СР_Тверь_СР1_ГБ_УД', 'Тест Альфов', 4900),
+      fx.paymentLine('NB-2', d, 'АП_НП_СР_Тверь_СР1_ГБ_УД', 'Тест Альфов', '12 500'),
+    ]);
+    await upload(page, 'payments', 'оплаты.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', fx.toXlsx({ Лист1: grid }));
+    const report = await waitForText(page, '[data-report="payments"]', 'Загрузить нельзя');
+    check(report.includes('в строке 5 «Сумма» непонятная') && report.includes('целой строкой'), `разбор: ${report.slice(0, 300)}`);
+    check(await page.locator('[data-confirm="payments"]').count() === 0, 'есть кнопка «Загрузить»');
   });
 
   await scenario('штат из JSON: отсутствие записывается новому сотруднику', async ({ page, check, url, mock }) => {
