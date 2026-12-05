@@ -39,7 +39,7 @@ describe('planPaymentsImport', () => {
   const marked = [pay('2026-12-05', 'A1'), pay('2026-12-08', 'A2'), pay('2026-12-10', 'A3')];
 
   test('битая сумма в периоде — загрузить нельзя', () => {
-    const bad = [{ row: 9, date: '2026-12-08' }, { row: 7, date: '2026-12-05' }];
+    const bad = [{ row: 9, date: '2026-12-08', invoice: 'B9' }, { row: 7, date: '2026-12-05', invoice: 'B7' }];
     expect(planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START }))
       .toEqual({ error: `Загрузить нельзя: в строках 7, 9 «Сумма» непонятная. ${BAD}` });
     expect(planPaymentsImport({ rows: marked, badAmounts: [bad[0]!] }, { today: '2026-12-10', startDate: START }))
@@ -47,15 +47,22 @@ describe('planPaymentsImport', () => {
   });
 
   test('больше десяти битых строк — первые десять и «и ещё»', () => {
-    const bad = Array.from({ length: 12 }, (_, i) => ({ row: i + 1, date: '2026-12-05' }));
+    const bad = Array.from({ length: 12 }, (_, i) => ({ row: i + 1, date: '2026-12-05', invoice: `B${i + 1}` }));
     expect(planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START }))
       .toEqual({ error: `Загрузить нельзя: в строках 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 и ещё 2 «Сумма» непонятная. ${BAD}` });
   });
 
   test('битая сумма вне периода (сегодняшний «хвост» выгрузки, ноябрь) — не мешает', () => {
-    const bad = [{ row: 9, date: '2026-12-10' }, { row: 4, date: '2026-11-30' }];
+    const bad = [{ row: 9, date: '2026-12-10', invoice: 'B9' }, { row: 4, date: '2026-11-30', invoice: 'B4' }];
     const plan = planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START });
     expect(plan).toMatchObject({ from: '2026-12-05', to: '2026-12-09', dropped: 1 });
+  });
+
+  test('битая позиция другого дня у счёта из периода — загрузить нельзя (иначе позиция ушла бы как 0 ₽)', () => {
+    // счёт A2 засчитан 08.12 по ранней позиции, его же позиция с непонятной суммой — 10.12, вне периода
+    const bad = [{ row: 12, date: '2026-12-10', invoice: 'A2' }];
+    expect(planPaymentsImport({ rows: marked, badAmounts: bad }, { today: '2026-12-10', startDate: START }))
+      .toEqual({ error: `Загрузить нельзя: в строке 12 «Сумма» непонятная. ${BAD}` });
   });
 
   test('файл целиком до старта игры и пустой файл — ошибка', () => {

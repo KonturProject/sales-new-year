@@ -16,10 +16,14 @@ export interface ImportedPayment {
 /** Оплата в снимке: число ёлки; рубли идут отдельно (`Snapshot.money`). */
 export type PaymentFact = Omit<ImportedPayment, 'amount'>;
 
-/** Засчитываемая строка с непонятной «Суммой»: такой файл за её дату не загружается (решение владельца 04.12). */
+/**
+ * Засчитываемая строка с непонятной «Суммой»: файл не загружается, если в период попадает её дата или её счёт
+ * (счёт засчитывается по самой ранней позиции) — решение владельца 04.12.
+ */
 export interface BadAmount {
   row: number;
   date: DateStr;
+  invoice: string;
 }
 
 export interface SkippedRow {
@@ -92,7 +96,7 @@ export function parsePaymentsGrid(grid: unknown[][]): { rows: ImportedPayment[];
   }
   const total = new Map<string, number>();
   for (const p of kept) total.set(p.invoice, (total.get(p.invoice) ?? 0) + (p.kop ?? 0));
-  const badAmounts = kept.filter((p) => p.kop === null).map(({ row, date }) => ({ row, date }));
+  const badAmounts = kept.filter((p) => p.kop === null).map(({ row, date, invoice }) => ({ row, date, invoice }));
   const rows = uniqueInvoices(kept, (p) => normalizeName(p.author))
     .map(({ date, group, author, invoice }) => ({ date, group, author, invoice, amount: total.get(invoice)! }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.invoice < b.invoice ? -1 : a.invoice > b.invoice ? 1 : 0));

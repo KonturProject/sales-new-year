@@ -26,7 +26,8 @@ function rowsText(rows: number[]): string {
 /**
  * Период загрузки оплат: от старта игры (или первой даты файла) до вчера (или последней даты файла).
  * Сервер принимает только дни строго до своего «сегодня», поэтому `today` — `serverToday(snapshot)` (R23).
- * Засчитываемая строка периода с непонятной «Суммой» запрещает загрузку всего файла (решение владельца 04.12).
+ * Засчитываемая строка с непонятной «Суммой» запрещает загрузку всего файла (решение владельца 04.12), если в период
+ * попадает её дата или её счёт: позиция другого дня у счёта из периода иначе ушла бы в его сумму как 0 ₽.
  */
 export function planPaymentsImport(
   parsed: { rows: ImportedPayment[]; badAmounts?: BadAmount[] },
@@ -39,11 +40,15 @@ export function planPaymentsImport(
   const from = first > startDate ? first : startDate;
   const to = last < yesterday ? last : yesterday;
   if (from > to) return { error: 'В файле нет оплат за прошедшие дни игры' };
-  const bad = (parsed.badAmounts ?? []).filter((b) => b.date >= from && b.date <= to).map((b) => b.row).sort((a, b) => a - b);
+  const rows = parsed.rows.filter((r) => r.date >= from && r.date <= to);
+  const inPeriod = new Set(rows.map((r) => r.invoice));
+  const bad = (parsed.badAmounts ?? [])
+    .filter((b) => (b.date >= from && b.date <= to) || inPeriod.has(b.invoice))
+    .map((b) => b.row)
+    .sort((a, b) => a - b);
   if (bad.length) {
     return { error: `Загрузить нельзя: ${rowsText(bad)} «Сумма» непонятная. Исправьте её в файле целой строкой, без пробелов (12500 или 12500,50), и загрузите файл снова.` };
   }
-  const rows = parsed.rows.filter((r) => r.date >= from && r.date <= to);
   return { from, to, rows, dropped: parsed.rows.length - rows.length };
 }
 

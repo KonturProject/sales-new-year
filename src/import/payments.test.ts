@@ -35,7 +35,7 @@ describe('parsePaymentsGrid', () => {
     expect(r.rows.map((x) => x.amount)).toEqual([29, 490_010, 120_050]);
   });
 
-  test('непонятная сумма — в badAmounts с датой строки', () => {
+  test('непонятная сумма — в badAmounts с датой строки и номером счёта', () => {
     const r = parsePaymentsGrid(grid([
       line('A1', D1, SR5, 'Тест Один', 'нет'),
       line('A2', D1, SR5, 'Тест Один', -5),
@@ -43,7 +43,10 @@ describe('parsePaymentsGrid', () => {
       line('A4', D2, SR5, 'Тест Один', '1 200'),
       line('A5', D1, SR5, 'Тест Один', 500),
     ]));
-    expect(r.badAmounts).toEqual([{ row: 4, date: '2026-10-01' }, { row: 5, date: '2026-10-01' }, { row: 6, date: '2026-10-01' }, { row: 7, date: '2026-10-02' }]);
+    expect(r.badAmounts).toEqual([
+      { row: 4, date: '2026-10-01', invoice: 'A1' }, { row: 5, date: '2026-10-01', invoice: 'A2' },
+      { row: 6, date: '2026-10-01', invoice: 'A3' }, { row: 7, date: '2026-10-02', invoice: 'A4' },
+    ]);
     expect(r.skipped).toEqual([]);
   });
 

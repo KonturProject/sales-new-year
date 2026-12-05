@@ -119,7 +119,8 @@ export function paymentState(s: Snapshot, g: GroupCode): PaymentState {
   const today = serverToday(s);
   const count = s.provisional.filter((p) => p.date === today && p.group === g).reduce((a, p) => a + p.count, 0);
   const todayKop = (s.money ?? []).filter((m) => m.date === today && m.group === g).reduce((a, m) => a + m.kop, 0);
-  const entries = (s.paymentEntries ?? []).filter((e) => e.group === g).map((e) => e.kop);
+  // сервер отдаёт записи за свой сегодняшний день; после полуночи снимок может не обновиться до первой записи — вчерашние не в счёт
+  const entries = (s.paymentEntries ?? []).filter((e) => e.group === g && e.at.slice(0, 10) === today).map((e) => e.kop);
   const reason = closed(s) ? 'Игра окончена, лавка закрыта'
     : s.paymentsImportedThrough && s.paymentsImportedThrough >= today ? 'Этот день уже загружен из файла' : null;
   return { today: count, todayKop, entries, canAdd: !reason && count < MAX_PAYMENTS, canRemove: !reason && entries.length > 0, reason };

@@ -76,6 +76,11 @@ describe('платёжки', () => {
     expect(paymentState({ ...s, paymentsImportedThrough: '2026-12-10' }, 'СР1')).toMatchObject({ canRemove: false, reason: 'Этот день уже загружен из файла' });
   });
 
+  test('paymentState: вчерашние записи после полуночи не убираются (снимок не менялся, сдвинулся только serverNow)', () => {
+    const s = snap({ paymentEntries: [{ group: 'СР1', at: '2026-12-09T17:40:00+03:00', kop: 890_000 }] });
+    expect(paymentState(s, 'СР1')).toEqual({ today: 0, todayKop: 0, entries: [], canAdd: true, canRemove: false, reason: null });
+  });
+
   test('payKop: целой строкой и в пределах', () => {
     expect(['0', '0,01', '10000000', '10000000,01', '12 500', '12.500'].map(payKop)).toEqual([null, 1, 1_000_000_000, null, null, null]);
   });
