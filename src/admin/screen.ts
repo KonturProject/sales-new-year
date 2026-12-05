@@ -10,3 +10,10 @@ export function screenLink(adminHref: string, key: string): string {
   u.hash = `k=${encodeURIComponent(key)}`;
   return u.toString();
 }
+
+/** Ссылка для руководства на страницу «Снегурочки»: та же папка, что у админки, ключ экрана после #, `?backend=` сохраняется. */
+export function leadLink(adminHref: string, key: string): string {
+  const u = new URL(screenLink(adminHref, key));
+  u.pathname = `${u.pathname}snegurochki.html`;
+  return u.toString();
+}

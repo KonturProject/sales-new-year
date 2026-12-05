@@ -1,4 +1,4 @@
-import type { Snapshot } from '@/data/api';
+import { screenKey, type Snapshot } from '@/data/api';
 import { SNOW_WEEKS } from '@/engine/config';
 import { formatRub } from '@/engine/format';
 import { candies, type WeekKey } from '@/engine/snow';
@@ -6,6 +6,7 @@ import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { errorText, h } from './dom';
 import { snowBody, snowCells, snowFacts, WEEK_KEYS, type SnowCells } from './snow';
+import { leadLink } from './screen';
 import { THEME } from './theme';
 
 const short = (d: DateStr) => `${d.slice(8)}.${d.slice(5, 7)}`;
@@ -80,7 +81,38 @@ export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
     }
   };
 
-  return h(
+  // ссылка для руководства: только по нажатию, в поле для копирования (как ссылка экрана во вкладке «Экран»)
+  const leadBox = h('div', { class: 'screen-link', 'data-lead-link': true });
+  const leadAlert = h('p', { role: 'alert' });
+  const showLead = h('button', {
+    type: 'button',
+    'data-show-lead-link': true,
+    onclick: () => {
+      leadAlert.textContent = '';
+      const key = screenKey.get();
+      if (!key) {
+        leadAlert.textContent = 'Ключа нет: выйдите и войдите снова';
+        return;
+      }
+      const field = h('input', { type: 'text', readonly: true, 'aria-label': 'Ссылка для руководства', value: leadLink(location.href, key) });
+      const copy = h('button', {
+        type: 'button',
+        onclick: () => {
+          void navigator.clipboard.writeText(field.value).then(
+            () => { copy.textContent = 'Скопировано'; },
+            () => { field.select(); copy.textContent = 'Выделено: Ctrl+C'; },
+          );
+        },
+      }, 'Копировать');
+      leadBox.replaceChildren(field, copy);
+    },
+  }, 'Показать ссылку');
+  const lead = h('section', { class: 'snow-lead' },
+    h('h3', {}, 'Ссылка для руководства'),
+    h('p', { class: 'muted' }, 'Без PIN, по ключу экрана. Держите у себя, никому не пересылайте.'),
+    showLead, leadBox, leadAlert);
+
+  const form = h(
     'form',
     {
       class: 'snow-form',
@@ -96,4 +128,5 @@ export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
     status,
     alert,
   );
+  return h('div', {}, form, lead);
 }

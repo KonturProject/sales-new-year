@@ -190,6 +190,9 @@ try {
     const fact = await page.locator('[data-snow-fact="1:СР1"]').textContent();
     const pct = Number(/· (\d+)%$/.exec(fact ?? '')?.[1]);
     check(/^факт .+₽ · \d+%$/.test(fact ?? '') && pct > 0, `факт: ${fact}`);
+    await page.click('[data-show-lead-link]');
+    const link = await page.locator('[data-lead-link] input').inputValue();
+    check(/\/snegurochki\.html\?backend=[^#]+#k=.+$/.test(link), `ссылка для руководства: ${link}`);
   });
 
   await scenario('импорт оплат: бонус Академии 30 ₽ не засчитан, остальное загружено', async ({ page, check, url, mock }) => {
