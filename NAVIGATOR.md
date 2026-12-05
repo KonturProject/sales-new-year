@@ -84,8 +84,15 @@
 - `SquareScene.ts` — сцена Phaser 60 к/с. `layout.ts` — кадр, места, пути, `GROUP_STYLE` (дома групп). `art.ts` — пути картинок, клетка листа `CELL` 288×384, позы `POSE`.
 - `events.ts` (`diff` снимков → события), `queue.ts`, `Director.ts` — очередь сцен.
 - `scenes/*` — покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды, финал, часовой показ, облёт.
-- `Mascot.ts`, `House.ts`, `Tree.ts` (гирлянда), `Weather.ts`, `life.ts` (жизнь в покое), `celebrate.ts`, `dialog.ts`, `Showcase.ts` (лавка Круэллы), `show.ts` (часовой показ), `tour.ts`, `houseHit.ts` (нажатие на домик → комната), `textures.ts`, `rig.ts` (камера).
-- `src/hud/*` — вывеска, свиток облёта, оверлей комнаты, лёгкий режим, `?stats=1`.
+- `Mascot.ts`, `House.ts`, `Tree.ts`, `garland.ts` (гирлянда), `slots.ts` (места на ёлке), `gifts.ts`, `Weather.ts`, `daytime.ts` (сутки), `opening.ts` (открытие 01.12), `life.ts` (жизнь в покое), `celebrate.ts`, `dialog.ts`, `Showcase.ts` (лавка Круэллы), `show.ts` (часовой показ), `tour.ts` (облёт), `houseHit.ts` (нажатие на домик → комната), `textures.ts` (бюджет текстур, догрузка при сбое), `rig.ts` (камера).
+- `src/hud`:
+  - `hud.ts` — вывеска и свежесть данных;
+  - `scroll.ts` — свиток облёта;
+  - `honor.ts` — «Игрушки в честь…»;
+  - `room.ts` — комната поверх площади;
+  - `shop.ts`, `state.ts`;
+  - `light.ts` — лёгкий режим;
+  - `stats.ts` — `?stats=1`.
 - Проверки: `npm run check:render`, `npm run perf`. Пробная площадь без ФИО: `public/trial`.
 
 ### Комнаты домиков — `src/room` (общие для ТВ и кабинета РГ)
