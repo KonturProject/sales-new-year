@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
-import { MOCK_SCREEN_KEY, startMockBackend } from './mock-backend.mjs';
+import { MOCK_ADMIN_PIN, MOCK_SCREEN_KEY, startMockBackend } from './mock-backend.mjs';
 
 const browserPath = [
   process.env.CHROME_PATH,
@@ -26,9 +26,9 @@ const { formatRub } = await server.ssrLoadModule('/src/engine/format.ts');
 const { gladeWeek, weekKop } = await server.ssrLoadModule('/src/engine/snow.ts');
 const flat = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
 
-async function scenario(name, fn, tolerate = null) {
+async function scenario(name, fn, tolerate = null, mockOpts = {}) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // ONLY=часть имени — только эти сценарии
-  const mock = await startMockBackend({ port: 0, demo: 'middle' });
+  const mock = await startMockBackend({ port: 0, demo: 'middle', ...mockOpts });
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
   const check = (ok, message) => { if (!ok) fail(message); };
@@ -106,6 +106,36 @@ await scenario('страница руководства: итоги до пер�
   check(flat(await page.textContent('[data-results]')).includes('Загружаем…'), `панель: ${await page.textContent('[data-results]')}`);
   check(await page.locator('[data-results-close]').count() === 1, 'нет ✕');
 }, /Failed to load resource|net::ERR|Failed to fetch/i);
+
+await scenario('страница руководства: финал подведённой недели при открытии — один раз; «Повторить финал»', async ({ mock, check, open }) => {
+  mock.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - mock.backend.now());
+  const closed = mock.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
+  check(closed.ok, `closeWeek: ${JSON.stringify(closed)}`);
+  const final = (page) => page.evaluate(() => document.querySelector('[data-lead-glade]')?.dataset.final ?? '');
+  const waitFinal = (page, s, timeout = 30000) => page.waitForFunction((x) => (document.querySelector('[data-lead-glade]')?.dataset.final ?? '') === x, s, { timeout });
+  const page = await open({ width: 1920, height: 1080 });
+  await waitFinal(page, 'award');
+  check(flat(await page.textContent('.lead-title')) === 'Итоги недели 1', `заголовок: ${await page.textContent('.lead-title')}`);
+  await page.waitForTimeout(1500);
+  if (OUT) await page.screenshot({ path: `${OUT}/snow-lead-финал-награждение.png` });
+  await waitFinal(page, 'phew', 15000);
+  await page.waitForTimeout(1600);
+  if (OUT) await page.screenshot({ path: `${OUT}/snow-lead-финал-фух.png` });
+  await waitFinal(page, '', 15000);
+  check(flat(await page.textContent('.lead-title')) === 'Неделя 2 · 14.12–20.12', `после финала: ${await page.textContent('.lead-title')}`);
+  await page.click('[data-results-open]');
+  await page.click('[data-week-tab="1"]');
+  const text = flat(await page.textContent('[data-results]'));
+  check(/Победител(ь|и): СР\d/.test(text), `итоги недели 1: ${text}`);
+  await page.click('[data-final-replay]');
+  check(await page.locator('[data-results]').isHidden(), '«Повторить финал» не закрыл итоги');
+  await waitFinal(page, 'award', 10000);
+  await waitFinal(page, '', 20000);
+  await page.reload();
+  await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  check(await final(page) === '', 'после перезагрузки финал снова');
+}, null, { realClock: false });
 
 await browser.close();
 await server.close();

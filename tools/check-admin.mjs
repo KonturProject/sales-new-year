@@ -170,6 +170,23 @@ try {
     check(top.includes(`СР1 · +1 · ${diff} · координатор`), `журнал: ${top} (ждали разницу ${diff})`);
   });
 
+  await scenario('Снегурочки: итоги недель — «Подвести неделю» после воскресенья, затем «подведена» и «Переподвести»', async ({ page, mock, check, url }) => {
+    mock.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - mock.backend.now());
+    await login(page, url);
+    await openTab(page, 'snow');
+    const state = (w) => page.textContent(`[data-week-state="${w}"]`).then((t) => (t ?? '').trim());
+    check(await state('1') === 'ждёт файла за воскресенье', `неделя 1: ${await state('1')}`);
+    check(await state('2') === 'идёт', `неделя 2: ${await state('2')}`);
+    check(await page.locator('[data-close-week="2"]').count() === 0, 'идущую неделю можно подвести');
+    await page.click('[data-close-week="1"]');
+    await answerYes(page);
+    await page.waitForFunction(() => /^подведена 14\.12 10:00, /.test(document.querySelector('[data-week-state="1"]')?.textContent ?? ''), null, { timeout: 15000 });
+    check(/(победител|порог не взял)/.test(await state('1')), `неделя 1: ${await state('1')}`);
+    check((await page.textContent('[data-close-week="1"]'))?.trim() === 'Переподвести неделю', 'кнопка не стала «Переподвести»');
+    const s = await snapshotOf(mock);
+    check(s.snow?.closed?.['1']?.at?.startsWith('2026-12-14T10:00'), `снимок: ${JSON.stringify(s.snow?.closed)}`);
+  }, undefined, { realClock: false });
+
   await scenario('Снегурочки: план и порог (непонятную сумму сохранить нельзя), факт недели с процентом', async ({ page, check, url }) => {
     await login(page, url);
     await openTab(page, 'snow');

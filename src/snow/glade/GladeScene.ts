@@ -323,8 +323,10 @@ export class GladeScene extends Phaser.Scene {
     const spot = GLADE_SPOTS[p.g];
     p.mascot.setFrame(SNOW_POSE.phew).setDepth(10 + spot.y);
     const figH = figureHeight(spot.y, false) * c;
-    const word = this.add.text(p.mascot.x, p.mascot.y - figH - c * 0.4, 'Фух!', { fontFamily: 'Marmelad, serif', color: '#ffffff', stroke: '#2a2f6b', strokeThickness: 4 })
-      .setOrigin(0.5, 1).setDepth(205).setFontSize(Math.max(12, 1.8 * c));
+    // сбоку от головы, к середине круга: над головой слово наезжает на таблички заднего ряда
+    const side = spot.right ? -1 : 1;
+    const word = this.add.text(p.mascot.x + side * figureWidth(spot.y, false) * c * 0.62, p.mascot.y - figH * 0.78, 'Фух!', { fontFamily: 'Marmelad, serif', color: '#ffffff', stroke: '#2a2f6b', strokeThickness: 4 })
+      .setOrigin(spot.right ? 1 : 0, 0.5).setDepth(205).setFontSize(Math.max(12, 1.8 * c));
     fin.bits.push(word);
     const from = p.shown ?? 0;
     p.pile.clear();

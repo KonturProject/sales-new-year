@@ -54,9 +54,9 @@ async function login(name, mock, group, viewport, fail, query = '', tolerate = n
   return { context, page };
 }
 
-async function scenario(name, fn) {
+async function scenario(name, fn, mockOpts = {}) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // ONLY=часть имени — только эти сценарии
-  const mock = await startMockBackend({ port: 0, demo: 'middle' });
+  const mock = await startMockBackend({ port: 0, demo: 'middle', ...mockOpts });
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
   const check = (ok, message) => { if (!ok) fail(message); };
@@ -577,6 +577,60 @@ await scenario('миниатюра: «Убрать последнюю» — «+N
   check(await page.locator('[data-glade-group="СР1"] .plus:not([hidden])').count() === 0, '«+N» снятой платёжки висит');
   check((await gladeNum(page, 'СР1')) === String(await cardCandies(page)), `миниатюра: ${await gladeNum(page, 'СР1')}, карточка ${await cardCandies(page)}`);
 });
+
+// ── Снегурочки, часть 3: финал недели ──
+const MONDAY = Date.parse('2026-12-14T10:00:00+03:00');
+/** Часы мока — понедельник 14.12 10:00, неделя 1 подведена кнопкой админа (мок без хода часов: { realClock: false }). */
+function closeWeek1(mock) {
+  mock.backend.advance(MONDAY - mock.backend.now());
+  const r = mock.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
+  if (!r.ok) throw new Error(`closeWeek: ${JSON.stringify(r)}`);
+}
+const finalState = (page) => page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.final ?? '');
+const waitFinal = (page, state, timeout = 30000) => page.waitForFunction((s) => (document.querySelector('[data-snow-glade]')?.dataset.final ?? '') === s, state, { timeout });
+const headText = async (page) => flat(await page.textContent('[data-glade-head]'));
+
+await scenario('финал недели: значок на миниатюре, первое раскрытие — награждение и «Фух!», второе — без финала', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-final-badge]:not([hidden])', { timeout: 30000 });
+  check(flat(await page.textContent('[data-final-badge]')) === 'Итоги недели! ⤢', `значок: ${await page.textContent('[data-final-badge]')}`);
+  await page.click('[data-final-badge]');
+  await page.waitForSelector(EXPANDED, { timeout: 10000 });
+  await waitFinal(page, 'award');
+  check((await headText(page)).includes('Итоги недели 1'), `заголовок в финале: ${await headText(page)}`);
+  await page.waitForTimeout(1500);
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-финал-награждение.png` });
+  await waitFinal(page, 'phew', 15000);
+  await page.waitForTimeout(1600);
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-финал-фух.png` });
+  const during = await gladeNumbers(page);
+  await waitFinal(page, '', 15000);
+  check(/СР1:0/.test(during), `в «Фух!» числа не обнулились: ${during}`);
+  check((await headText(page)).includes('Неделя 2 · 14.12–20.12'), `после финала: ${await headText(page)}`);
+  check(await page.locator('[data-final-badge]:not([hidden])').count() === 0, 'значок остался после финала');
+  await page.click('[data-glade-collapse]');
+  await page.waitForSelector(EXPANDED, { state: 'detached' });
+  check(await page.locator('[data-final-badge]:not([hidden])').count() === 0, 'значок вернулся на миниатюре');
+  await expand(page);
+  await page.waitForTimeout(2500);
+  check(await finalState(page) === '', 'финал показан второй раз');
+}, { realClock: false });
+
+await scenario('финал недели: «Свернуть» посреди награждения — финал доведён, дальше текущая неделя', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-final-badge]:not([hidden])', { timeout: 30000 });
+  await page.click('[data-final-badge]');
+  await waitFinal(page, 'award');
+  await page.click('[data-glade-collapse]');
+  await page.waitForSelector(EXPANDED, { state: 'detached' });
+  check(await finalState(page) === '', 'после «Свернуть» финал идёт');
+  await expand(page);
+  await page.waitForTimeout(2000);
+  check(await finalState(page) === '', 'финал начался снова');
+  check((await headText(page)).includes('Неделя 2'), `заголовок: ${await headText(page)}`);
+}, { realClock: false });
 
 await browser.close();
 await server.close();
