@@ -5,8 +5,9 @@ import type { Currency } from '@/engine/catalog';
 import { formatRub, parseRub, RUB_HINT } from '@/engine/format';
 import { snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GroupCode } from '@/engine/types';
+import type { GladeGame } from '@/snow/glade/game';
 import { createMiniGlade } from '@/snow/mini';
-import { gladeView, snowFeed } from '@/snow/view';
+import { gladeView, snowFeed, type GladeView } from '@/snow/view';
 import { paymentState, PAY_MAX_KOP, payKop, snowCard, snowCardText, todayText, treeCard, type PaymentState } from './model';
 
 /** Чем кончилась трата: записана, сервер отказал или связь оборвалась, РГ передумал или идёт другая трата. */
@@ -133,16 +134,85 @@ export function createSnowBlock(o: {
   why);
 
   // справа — заглушка поляны той же высоты
-  const mini = createMiniGlade({ onExpand: () => undefined });
+  const mini = createMiniGlade({ onExpand: () => expand() });
   mini.setActive(true);
   const stage = h('section', { class: 'snow-stage', 'data-snow-stage': '' }, mini.el);
+
+  // «⤢ Развернуть»: панели в ряд наверху, под ними поляна на Phaser; чанк — только по первому раскрытию
+  const gladeTitle = h('h2', { class: 'glade-title' });
+  const collapseBtn = h('button', { type: 'button', class: 'glade-collapse', 'data-glade-collapse': '', onclick: () => collapse() }, 'Свернуть ✕');
+  const box = h('div', { class: 'glade-box', 'data-snow-glade': '' });
+  const wrap = h('section', { class: 'glade-wrap', hidden: true }, h('div', { class: 'glade-head', 'data-glade-head': '' }, gladeTitle, collapseBtn), box);
+  let game: GladeGame | null = null;
+  let loading = false;
+  let expanded = false;
+  let lastView: GladeView | null = null;
+
+  /** Переключение вида без прыжка страницы: та же прокрутка, те же узлы формы. */
+  function keepScroll(change: () => void): void {
+    const y = scrollY;
+    change();
+    scrollTo(scrollX, y);
+  }
+
+  function expand(): void {
+    if (expanded) return;
+    expanded = true;
+    keepScroll(() => {
+      el.classList.add('expanded');
+      wrap.hidden = false;
+    });
+    mini.setActive(false);
+    collapseBtn.focus({ preventScroll: true });
+    if (game) {
+      game.wake();
+      if (lastView) game.update(lastView, []);
+      return;
+    }
+    if (loading) return;
+    loading = true;
+    box.replaceChildren(h('p', { class: 'glade-note' }, 'Загружаем поляну…'));
+    import('@/snow/glade/game')
+      .then((m) => {
+        box.replaceChildren();
+        return m.createGladeGame(box);
+      })
+      .then((g) => {
+        game = g;
+        if (lastView) g.update(lastView, []);
+        if (!expanded) g.sleep();
+      })
+      .catch(() => {
+        box.replaceChildren(h('p', { class: 'glade-note' }, 'Поляну не удалось загрузить — обновите страницу'));
+      })
+      .finally(() => {
+        loading = false;
+      });
+  }
+
+  function collapse(): void {
+    if (!expanded) return;
+    expanded = false;
+    keepScroll(() => {
+      el.classList.remove('expanded');
+      wrap.hidden = true;
+    });
+    game?.sleep();
+    mini.setActive(true);
+    mini.el.querySelector<HTMLElement>('[data-glade-expand]')?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && expanded && !document.querySelector('dialog[open]')) collapse();
+  });
   /** Прошлый вход событий поляны; при смене недели — заново, без «фантомного» падения. */
   let prev: SnowFeed | null = null;
   let prevWeek: SnowWeekN | null = null;
 
   const el = h('section', { class: 'snow-block', 'data-snow-block': '' },
     h('div', { class: 'snow-left' }, treeEl, snowEl, form),
-    stage);
+    stage,
+    wrap);
 
   return {
     el,
@@ -175,7 +245,10 @@ export function createSnowBlock(o: {
       const events = view.phase === 'running' ? snowEvents(prev, feed, view.week) : [];
       prev = feed;
       prevWeek = view.week;
-      mini.update(view, events);
+      lastView = view;
+      gladeTitle.textContent = view.header;
+      mini.update(view, expanded ? [] : events);
+      if (game && expanded) game.update(view, events);
     },
   };
 }

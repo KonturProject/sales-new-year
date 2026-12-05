@@ -141,6 +141,16 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .pay-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pay-today { flex: 1 1 12em; font-weight: 800; }
 .snow-stage { min-width: 0; align-self: start; }
+.glade-wrap { grid-column: 1 / -1; min-width: 0; }
+.glade-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.glade-title { margin: 0; font-size: 20px; }
+.glade-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #1b2560; }
+.glade-box canvas { display: block; }
+.glade-note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 16px; text-align: center; color: #fff3dc; font-weight: 800; }
+.snow-block.expanded { grid-template-columns: 1fr; }
+.snow-block.expanded .snow-left { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.snow-block.expanded .snow-stage { display: none; }
 @media (max-width: 719px) {
   .snow-block { grid-template-columns: 1fr; padding: 10px; }
+  .snow-block.expanded .snow-left { grid-template-columns: 1fr; }
 }

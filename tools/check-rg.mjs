@@ -39,10 +39,10 @@ async function grant(mock, group, delta, kind = 'coins') {
 }
 
 /** Вход РГ группы в своём контексте; ошибки консоли, страницы и сети становятся провалами сценария. */
-async function login(name, mock, group, viewport, fail, query = '') {
+async function login(name, mock, group, viewport, fail, query = '', tolerate = null) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
-  page.on('console', (m) => { if (m.type() === 'error') fail(`${group} console: ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !(tolerate && tolerate.test(m.text()))) fail(`${group} console: ${m.text()}`); });
   page.on('pageerror', (e) => fail(`${group} pageerror: ${e.message}`));
   page.on('response', (r) => { if (r.status() >= 400) fail(`${group} HTTP ${r.status()}: ${r.url()}`); });
   await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}${query}`);
@@ -59,8 +59,8 @@ async function scenario(name, fn) {
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
   const check = (ok, message) => { if (!ok) fail(message); };
-  const open = async (group, viewport, query = '') => {
-    const r = await login(name, mock, group, viewport, fail, query);
+  const open = async (group, viewport, query = '', tolerate = null) => {
+    const r = await login(name, mock, group, viewport, fail, query, tolerate);
     contexts.push(r.context);
     return r.page;
   };
@@ -420,6 +420,97 @@ await scenario('поляна: скрытая вкладка — такт сто�
   await vis('visible');
   await page.waitForTimeout(2500);
   check((await ticks()) > a, 'после возврата такт не идёт');
+});
+
+// ── Снегурочки, часть 2: «Развернуть» — поляна на Phaser ──
+const EXPANDED = '.snow-block.expanded';
+async function expand(page) {
+  await page.click('[data-glade-expand]');
+  await page.waitForSelector(EXPANDED, { timeout: 10000 });
+}
+const gladeNumbers = (page) => page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.numbers ?? '');
+
+await scenario('раскрыть и свернуть: сумма, фокус, прокрутка', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.fill('[data-pay-amount]', '8900');
+  await page.evaluate(() => scrollTo(0, 120));
+  const y0 = await page.evaluate(() => scrollY);
+  for (const how of ['Esc', 'кнопка']) {
+    await expand(page);
+    await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30000 });
+    if (how === 'Esc') await page.keyboard.press('Escape');
+    else await page.click('[data-glade-collapse]');
+    await page.waitForSelector(EXPANDED, { state: 'detached', timeout: 5000 });
+    check((await page.inputValue('[data-pay-amount]')) === '8900', `${how}: в поле «${await page.inputValue('[data-pay-amount]')}»`);
+    check(await page.evaluate(() => document.activeElement?.matches('[data-glade-expand]') ?? false), `${how}: фокус не на «Развернуть»`);
+    check((await page.evaluate(() => scrollY)) === y0, `${how}: прокрутка ${y0} → ${await page.evaluate(() => scrollY)}`);
+  }
+});
+
+await scenario('чанк поляны — только по раскрытию', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  const seen = [];
+  page.on('request', (r) => { if (/phaser|snow\/glade/i.test(r.url())) seen.push(r.url()); });
+  await page.waitForTimeout(1500);
+  check(seen.length === 0, `до раскрытия загружено: ${seen.slice(0, 3).join(', ')}`);
+  await expand(page);
+  await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30000 });
+  check(seen.length > 0, 'после раскрытия чанк поляны не загружался');
+  for (let i = 0; i < 5; i++) {
+    await page.click('[data-glade-collapse]');
+    await page.waitForSelector(EXPANDED, { state: 'detached' });
+    await expand(page);
+  }
+  check(await page.locator('canvas').count() === 1, `canvas на странице: ${await page.locator('canvas').count()}`);
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-поляна-раскрыта.png` });
+});
+
+await scenario('большая платёжка', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await expand(page);
+  await page.waitForFunction(() => /СР1:\d+/.test(document.querySelector('[data-snow-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await payFor(page, '280000');
+  let maxBodies = 0;
+  const t0 = Date.now();
+  let k = NaN;
+  let shown = '';
+  while (Date.now() - t0 < 13000) {
+    maxBodies = Math.max(maxBodies, Number(await page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0)));
+    k = await cardCandies(page);
+    shown = (/СР1:([\d-]+)/.exec(await gladeNumbers(page)) ?? [])[1] ?? '';
+    if (Date.now() - t0 > 2000 && shown === String(k) && maxBodies > 0) break;
+    await page.waitForTimeout(100);
+  }
+  check(maxBodies > 0, 'конфеты не падали');
+  check(maxBodies <= 40, `активных тел до ${maxBodies}`);
+  check(shown === String(k), `через ${Date.now() - t0} мс на поляне ${shown}, в карточке ${k}`);
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-поляна-падение.png` });
+});
+
+await scenario('поляна без картинок', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP, '', /Failed to load resource|net::ERR|картинка поляны|Failed to fetch dynamically imported module/);
+  let errors = 0;
+  page.on('pageerror', () => errors++);
+  await page.route('**/assets/snow/**', (r) => r.abort());
+  await page.route('**/snow/glade/**', (r) => r.abort());
+  await payFor(page, '12500');
+  await todayHas(page, /12\s500/);
+  await expand(page);
+  await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.textContent ?? '').includes('Поляну не удалось загрузить — обновите страницу'), null, { timeout: 30000 });
+  check(errors === 0, `ошибок страницы: ${errors}`);
+  await page.click('[data-glade-collapse]');
+  await page.fill('[data-pay-amount]', '700');
+  check(await page.locator(PAY_BUTTON).isEnabled(), 'после ошибки поляны платёжка недоступна');
+});
+
+await scenario('телефон: раскрыто без прокрутки вбок', async ({ check, open }) => {
+  const page = await open('СР1', PHONE);
+  await expand(page);
+  await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30000 });
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'горизонтальная прокрутка');
+  const [form, glade] = await Promise.all(['[data-pay-form]', '[data-snow-glade]'].map((s) => page.locator(s).boundingBox()));
+  check(glade.y >= form.y + form.height - 1, 'телефон: поляна не под панелями');
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-телефон-поляна-раскрыта.png`, fullPage: true });
 });
 
 await browser.close();
