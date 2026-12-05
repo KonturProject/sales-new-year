@@ -47,7 +47,12 @@
   font-size: 3cqw; font-weight: 800; white-space: nowrap;
 }
 .glade-mini .plate.own { background: linear-gradient(#f5c451, #e09b2d); color: #3a2208; }
-.glade-mini .sad { font-size: 2.4cqw; color: #5b6aa6; font-weight: 800; white-space: nowrap; }
+.glade-mini .sad {
+  position: absolute; top: 100%;
+  font-size: 2.4cqw; color: #5b6aa6; font-weight: 800; white-space: nowrap;
+}
+.glade-mini .sad.out-left { right: 0; }
+.glade-mini .sad.out-right { left: 0; }
 .glade-mini [hidden] { display: none !important; }
 .glade-mini .mini-final {
   position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 310;

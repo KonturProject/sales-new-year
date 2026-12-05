@@ -464,6 +464,11 @@ await scenario('раскладка на ноутбуке: миниатюра в�
   check(glade.top >= 0 && glade.bottom <= 768, `раскрытая поляна не помещается в окно: ${JSON.stringify(glade)}`);
   check(glade.width >= 1150, `раскрытая поляна узкая: ${glade.width}`);
   check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'горизонтальная прокрутка у раскрытой поляны');
+  // карточки над раскрытой поляной — одной высоты и вровень с ней по краям
+  const cards = await Promise.all(['[data-tree-card]', '[data-snow-card]', '[data-pay-form]'].map(boxOf));
+  const g = await boxOf('[data-snow-glade]');
+  check(Math.max(...cards.map((c) => c.height)) - Math.min(...cards.map((c) => c.height)) < 2, `карточки разной высоты: ${cards.map((c) => Math.round(c.height)).join(', ')}`);
+  check(Math.abs(cards[0].x - g.x) < 2 && Math.abs(cards[2].x + cards[2].width - (g.x + g.width)) < 2, `карточки не вровень с поляной: ${JSON.stringify({ first: cards[0].x, last: cards[2].x + cards[2].width, glade: [g.x, g.x + g.width] })}`);
   await page.click('[data-glade-collapse]');
   await page.waitForSelector(EXPANDED, { state: 'detached' });
   check((await page.evaluate(() => scrollY)) === 60, `после «Свернуть» прокрутка ${await page.evaluate(() => scrollY)}, была 60`);
@@ -721,6 +726,39 @@ await scenario('финал недели: вкладку скрыли посре�
   check((await headText(page)).includes('Неделя 2'), `заголовок: ${await headText(page)}`);
   await page.waitForTimeout(2000);
   check(await finalState(page) === '', 'финал начался снова');
+}, { realClock: false });
+
+await scenario('пустые мешки: «Пусто, грустно» под мешком — в миниатюре и на раскрытой поляне', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР5"] .sad:not([hidden])', { timeout: 30000 });
+  // под мешком: ниже его, начинается под ним и уходит наружу — от фигурки, а не на неё
+  const under = (r) => r.sadTop >= r.sackBottom - 2 && r.sadLeft < r.sackRight && r.sadRight > r.sackLeft
+    && Math.sign(r.sadLeft + r.sadRight - r.sackLeft - r.sackRight) === Math.sign(r.sackLeft + r.sackRight - 2 * r.figX);
+  for (const g of ['СР1', 'СР5', 'СР6']) {
+    const mini = await page.evaluate((grp) => {
+      const slot = document.querySelector(`[data-glade-group="${grp}"]`);
+      const sad = slot.querySelector('.sad').getBoundingClientRect();
+      const sack = slot.querySelector('.sack').getBoundingClientRect();
+      return { sadLeft: sad.left, sadRight: sad.right, sadTop: sad.top, sackLeft: sack.left, sackRight: sack.right, sackBottom: sack.bottom, figX: slot.getBoundingClientRect().x };
+    }, g);
+    check(under(mini), `миниатюра ${g}: надпись не под мешком ${JSON.stringify(mini)}`);
+  }
+  if (OUT) await page.locator('[data-glade-mini]').screenshot({ path: `${OUT}/rg-пусто-грустно-миниатюра.png` });
+  await page.click('[data-final-badge]');
+  await waitFinal(page, 'award');
+  await waitFinal(page, '', 20000);
+  for (const g of ['СР1', 'СР5', 'СР6']) {
+    const big = await page.evaluate((grp) => {
+      const p = window.__glade.spots[grp];
+      const sack = p.sack.getBounds();
+      const sad = p.sad.getBounds();
+      return { visible: p.sad.visible, sadLeft: sad.left, sadRight: sad.right, sadTop: sad.top, sackLeft: sack.left, sackRight: sack.right, sackBottom: sack.bottom, figX: p.mascot.x };
+    }, g);
+    check(big.visible, `раскрытая поляна ${g}: «Пусто, грустно» не видно`);
+    check(under(big), `раскрытая поляна ${g}: надпись не под мешком ${JSON.stringify(big)}`);
+  }
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-пусто-грустно.png` });
 }, { realClock: false });
 
 await browser.close();

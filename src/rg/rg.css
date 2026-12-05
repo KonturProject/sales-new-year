@@ -155,17 +155,20 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .glade-note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 16px; text-align: center; color: #fff3dc; font-weight: 800; }
 /* раскрыто: карточки в ряд наверху, под ними поляна — по высоте окна; при раскрытии окно встаёт на поляну */
 .snow-block.expanded { grid-template-columns: 1fr; grid-template-areas: 'cards' 'glade'; }
-.snow-block.expanded .snow-left { grid-area: cards; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; min-width: 0; }
+.snow-block.expanded .snow-left { grid-area: cards; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; min-width: 0; }
 .snow-block.expanded .snow-stage { display: none; }
-.snow-block.expanded .glade-wrap { width: min(100%, calc((100vh - 92px) * 16 / 9)); justify-self: center; scroll-margin-top: 8px; }
+.snow-block.expanded .glade-wrap { scroll-margin-top: 8px; }
 @media (min-width: 720px) {
-  /* платёжка во всю ширину: сумма и кнопка в один ряд */
-  .snow-block:not(.expanded) .pay-form { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
-  .snow-block:not(.expanded) .pay-form > * { grid-column: 1 / -1; }
-  .snow-block:not(.expanded) .pay-form > .pay-label { grid-column: 1; grid-row: 2; }
-  .snow-block:not(.expanded) .pay-form > button[type='submit'] { grid-column: 2; grid-row: 2; align-self: end; padding-inline: 28px; }
-  /* раскрытый блок выходит из колонки страницы почти на всю ширину окна */
-  .snow-block.expanded { width: calc(100vw - 48px); margin-left: calc((100% - (100vw - 48px)) / 2); }
+  /* платёжка: сумма и кнопка в один ряд (свёрнуто — во всю ширину блока, раскрыто — вровень с соседями) */
+  .snow-block .pay-form { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; }
+  .snow-block .pay-form > * { grid-column: 1 / -1; }
+  .snow-block .pay-form > .pay-label { grid-column: 1; grid-row: 2; }
+  .snow-block .pay-form > button[type='submit'] { grid-column: 2; grid-row: 2; align-self: end; padding-inline: 22px; }
+  /* раскрытый блок выходит из колонки страницы: по ширине поляны, а она — по высоте окна; карточки сверху вровень с ней */
+  .snow-block.expanded {
+    --open-w: min(calc(100vw - 48px), calc((100vh - 92px) * 16 / 9 + 27px));
+    width: var(--open-w); margin-left: calc((100% - var(--open-w)) / 2);
+  }
 }
 @media (max-width: 719px) {
   .snow-block { grid-template-columns: 1fr; grid-template-areas: 'tree' 'snow' 'pay' 'stage'; padding: 10px; }

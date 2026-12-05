@@ -73,14 +73,15 @@ export function createMiniGlade(o: { onExpand(): void }): {
     pose(fig, SNOW_POSE.stand);
     const num = h('span', { class: 'num' });
     const plus = h('span', { class: 'plus', hidden: true });
-    const sack = h('div', { class: 'sack' }, num, plus);
+    // «Пусто, грустно» — под самим мешком и наружу, от фигурки: пустой мешок узкий, надпись шире
+    const sad = h('div', { class: `sad ${spot.right ? 'out-right' : 'out-left'}`, hidden: true }, 'Пусто, грустно');
+    const sack = h('div', { class: 'sack' }, num, plus, sad);
     sack.style.backgroundImage = `url(${SNOW_ART.sack})`;
     sack.style.fontSize = cq(3 * spotScale(spot.y));
     const oval = h('div', { class: 'oval', hidden: true });
     oval.style.width = cq(figureWidth(spot.y, true) * 1.5);
     const plate = h('div', { class: 'plate' }, g);
-    const sad = h('div', { class: 'sad', hidden: true }, 'Пусто, грустно');
-    const slotEl = h('div', { class: 'gslot', 'data-glade-group': g }, oval, sack, fig, h('div', { class: 'under' }, plate, sad));
+    const slotEl = h('div', { class: 'gslot', 'data-glade-group': g }, oval, sack, fig, h('div', { class: 'under' }, plate));
     slotEl.style.cssText = `left:${spot.x}%;top:${spot.y}%;z-index:${Math.round(spot.y)}`;
     el.append(slotEl);
     slots[g] = { el: slotEl, fig, sack, num, plus, plate, sad, oval, period: 3 + (i % 3), offset: (i * 2) % 5, shown: null, run: null, plusLeft: 0 };

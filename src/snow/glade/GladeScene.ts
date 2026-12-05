@@ -186,13 +186,14 @@ export class GladeScene extends Phaser.Scene {
     const half = figureWidth(spot.y, false) * c / 2;
     p.oval.setPosition(x, y + 0.2 * c).setSize(half * 3, 2.8 * c);
     p.plate.setPosition(x, y + 0.8 * c).setFontSize(Math.max(10, 1.35 * c));
-    p.sad.setPosition(x, y + 0.8 * c + p.plate.height + 0.2 * c).setFontSize(Math.max(9, 1.25 * c));
     const w = sackSize(p.target, spot.y, false).w * c;
     const left = spot.right ? x + half + sackOffset(w) + w * 0.48 : x - half + sackOffset(w);
     const cx = left + w / 2;
     const bottom = y - sackBottom(spot.y) * c;
     p.sackW = w;
     p.sack.setPosition(cx, bottom).setDisplaySize(w, w * SACK_CELL.h / SACK_CELL.w);
+    // «Пусто, грустно» — под самим мешком и наружу, от фигурки: пустой мешок узкий, надпись шире
+    p.sad.setOrigin(spot.right ? 0 : 1, 0).setPosition(spot.right ? left : left + w, bottom + 0.1 * c).setFontSize(Math.max(9, 1.25 * c));
     p.num.setPosition(cx, bottom - w * 0.38).setFontSize(Math.max(10, 1.6 * s * c));
     p.jingle.setPosition(cx, bottom - w * 1.25).setFontSize(Math.max(12, 1.7 * c));
     p.mouthX = cx;
