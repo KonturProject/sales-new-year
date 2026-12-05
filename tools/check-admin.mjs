@@ -180,8 +180,9 @@ try {
     check(await page.locator('[data-close-week="2"]').count() === 0, 'идущую неделю можно подвести');
     await page.click('[data-close-week="1"]');
     await answerYes(page);
-    await page.waitForFunction(() => /^подведена 14\.12 10:00, /.test(document.querySelector('[data-week-state="1"]')?.textContent ?? ''), null, { timeout: 15000 });
-    check(/(победител|порог не взял)/.test(await state('1')), `неделя 1: ${await state('1')}`);
+    await page.waitForFunction(() => /^подведена 14\.12 10:00 /.test(document.querySelector('[data-week-state="1"]')?.textContent ?? ''), null, { timeout: 15000 });
+    // файла за воскресенье в моке нет: итог по кнопке — так и сказано
+    check(/^подведена 14\.12 10:00 без файла за воскресенье \((файл до \d\d\.\d\d|файлов ещё не было)\), (победител|порог не взял)/.test(await state('1')), `неделя 1: ${await state('1')}`);
     check((await page.textContent('[data-close-week="1"]'))?.trim() === 'Переподвести неделю', 'кнопка не стала «Переподвести»');
     const s = await snapshotOf(mock);
     check(s.snow?.closed?.['1']?.at?.startsWith('2026-12-14T10:00'), `снимок: ${JSON.stringify(s.snow?.closed)}`);

@@ -1,7 +1,8 @@
 // Нагрузка поляны Снегурочек в кабинете РГ на продакшен-сборке, 1366×768 (офисный ноутбук), мок на настоящем Code.gs:
 // (а) миниатюра SOAK_MIN минут (по умолчанию 10, перед выпуском — 30): узлы DOM и память JS растут ≤ 5 %;
 // (б) 20 раз «Развернуть/Свернуть» — один canvas; раскрыто — ≤ 31 к/с, при процессоре ×4 — ≥ 25;
-// (в) вкладка в фоне — ≤ 2 к/с; (г) раскрыто и идёт падение: ввод в поле суммы — до отрисовки < 100 мс.
+// (в) вкладка в фоне — ≤ 2 к/с; (г) раскрыто и идёт падение: ввод в поле суммы — до отрисовки < 100 мс;
+// (д) после финала недели все шесть групп падают с нуля разом: тел ≤ 40, при процессоре ×4 — ≥ 25 к/с, ввод < 100 мс.
 // Запуск: npm run perf:snow (SOAK_MIN=0 — без прогона).
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
@@ -10,13 +11,13 @@ import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { startMockBackend } from './mock-backend.mjs';
+import { MOCK_ADMIN_PIN, startMockBackend } from './mock-backend.mjs';
 
 const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome']
   .find((p) => p && existsSync(p));
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
-const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05 };
+const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05, bodies: 40 };
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const failures = [];
@@ -43,14 +44,14 @@ const fps = (page, ms) => page.evaluate((t) => new Promise((done) => {
   setTimeout(() => done(((window.__glade.frames - f0) * 1000) / t), t);
 }), ms);
 
-async function openCabinet() {
+async function openCabinet(m = mock) {
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}`, { waitUntil: 'load' });
+  await page.goto(`${base}rg.html?backend=${encodeURIComponent(m.url)}`, { waitUntil: 'load' });
   await page.selectOption('select', 'СР1');
-  await page.fill('input[type=password]', mock.groupPins['СР1']);
+  await page.fill('input[type=password]', m.groupPins['СР1']);
   await page.click('button[type=submit]');
   await page.waitForSelector('[data-glade-mini] [data-glade-group] .num', { timeout: 30_000 });
   return { page, errors };
@@ -59,6 +60,22 @@ const expand = async (page) => {
   await page.click('[data-glade-expand]');
   await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30_000 });
 };
+/** Самая долгая задержка от ввода в поле суммы до ближайшей отрисовки, мс. */
+async function inputLag(page) {
+  await page.evaluate(() => {
+    window.__lag = [];
+    document.querySelector('[data-pay-amount]').addEventListener('input', (e) => {
+      const t0 = e.timeStamp;
+      requestAnimationFrame(() => requestAnimationFrame((t1) => window.__lag.push(t1 - t0)));
+    });
+  });
+  await page.click('[data-pay-amount]');
+  for (const ch of '12345') {
+    await page.keyboard.type(ch);
+    await page.waitForTimeout(150);
+  }
+  return page.evaluate(() => Math.max(...window.__lag));
+}
 const collapse = async (page) => {
   await page.click('[data-glade-collapse]');
   await page.waitForSelector('.snow-block.expanded', { state: 'detached' });
@@ -92,19 +109,7 @@ try {
     await page.fill('[data-pay-amount]', '280000');
     await page.click('[data-pay-form] button[type=submit]');
     await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30_000 });
-    await page.evaluate(() => {
-      window.__lag = [];
-      document.querySelector('[data-pay-amount]').addEventListener('input', (e) => {
-        const t0 = e.timeStamp;
-        requestAnimationFrame(() => requestAnimationFrame((t1) => window.__lag.push(t1 - t0)));
-      });
-    });
-    await page.click('[data-pay-amount]');
-    for (const ch of '12345') {
-      await page.keyboard.type(ch);
-      await page.waitForTimeout(150);
-    }
-    const lag = await page.evaluate(() => Math.max(...window.__lag));
+    const lag = await inputLag(page);
     console.log(`ввод во время падения: до ${lag.toFixed(0)} мс`);
     check(lag < BUDGET.inputMs, `ввод во время падения: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);
 
@@ -118,6 +123,46 @@ try {
     check(hidden <= BUDGET.hiddenFps, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
     check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
     await page.context().close();
+  }
+
+  {
+    // (д) понедельник 14.12: неделя 1 подведена, у всех шести групп рубли недели 2 — после финала падают разом
+    const m = await startMockBackend({ port: 0, demo: 'middle', realClock: false });
+    try {
+      m.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - m.backend.now());
+      const closed = m.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
+      if (!closed.ok) throw new Error(`closeWeek: ${JSON.stringify(closed)}`);
+      for (const g of Object.keys(m.groupPins)) {
+        const r = m.backend.post({ action: 'addPayment', group: g, groupPin: m.groupPins[g], delta: 1, amount: 20_000_000, ref: `perf-snow-${g}` });
+        if (!r.ok) throw new Error(`addPayment ${g}: ${JSON.stringify(r)}`);
+      }
+      const { page, errors } = await openCabinet(m);
+      await page.waitForSelector('[data-final-badge]:not([hidden])', { timeout: 30_000 });
+      await page.click('[data-final-badge]');
+      await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30_000 });
+      await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.final === 'award', null, { timeout: 30_000 });
+      await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.final === '', null, { timeout: 30_000 });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      const falling = () => page.evaluate(() => (document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').split(',').filter(Boolean).length);
+      let peak = 0;
+      const watch = setInterval(() => void page.evaluate(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0)).then((b) => { peak = Math.max(peak, b); }, () => {}), 100);
+      await page.waitForTimeout(800);
+      const groups = await falling();
+      const f = await fps(page, 4000);
+      clearInterval(watch);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      const lag = await inputLag(page);
+      console.log(`после финала падают ${groups} групп: ${f.toFixed(1)} к/с при процессоре ×4, тел до ${peak}, ввод до ${lag.toFixed(0)} мс`);
+      check(groups === 6, `после финала падают ${groups} групп из 6`);
+      check(f >= BUDGET.slowFps, `после финала, процессор ×4: ${f.toFixed(1)} к/с (< ${BUDGET.slowFps})`);
+      check(peak > 0 && peak <= BUDGET.bodies, `тел на поляне: ${peak}`);
+      check(lag < BUDGET.inputMs, `ввод после финала: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);
+      check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+      await page.context().close();
+    } finally {
+      await m.close();
+    }
   }
 
   if (SOAK_MIN > 0) {

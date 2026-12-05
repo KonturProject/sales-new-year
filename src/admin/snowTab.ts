@@ -5,7 +5,7 @@ import { candies, closedResult, readClosed, type WeekKey } from '@/engine/snow';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { AdminCtx } from './ctx';
 import { ask, errorText, h } from './dom';
-import { snowBody, snowCells, snowFacts, WEEK_KEYS, type SnowCells } from './snow';
+import { snowBody, snowCells, snowFacts, weekState, WEEK_KEYS, type SnowCells } from './snow';
 import { leadLink } from './screen';
 import { THEME } from './theme';
 
@@ -94,12 +94,11 @@ export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
     const today = serverToday(snapshot);
     weeksBox.replaceChildren(
       h('h3', {}, 'Итоги недель'),
-      h('p', { class: 'muted' }, 'Неделю подводит сервер, когда загружен файл оплат за её воскресенье. Кнопка — если файла нет или итог надо пересчитать: зрители увидят финал снова.'),
+      h('p', { class: 'muted' }, 'Неделю подводит сервер, когда загружен файл оплат за её воскресенье. Кнопка — если файла нет или итог надо пересчитать: зрители увидят финал снова. Итог, подведённый кнопкой до файла, сам не пересчитается: когда файл придёт — «Переподвести неделю».'),
       ...SNOW_WEEKS.map((wk) => {
         const key = String(wk.n) as WeekKey;
         const c = readClosed(snapshot.snow?.closed ?? {}, wk.n);
-        const state = c ? `подведена ${c.at.slice(8, 10)}.${c.at.slice(5, 7)} ${c.at.slice(11, 16)}, ${winnersText(wk.n)}`
-          : today < wk.from ? 'ещё не началась' : today <= wk.to ? 'идёт' : 'ждёт файла за воскресенье';
+        const state = weekState(wk, c, today, snapshot.paymentsImportedThrough, winnersText(wk.n));
         const btn = today > wk.to
           ? [h('button', { type: 'button', 'data-close-week': key, onclick: () => void closeWeek(wk.n, c !== null) }, c ? 'Переподвести неделю' : 'Подвести неделю')]
           : [];

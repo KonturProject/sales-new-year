@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import type { Snapshot } from '@/data/api';
 import { formatRub, RUB_HINT } from '@/engine/format';
-import type { SnowSettings } from '@/engine/snow';
+import type { ClosedWeek, SnowSettings } from '@/engine/snow';
 import { GROUPS, type GroupCode } from '@/engine/types';
-import { snowBody, snowCells, snowFacts, type SnowCells } from './snow';
+import { snowBody, snowCells, snowFacts, weekState, type SnowCells } from './snow';
 
 const none = () => Object.fromEntries(GROUPS.map((g) => [g, null])) as Record<GroupCode, number | null>;
 const zeros = () => Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
@@ -55,5 +55,33 @@ describe('snowFacts', () => {
     ] as Snapshot['money'];
     expect(snowFacts({ money } as Snapshot)).toEqual({ 1: { ...zeros(), СР1: 300 }, 2: { ...zeros(), СР1: 400, СР5: 50 }, 3: zeros() });
     expect(snowFacts({} as Snapshot)).toEqual({ 1: zeros(), 2: zeros(), 3: zeros() });
+  });
+});
+
+describe('weekState — строка «Итоги недель» во вкладке', () => {
+  const WK1 = { n: 1, from: '2026-12-07', to: '2026-12-13' } as const;
+  const closed = (at: string, through: string | null): ClosedWeek => ({ at, through, kop: zeros(), plans: {}, threshold: null });
+
+  test('не подведена: ещё не началась, идёт, ждёт файла за воскресенье', () => {
+    expect(weekState(WK1, null, '2026-12-06', null, '')).toBe('ещё не началась');
+    expect(weekState(WK1, null, '2026-12-13', '2026-12-12', '')).toBe('идёт');
+    expect(weekState(WK1, null, '2026-12-14', '2026-12-12', '')).toBe('ждёт файла за воскресенье');
+  });
+
+  test('подведена по файлу за воскресенье — сказано, по какой день файл', () => {
+    expect(weekState(WK1, closed('2026-12-14T10:05:00+03:00', '2026-12-13'), '2026-12-14', '2026-12-13', 'победитель СР9 · Зайка'))
+      .toBe('подведена 14.12 10:05 по файлу до 13.12, победитель СР9 · Зайка');
+  });
+
+  test('подведена кнопкой до файла за воскресенье — так и сказано', () => {
+    expect(weekState(WK1, closed('2026-12-14T09:00:00+03:00', '2026-12-12'), '2026-12-14', '2026-12-12', 'порог не взял никто'))
+      .toBe('подведена 14.12 09:00 без файла за воскресенье (файл до 12.12), порог не взял никто');
+    expect(weekState(WK1, closed('2026-12-14T09:00:00+03:00', null), '2026-12-14', null, 'порог не взял никто'))
+      .toBe('подведена 14.12 09:00 без файла за воскресенье (файлов ещё не было), порог не взял никто');
+  });
+
+  test('файл за воскресенье пришёл после итога — подсказка «Переподвести»', () => {
+    expect(weekState(WK1, closed('2026-12-14T09:00:00+03:00', '2026-12-12'), '2026-12-15', '2026-12-14', 'победитель СР9 · Зайка'))
+      .toBe('подведена 14.12 09:00 без файла за воскресенье (файл до 12.12), победитель СР9 · Зайка. Файл за воскресенье уже загружен — нажмите «Переподвести неделю», чтобы итог был по файлу');
   });
 });

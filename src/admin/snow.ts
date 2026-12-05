@@ -1,7 +1,7 @@
 import type { Snapshot } from '@/data/api';
 import { formatRub, parseRub, rubInput, RUB_HINT } from '@/engine/format';
-import { weekKop, type SnowSettings, type WeekKey } from '@/engine/snow';
-import { GROUPS, type GroupCode } from '@/engine/types';
+import { weekKop, type ClosedWeek, type SnowSettings, type WeekKey } from '@/engine/snow';
+import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 
 export const WEEK_KEYS: readonly WeekKey[] = ['1', '2', '3'];
 /** Пределы `setSnow` на сервере (`MAX_KOP`, `SNOW_THRESHOLD_MAX` в Code.gs). */
@@ -62,4 +62,26 @@ export function snowBody(cells: SnowCells):
 export function snowFacts(s: Snapshot): Record<WeekKey, Record<GroupCode, number>> {
   const money = s.money ?? [];
   return byWeek((w) => byGroup((g) => weekKop(money, g, Number(w) as 1 | 2 | 3)));
+}
+
+const ddmm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+
+/**
+ * Строка состояния недели во вкладке. У подведённой — по какой день был файл оплат: итог, подведённый кнопкой
+ * до файла за воскресенье, сам не пересчитается (поздние правки итог не меняют), — и подсказка, когда файл уже пришёл.
+ */
+export function weekState(
+  wk: { from: DateStr; to: DateStr },
+  c: ClosedWeek | null,
+  today: DateStr,
+  importedThrough: DateStr | null,
+  winners: string,
+): string {
+  if (!c) return today < wk.from ? 'ещё не началась' : today <= wk.to ? 'идёт' : 'ждёт файла за воскресенье';
+  const at = `подведена ${ddmm(c.at)} ${c.at.slice(11, 16)}`;
+  if (c.through !== null && c.through >= wk.to) return `${at} по файлу до ${ddmm(c.through)}, ${winners}`;
+  const head = `${at} без файла за воскресенье (${c.through ? `файл до ${ddmm(c.through)}` : 'файлов ещё не было'}), ${winners}`;
+  return importedThrough !== null && importedThrough >= wk.to
+    ? `${head}. Файл за воскресенье уже загружен — нажмите «Переподвести неделю», чтобы итог был по файлу`
+    : head;
 }

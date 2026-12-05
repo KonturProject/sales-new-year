@@ -632,6 +632,29 @@ await scenario('финал недели: «Свернуть» посреди н�
   check((await headText(page)).includes('Неделя 2'), `заголовок: ${await headText(page)}`);
 }, { realClock: false });
 
+await scenario('финал недели: вкладку скрыли посреди награждения — по возвращении финал доведён сразу, дальше текущая неделя', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-final-badge]:not([hidden])', { timeout: 30000 });
+  await page.click('[data-final-badge]');
+  await waitFinal(page, 'award');
+  // Phaser смотрит document.hidden, миниатюра — visibilityState: подменяем оба
+  const setHidden = (hidden) => page.evaluate((on) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => on });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await setHidden(true);
+  await page.waitForTimeout(600);
+  await setHidden(false);
+  // целиком финал идёт ~9 с; доведённый — сразу
+  await waitFinal(page, '', 1500).catch(() => {});
+  check(await finalState(page) === '', `после возврата на вкладку финал идёт: ${await finalState(page)}`);
+  check((await headText(page)).includes('Неделя 2'), `заголовок: ${await headText(page)}`);
+  await page.waitForTimeout(2000);
+  check(await finalState(page) === '', 'финал начался снова');
+}, { realClock: false });
+
 await browser.close();
 await server.close();
 if (failures.length) {
