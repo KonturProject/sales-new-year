@@ -1,0 +1,175 @@
+// Нагрузка поляны Снегурочек в кабинете РГ на продакшен-сборке, 1366×768 (офисный ноутбук), мок на настоящем Code.gs:
+// (а) миниатюра SOAK_MIN минут (по умолчанию 10, перед выпуском — 30): узлы DOM и память JS растут ≤ 5 %;
+// (б) 20 раз «Развернуть/Свернуть» — один canvas; раскрыто — ≤ 31 к/с, при процессоре ×4 — ≥ 25;
+// (в) вкладка в фоне — ≤ 2 к/с; (г) раскрыто и идёт падение: ввод в поле суммы — до отрисовки < 100 мс.
+// Запуск: npm run perf:snow (SOAK_MIN=0 — без прогона).
+import { spawnSync } from 'node:child_process';
+import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { startMockBackend } from './mock-backend.mjs';
+
+const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome']
+  .find((p) => p && existsSync(p));
+if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
+const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
+const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05 };
+const root = fileURLToPath(new URL('..', import.meta.url));
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const failures = [];
+const check = (ok, m) => { if (!ok) failures.push(m); };
+
+const out = mkdtempSync(join(tmpdir(), 'perf-snow-'));
+const r = spawnSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], { cwd: root, encoding: 'utf8' });
+if (r.status !== 0) throw new Error(`vite build упал:\n${(r.stdout + r.stderr).slice(-1500)}`);
+const server = http.createServer((req, res) => {
+  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1)) || 'index.html';
+  const file = resolve(out, rel);
+  if (!file.startsWith(resolve(out) + sep) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+  createReadStream(file).pipe(res);
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const base = `http://127.0.0.1:${server.address().port}/`;
+const mock = await startMockBackend({ port: 0, demo: 'middle' });
+const browser = await chromium.launch({ executablePath: browserPath, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
+
+/** Сколько раз сцена поляны обновилась за `ms`, в секунду. */
+const fps = (page, ms) => page.evaluate((t) => new Promise((done) => {
+  const f0 = window.__glade.frames;
+  setTimeout(() => done(((window.__glade.frames - f0) * 1000) / t), t);
+}), ms);
+
+async function openCabinet() {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${base}rg.html?backend=${encodeURIComponent(mock.url)}`, { waitUntil: 'load' });
+  await page.selectOption('select', 'СР1');
+  await page.fill('input[type=password]', mock.groupPins['СР1']);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('[data-glade-mini] [data-glade-group] .num', { timeout: 30_000 });
+  return { page, errors };
+}
+const expand = async (page) => {
+  await page.click('[data-glade-expand]');
+  await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30_000 });
+};
+const collapse = async (page) => {
+  await page.click('[data-glade-collapse]');
+  await page.waitForSelector('.snow-block.expanded', { state: 'detached' });
+};
+
+try {
+  {
+    const { page, errors } = await openCabinet();
+    // (б) 20 раскрытий — один canvas; частота раскрытого вида
+    await expand(page);
+    for (let i = 0; i < 19; i++) {
+      await collapse(page);
+      await expand(page);
+    }
+    const canvases = await page.locator('canvas').count();
+    console.log(`20 раскрытий: canvas ${canvases}`);
+    check(canvases === 1, `после 20 раскрытий canvas: ${canvases}`);
+    await page.waitForTimeout(1500);
+    const cdp = await page.context().newCDPSession(page);
+    for (const rate of [1, 4]) {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      await page.waitForTimeout(1500);
+      const f = await fps(page, 4000);
+      console.log(`раскрыто, процессор ×${rate}: ${f.toFixed(1)} к/с`);
+      check(f <= BUDGET.capFps, `процессор ×${rate}: ${f.toFixed(1)} к/с (выше ${BUDGET.capFps})`);
+      if (rate > 1) check(f >= BUDGET.slowFps, `процессор ×${rate}: ${f.toFixed(1)} к/с (< ${BUDGET.slowFps})`);
+    }
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+    // (г) раскрыто и идёт падение: от нажатия до ближайшей отрисовки
+    await page.fill('[data-pay-amount]', '280000');
+    await page.click('[data-pay-form] button[type=submit]');
+    await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      window.__lag = [];
+      document.querySelector('[data-pay-amount]').addEventListener('input', (e) => {
+        const t0 = e.timeStamp;
+        requestAnimationFrame(() => requestAnimationFrame((t1) => window.__lag.push(t1 - t0)));
+      });
+    });
+    await page.click('[data-pay-amount]');
+    for (const ch of '12345') {
+      await page.keyboard.type(ch);
+      await page.waitForTimeout(150);
+    }
+    const lag = await page.evaluate(() => Math.max(...window.__lag));
+    console.log(`ввод во время падения: до ${lag.toFixed(0)} мс`);
+    check(lag < BUDGET.inputMs, `ввод во время падения: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);
+
+    // (в) вкладка в фоне
+    const other = await page.context().newPage();
+    await other.bringToFront();
+    await page.waitForTimeout(1000);
+    const hidden = await fps(page, 3000);
+    await other.close();
+    console.log(`вкладка в фоне: ${hidden.toFixed(1)} к/с`);
+    check(hidden <= BUDGET.hiddenFps, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
+    check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+    await page.context().close();
+  }
+
+  if (SOAK_MIN > 0) {
+    // (а) миниатюра: утечка — то, что копится и не уходит; берём минимум за 6 с
+    const { page, errors } = await openCabinet();
+    const count = () => page.evaluate(async () => {
+      const at = () => ({ dom: document.getElementsByTagName('*').length, heap: performance.memory?.usedJSHeapSize ?? 0 });
+      let min = at();
+      for (let i = 0; i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const c = at();
+        min = { dom: Math.min(min.dom, c.dom), heap: Math.min(min.heap, c.heap) };
+      }
+      return min;
+    });
+    await page.waitForTimeout(5000);
+    const start = await count();
+    const end = Date.now() + SOAK_MIN * 60_000;
+    let k = 0;
+    // платёжка и «Убрать последнюю» по очереди: в кабинете не больше 15 платёжек в день
+    while (Date.now() < end) {
+      if (k % 2 === 0) {
+        await page.fill('[data-pay-amount]', String(1000 + (k % 7) * 500));
+        await page.click('[data-pay-form] button[type=submit]');
+      } else {
+        await page.click('[data-pay-remove]');
+        await page.waitForSelector('dialog.ask[open]');
+        await page.waitForTimeout(600);
+        await page.click('dialog.ask button.primary');
+      }
+      k++;
+      await page.waitForTimeout(30_000);
+    }
+    await page.waitForTimeout(6000);
+    const fin = await count();
+    const ticks = await page.evaluate(() => Number(document.querySelector('[data-glade-mini]')?.dataset.ticks ?? 0));
+    console.log(`миниатюра ${SOAK_MIN} мин, платёжек и снятий ${k}, тактов ${ticks}: узлы DOM ${start.dom} → ${fin.dom}, память ${(start.heap / 1048576).toFixed(1)} → ${(fin.heap / 1048576).toFixed(1)} МБ`);
+    check(fin.dom <= start.dom * (1 + BUDGET.growth), `узлы DOM растут: ${start.dom} → ${fin.dom}`);
+    check(fin.heap <= start.heap * (1 + BUDGET.growth), `память растёт: ${start.heap} → ${fin.heap}`);
+    check(ticks >= SOAK_MIN * 50, `такт миниатюры шёл не каждую секунду: ${ticks}`);
+    check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+    await page.context().close();
+  }
+} finally {
+  await browser.close();
+  await mock.close();
+  server.close();
+}
+
+if (failures.length) {
+  console.log(`\nНе в бюджете (${failures.length}):`);
+  for (const f of failures) console.log(`  ✗ ${f}`);
+  process.exit(1);
+}
+console.log('\nperf:snow — всё в бюджете');

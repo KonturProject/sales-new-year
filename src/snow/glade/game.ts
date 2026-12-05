@@ -31,6 +31,8 @@ export function createGladeGame(parent: HTMLElement): Promise<GladeGame> {
       render: { antialias: true, powerPreference: 'low-power' },
       scene,
     });
+    // для замеров (tools/perf-snow.mjs): частота — по счётчику обновлений сцены
+    (window as unknown as { __glade?: GladeScene }).__glade = scene;
     const api: GladeGame = {
       update: (v, events) => scene.apply(v, asleep ? [] : events),
       sleep: () => {

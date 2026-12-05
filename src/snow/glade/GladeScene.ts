@@ -64,6 +64,8 @@ export class GladeScene extends Phaser.Scene {
   private flakes: Phaser.GameObjects.Arc[] = [];
   private view: GladeView | null = null;
   private ready = false;
+  /** Сколько раз сцена обновилась — для замера частоты (tools/perf-snow.mjs). */
+  frames = 0;
 
   constructor(private readonly host: HTMLElement, private readonly onReady: () => void, private readonly onError: (e: Error) => void) {
     super({ key: 'glade' });
@@ -214,6 +216,7 @@ export class GladeScene extends Phaser.Scene {
 
   /** Попадания, осадка в горку, конец падения. */
   update(time: number): void {
+    this.frames++;
     for (const f of this.flakes) {
       f.y += this.cqw * 0.06;
       if (f.y > this.scale.height) f.y = -4;

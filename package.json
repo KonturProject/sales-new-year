@@ -13,6 +13,7 @@
     "check:dist": "node tools/check-dist.mjs",
     "check:snow": "node tools/check-snow.mjs",
     "perf": "node tools/perf.mjs",
+    "perf:snow": "node tools/perf-snow.mjs",
     "mock-backend": "node tools/mock-backend.mjs",
     "audit:publish": "node tools/audit-publish.mjs",
     "guard": "node tools/deploy-guard.mjs"
