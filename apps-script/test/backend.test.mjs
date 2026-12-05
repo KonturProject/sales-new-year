@@ -193,7 +193,7 @@ describe('GET', () => {
     });
   });
 
-  test('в снимке нет хешей, солей, PIN и сумм отдельных счетов', () => {
+  test('в снимке нет хешей, солей, PIN и сумм отдельных счетов из файла оплат', () => {
     const { b } = withStaff();
     const { groupPins } = admin(b, 'setGroupPins');
     admin(b, 'changePin', { newPin: '7777' });
