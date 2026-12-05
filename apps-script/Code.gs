@@ -49,6 +49,8 @@ const MAX_PAYMENT_KOP = 1000000000;
 const MAX_KOP = 100000000000;
 /** Недели «Снегурочек на максималках» и предел порога недели, %. */
 const SNOW_WEEK_KEYS = ['1', '2', '3'];
+/** Дни недель Снегурочек (понедельник–воскресенье); совпадают с SNOW_WEEKS в src/engine/config.ts (тест сервера). */
+const SNOW_WEEK_DATES = { '1': ['2026-12-07', '2026-12-13'], '2': ['2026-12-14', '2026-12-20'], '3': ['2026-12-21', '2026-12-27'] };
 const SNOW_THRESHOLD_MAX = 300;
 const CURRENCIES = ['coins', 'flakes', 'keys'];
 const GRANT_MAX = 500;
@@ -428,6 +430,37 @@ function readSnow_(settings) {
     threshold[w] = isIntIn_(th, 0, SNOW_THRESHOLD_MAX) ? th : null;
   });
   return { plans: plans, threshold: threshold, closed: isPlainObject_(s.closed) ? s.closed : {} };
+}
+
+function snowWeekDates_() {
+  return SNOW_WEEK_DATES;
+}
+
+/**
+ * Итог недели на сейчас (замысел 6.4): рубли групп за её дни — оплаты из файла и предварительные (`readMoney_`), —
+ * планы и порог на этот момент. Конфеты и победителя считает клиент из этих чисел.
+ */
+function freezeWeek_(week, money, snow, through) {
+  const days = SNOW_WEEK_DATES[week];
+  const kop = {};
+  GROUPS.forEach(function (g) {
+    kop[g] = 0;
+  });
+  money.forEach(function (m) {
+    if (m.date >= days[0] && m.date <= days[1]) kop[m.group] += m.kop;
+  });
+  return { at: now_(), through: through || null, kop: kop, plans: snow.plans[week], threshold: snow.threshold[week] };
+}
+
+/** «Подвести / Переподвести неделю» (только админ, после её воскресенья): итог по текущим данным, прежний заменяется. */
+function closeWeekAction_(body) {
+  const week = body.week;
+  if (typeof week !== 'string' || SNOW_WEEK_KEYS.indexOf(week) < 0) fail_();
+  if (today_() <= SNOW_WEEK_DATES[week][1]) fail_();
+  const settings = readSettings_();
+  const snow = readSnow_(settings);
+  snow.closed[week] = freezeWeek_(week, readMoney_(readRows_('Payments'), readRows_('Provisional')), snow, settings.paymentsImportedThrough);
+  return { ok: true, version: bump_({ snow: JSON.stringify(snow) }) };
 }
 
 /** Объект «неделя → значение» из запроса: только известные недели, значение проверяет `check`; нет поля — пусто. */
@@ -889,8 +922,23 @@ function importPaymentsAction_(body) {
   });
   writeRows_('Payments', payments);
   if (provisionalKept.length !== provisional.length) writeRows_('Provisional', provisionalKept);
-  const previous = readSettings_().paymentsImportedThrough;
-  const version = bump_({ paymentsImportedThrough: previous && previous > to ? previous : to });
+  const settings = readSettings_();
+  const previous = settings.paymentsImportedThrough;
+  const through = previous && previous > to ? previous : to;
+  const patch = { paymentsImportedThrough: through };
+  // Снегурочки: загрузка покрыла воскресенье неподведённой недели — её итог замораживается; поздние правки его не меняют
+  const snow = readSnow_(settings);
+  const money = readMoney_(payments, provisionalKept);
+  let frozen = false;
+  SNOW_WEEK_KEYS.forEach(function (w) {
+    const sunday = SNOW_WEEK_DATES[w][1];
+    if (from <= sunday && sunday <= to && !snow.closed[w]) {
+      snow.closed[w] = freezeWeek_(w, money, snow, through);
+      frozen = true;
+    }
+  });
+  if (frozen) patch.snow = JSON.stringify(snow);
+  const version = bump_(patch);
   return Object.assign({ ok: true, version: version }, summary);
 }
 
@@ -1476,6 +1524,7 @@ const ACTIONS_ = {
   groupLogin: { who: 'group', run: groupLoginAction_ },
   setProvisional: { who: 'admin', run: setProvisionalAction_ },
   setSnow: { who: 'admin', run: setSnowAction_ },
+  closeWeek: { who: 'admin', run: closeWeekAction_ },
   importPayments: { who: 'admin', run: importPaymentsAction_ },
   importFunnel: { who: 'admin', run: importFunnelAction_ },
   setStaff: { who: 'admin', run: setStaffAction_ },

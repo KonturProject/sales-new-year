@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { loadBackend, TEST_ADMIN_PIN as PIN } from './gas-harness.mjs';
+import { SNOW_WEEKS } from '../../src/engine/config';
 
 // «Сегодня» — 2026-12-10, 10:00 по Москве; все ФИО и планы вымышленные. Суммы — в копейках.
 const DAY = '2026-12-10';
@@ -114,5 +115,82 @@ describe('рубли в снимке', () => {
     expect(b.get().paymentEntries.map((e) => [e.group, e.kop])).toEqual([['СР1', 300], ['СР5', 400]]);
     b.advance(24 * 3600 * 1000);
     expect(b.get().paymentEntries).toEqual([]);
+  });
+});
+
+describe('итог недели Снегурочек (часть 3)', () => {
+  const people = { СР1: 'Тестов Тест', СР9: 'Пробов Проб' };
+  const r = (date, group, invoice, amount) => ({ date, group, author: people[group], invoice, amount });
+  const WEEK1 = [r('2026-12-08', 'СР1', 'A-1', 600_000), r('2026-12-13', 'СР1', 'A-2', 100_000), r('2026-12-10', 'СР9', 'B-1', 500_000)];
+  const KOP0 = { СР1: 0, СР2: 0, СР3: 0, СР5: 0, СР6: 0, СР9: 0 };
+
+  /** Сервер «сегодня» = `day` 10:00 Москвы; у двух групп планы недели 1, порог 50 %. */
+  function at(day) {
+    const b = loadBackend({ startAt: Date.parse(`${day}T10:00:00+03:00`) });
+    admin(b, 'setStaff', { staff: Object.entries(people).map(([group, name]) => ({ name, group })) });
+    admin(b, 'setSnow', { plans: { 1: { СР1: 1_000_000, СР9: 2_000_000 } }, threshold: { 1: 50 } });
+    const imp = (from, to, rows, extra = {}) => admin(b, 'importPayments', { from, to, rows, ...extra });
+    return { b, imp, closed: () => b.get().snow.closed };
+  }
+
+  test('недели сервера совпадают с календарём игры', () => {
+    const { b } = at('2026-12-14');
+    expect(b.run('snowWeekDates_')).toEqual(Object.fromEntries(SNOW_WEEKS.map((w) => [String(w.n), [w.from, w.to]])));
+  });
+
+  test('импорт, покрывающий воскресенье, замораживает неделю: копейки групп, планы и порог на этот момент', () => {
+    const { imp, closed } = at('2026-12-14');
+    expect(imp('2026-12-07', '2026-12-13', WEEK1).ok).toBe(true);
+    expect(closed()).toEqual({
+      1: { at: expect.any(String), through: '2026-12-13', kop: { ...KOP0, СР1: 700_000, СР9: 500_000 }, plans: { СР1: 1_000_000, СР9: 2_000_000 }, threshold: 50 },
+    });
+  });
+
+  test('импорт без воскресенья и пробный импорт не закрывают неделю', () => {
+    const { imp, closed } = at('2026-12-14');
+    imp('2026-12-07', '2026-12-12', WEEK1.slice(0, 1));
+    expect(closed()).toEqual({});
+    imp('2026-12-07', '2026-12-13', WEEK1, { dryRun: true });
+    expect(closed()).toEqual({});
+  });
+
+  test('поздняя загрузка и правки замороженный итог не меняют', () => {
+    const { b, imp, closed } = at('2026-12-14');
+    imp('2026-12-07', '2026-12-13', WEEK1);
+    const frozen = closed();
+    b.advance(60_000);
+    imp('2026-12-13', '2026-12-13', [r('2026-12-13', 'СР1', 'A-2', 900_000)]);
+    admin(b, 'setSnow', { plans: { 1: { СР1: 5 } }, threshold: { 1: 0 } });
+    expect(closed()).toEqual(frozen);
+  });
+
+  test('«Подвести неделю»: до конца воскресенья — отказ; после — перезапись по текущим данным', () => {
+    expect(admin(at('2026-12-13').b, 'closeWeek', { week: '1' })).toEqual(bad);
+    const { b, imp, closed } = at('2026-12-14');
+    imp('2026-12-07', '2026-12-13', WEEK1);
+    const first = closed()['1'];
+    b.advance(60_000);
+    imp('2026-12-13', '2026-12-13', [r('2026-12-13', 'СР1', 'A-2', 900_000)]);
+    expect(admin(b, 'closeWeek', { week: '1' })).toMatchObject({ ok: true, version: expect.any(Number) });
+    const again = closed()['1'];
+    expect(again.kop.СР1).toBe(1_500_000);
+    expect(again.at).not.toBe(first.at);
+  });
+
+  test('«Подвести неделю» без загрузок — нули групп; неделя 2 в понедельник 14.12 — отказ', () => {
+    const { b, closed } = at('2026-12-14');
+    expect(admin(b, 'closeWeek', { week: '1' }).ok).toBe(true);
+    expect(closed()['1']).toMatchObject({ kop: KOP0, through: null, threshold: 50 });
+    expect(admin(b, 'closeWeek', { week: '2' })).toEqual(bad);
+  });
+
+  test.each([{ week: '4' }, { week: 1 }, {}])('«Подвести неделю» %j — bad_request', (body) => {
+    expect(admin(at('2026-12-28').b, 'closeWeek', body)).toEqual(bad);
+  });
+
+  test('«Подвести неделю»: только админ', () => {
+    const { b } = at('2026-12-14');
+    expect(b.post({ action: 'closeWeek', pin: '000000', week: '1' }).error).toBe('invalid_pin');
+    expect(b.get().snow.closed).toEqual({});
   });
 });
