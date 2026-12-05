@@ -68,6 +68,56 @@ export function weekResult(
   return { byGroup, winners };
 }
 
+/** Итог недели, замороженный сервером: рубли групп (копейки), планы и порог на момент закрытия. */
+export interface ClosedWeek {
+  at: string;
+  /** До какого дня загружены оплаты; `null` — подвели кнопкой без загрузок. */
+  through: DateStr | null;
+  kop: Record<GroupCode, number>;
+  plans: Partial<Record<GroupCode, number>>;
+  threshold: number | null;
+}
+
+const isKop = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Замороженная неделя из снимка; что-то не так с данными — `null` (неделя считается неподведённой). */
+export function readClosed(closed: SnowSettings['closed'], week: SnowWeekN): ClosedWeek | null {
+  const c = closed[String(week) as WeekKey];
+  if (!isRecord(c) || typeof c.at !== 'string' || !isRecord(c.kop) || !isRecord(c.plans)) return null;
+  if (!(c.through === null || typeof c.through === 'string')) return null;
+  if (!(c.threshold === null || isKop(c.threshold))) return null;
+  const kop = {} as Record<GroupCode, number>;
+  const plans: Partial<Record<GroupCode, number>> = {};
+  for (const g of GROUPS) {
+    const k = c.kop[g] ?? 0;
+    if (!isKop(k)) return null;
+    kop[g] = k;
+    const p = c.plans[g];
+    if (p === undefined) continue;
+    if (!isKop(p)) return null;
+    plans[g] = p;
+  }
+  return { at: c.at, through: c.through as DateStr | null, kop, plans, threshold: c.threshold as number | null };
+}
+
+/** Победитель и конфеты недели — только из замороженных чисел: поздние правки итог не меняют. */
+export function closedResult(c: ClosedWeek): ReturnType<typeof weekResult> {
+  return weekResult(c.kop, c.plans, c.threshold);
+}
+
+/** Ключ просмотра финала: неделя и время закрытия — переподвели, финал покажется снова. */
+export const finalKey = (week: SnowWeekN, c: ClosedWeek): string => `${week}@${c.at}`;
+
+/** Финал какой недели этот зритель ещё не видел: самая ранняя закрытая, чьего ключа нет в `seen`. */
+export function pendingFinal(closed: SnowSettings['closed'], seen: ReadonlySet<string>): SnowWeekN | null {
+  for (const w of SNOW_WEEKS) {
+    const c = readClosed(closed, w.n);
+    if (c && !seen.has(finalKey(w.n, c))) return w.n;
+  }
+  return null;
+}
+
 /** Что показывает поляна: до игры, неделя идёт, неделя ждёт итога (не закрыта после понедельника), игра окончена. */
 export type GladePhase = 'before' | 'running' | 'awaiting' | 'over';
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { candies, gladeWeek, sackStage, snowCardWeek, snowEvents, snowWeekOf, weekCandies, weekKop, weekResult, type MoneyDay, type SnowFeed } from './snow';
+import { candies, closedResult, finalKey, gladeWeek, pendingFinal, readClosed, sackStage, snowCardWeek, snowEvents, snowWeekOf, weekCandies, weekKop, weekResult, type ClosedWeek, type MoneyDay, type SnowFeed } from './snow';
 import { GROUPS, type GroupCode } from './types';
 
 const d = (date: string, group: GroupCode, kop: number): MoneyDay => ({ date, group, kop });
@@ -117,5 +117,38 @@ describe('поляна', () => {
     const prev = feed([], [], plans);
     const next = feed([d('2026-12-07', 'СР9', 10_000), d('2026-12-07', 'СР1', 20_000), d('2026-12-07', 'СР2', 5_000)], [e('2026-12-07T10:00:00', 10_000, 'СР9'), e('2026-12-07T10:01:00', 20_000, 'СР1')], plans);
     expect(snowEvents(prev, next, 1)).toEqual([{ group: 'СР1', from: 0, to: 20 }, { group: 'СР9', from: 0, to: 10 }]);
+  });
+});
+
+describe('замороженная неделя и финал (часть 3)', () => {
+  const kop0 = Object.fromEntries(GROUPS.map((g) => [g, 0])) as Record<GroupCode, number>;
+  const week1: ClosedWeek = { at: '2026-12-14T07:05:00.000Z', through: '2026-12-13', kop: { ...kop0, СР1: 700_000, СР9: 1_500_000 }, plans: { СР1: 1_000_000, СР9: 2_000_000 }, threshold: 50 };
+
+  test('readClosed: сырое значение с сервера — неделя или null', () => {
+    expect(readClosed({ 1: week1 }, 1)).toEqual(week1);
+    expect(readClosed({ 1: { ...week1, through: null } }, 1)?.through).toBeNull();
+    expect(readClosed({ 1: { ...week1, kop: { СР1: 5 } } }, 1)?.kop).toEqual({ ...kop0, СР1: 5 });
+    expect(readClosed({}, 1)).toBeNull();
+    expect(readClosed({ 1: week1 }, 2)).toBeNull();
+    for (const bad of [null, 5, { ...week1, kop: [] }, { ...week1, kop: { СР1: -1 } }, { ...week1, at: 1 }, { ...week1, threshold: '50' }, { ...week1, plans: { СР1: 1.5 } }]) {
+      expect(readClosed({ 1: bad }, 1), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  test('closedResult: победитель из замороженных чисел', () => {
+    const r = closedResult(week1);
+    expect(r.winners).toEqual(['СР9']);
+    expect([r.byGroup.СР1.candies, r.byGroup.СР9.candies]).toEqual([70, 75]);
+  });
+
+  test('pendingFinal: самая ранняя закрытая неделя, чей финал этот браузер ещё не видел; переподвели — снова', () => {
+    const week2 = { ...week1, at: '2026-12-21T07:00:00.000Z' };
+    expect(pendingFinal({}, new Set())).toBeNull();
+    expect(pendingFinal({ 1: week1 }, new Set())).toBe(1);
+    expect(finalKey(1, week1)).toBe('1@2026-12-14T07:05:00.000Z');
+    expect(pendingFinal({ 1: week1, 2: week2 }, new Set([finalKey(1, week1)]))).toBe(2);
+    expect(pendingFinal({ 1: week1, 2: week2 }, new Set([finalKey(1, week1), finalKey(2, week2)]))).toBeNull();
+    expect(pendingFinal({ 1: { ...week1, at: '2026-12-14T09:00:00.000Z' } }, new Set([finalKey(1, week1)]))).toBe(1);
+    expect(pendingFinal({ 1: { x: 1 } }, new Set())).toBeNull();
   });
 });
