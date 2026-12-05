@@ -23,6 +23,7 @@ export default defineConfig(({ command }) => ({
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
         rg: fileURLToPath(new URL('./rg.html', import.meta.url)),
+        snegurochki: fileURLToPath(new URL('./snegurochki.html', import.meta.url)),
       },
     },
   },

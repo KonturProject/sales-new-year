@@ -11,6 +11,7 @@
     "check:admin": "node tools/check-admin.mjs",
     "check:rg": "node tools/check-rg.mjs",
     "check:dist": "node tools/check-dist.mjs",
+    "check:snow": "node tools/check-snow.mjs",
     "perf": "node tools/perf.mjs",
     "mock-backend": "node tools/mock-backend.mjs",
     "audit:publish": "node tools/audit-publish.mjs",

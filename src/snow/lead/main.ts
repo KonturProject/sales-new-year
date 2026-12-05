@@ -1,0 +1,103 @@
+import '@fontsource-variable/nunito';
+import '@fontsource/marmelad';
+import './lead.css';
+import { h } from '@/admin/dom';
+import { api, resolvePollMs, screenKey, serverToday, type Snapshot } from '@/data/api';
+import { createStore } from '@/data/store';
+import { snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
+import type { GladeGame } from '../glade/game';
+import { resultsTable, startedWeeks } from '../results';
+import { gladeView, snowFeed, type GladeView } from '../view';
+
+/**
+ * Страница руководства «Снегурочки»: поляна на весь экран по ключу экрана, без PIN. «📊 Итоги недели» — панель
+ * поверх поляны, страница не удлиняется.
+ */
+const root = document.getElementById('app')!;
+
+function noKey(): void {
+  root.replaceChildren(h('p', { class: 'lead-note', 'data-no-key': '' }, 'Откройте ссылку из админки (вкладка «Снегурочки»)'));
+}
+
+async function start(): Promise<void> {
+  if (!screenKey.get()) return noKey();
+  const gladeEl = h('div', { class: 'lead-glade', 'data-lead-glade': '' });
+  const title = h('h1', { class: 'lead-title' });
+  const panel = h('section', { class: 'lead-results', 'data-results': '', hidden: true });
+  const openBtn = h('button', { type: 'button', class: 'lead-open', 'data-results-open': '', onclick: () => toggle() }, '📊 Итоги недели');
+  root.replaceChildren(gladeEl, title, openBtn, panel);
+
+  let last: Snapshot | null = null;
+  let view: GladeView | null = null;
+  let tab: SnowWeekN | null = null;
+  let game: GladeGame | null = null;
+  let prev: SnowFeed | null = null;
+  let prevWeek: SnowWeekN | null = null;
+
+  function renderPanel(): void {
+    if (!last || panel.hidden) return;
+    const weeks = startedWeeks(serverToday(last));
+    if (!weeks.length) {
+      panel.replaceChildren(h('div', { class: 'row' }, h('b', {}, 'Игра начнётся 07.12'), closeBtn()));
+      return;
+    }
+    const week = tab !== null && weeks.includes(tab) ? tab : weeks.includes(view?.week ?? 1) ? view!.week : weeks.at(-1)!;
+    const t = resultsTable(last, week);
+    const tabs = weeks.map((n) => h('button', {
+      type: 'button', class: 'tab', 'data-week-tab': String(n), 'aria-pressed': String(n === week),
+      onclick: () => { tab = n; renderPanel(); },
+    }, `Неделя ${n}`));
+    const cols = ['fact', 'plan', 'pct', 'candies', 'threshold'] as const;
+    panel.replaceChildren(
+      h('div', { class: 'row' }, ...tabs, closeBtn()),
+      h('table', {},
+        h('thead', {}, h('tr', {}, ...['Группа', 'Факт', 'План', '%', 'Конфеты', 'Порог'].map((c) => h('th', {}, c)))),
+        h('tbody', {}, ...t.rows.map((r) => h('tr', { 'data-group': r.group }, h('td', {}, r.title), ...cols.map((c) => h('td', { 'data-col': c }, r[c])))))),
+      ...(t.leader ? [h('p', { class: 'leader' }, t.leader)] : []),
+      h('p', { class: 'muted' }, t.updated));
+  }
+
+  function closeBtn(): HTMLElement {
+    return h('button', { type: 'button', class: 'close', 'data-results-close': '', 'aria-label': 'Закрыть', onclick: () => toggle(false) }, '✕');
+  }
+
+  function toggle(on = panel.hidden): void {
+    panel.hidden = !on;
+    renderPanel();
+  }
+
+  function render(s: Snapshot): void {
+    last = s;
+    view = gladeView(s, null);
+    title.textContent = view.header;
+    const feed = snowFeed(s, view.week);
+    if (view.week !== prevWeek) prev = null;
+    const events = view.phase === 'running' ? snowEvents(prev, feed, view.week) : [];
+    prev = feed;
+    prevWeek = view.week;
+    game?.update(view, events);
+    renderPanel();
+  }
+
+  const store = createStore({
+    fetchSnapshot: (since) => api.get(since),
+    pollMs: resolvePollMs(location.search, { dev: import.meta.env.DEV, hostname: location.hostname }),
+  });
+  store.subscribe(render);
+  store.start();
+
+  // надписи рисует Phaser: ждём шрифты, иначе встанут запасным шрифтом
+  await Promise.race([
+    Promise.all([document.fonts.load("900 20px 'Nunito Variable'"), document.fonts.load('20px Marmelad')]),
+    new Promise((r) => setTimeout(r, 3000)),
+  ]);
+  try {
+    const { createGladeGame } = await import('../glade/game');
+    game = await createGladeGame(gladeEl);
+    if (view) game.update(view, []);
+  } catch {
+    gladeEl.replaceChildren(h('p', { class: 'lead-note' }, 'Поляну не удалось загрузить — обновите страницу'));
+  }
+}
+
+void start();

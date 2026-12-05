@@ -191,6 +191,15 @@ try {
   }
 
   {
+    // страница руководства «Снегурочки»: по ключу экрана, поляна — отдельным чанком Phaser
+    const { page, check } = await open('страница руководства', context);
+    await page.goto(`${site.origin}snegurochki.html#k=${MOCK_SCREEN_KEY}`, { waitUntil: 'load' });
+    check(await page.waitForSelector('[data-lead-glade] canvas', { timeout: 30_000 }).then(() => true, () => false), 'поляна не отрисована');
+    check(await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30_000 }).then(() => true, () => false), 'на поляне нет чисел');
+    await page.close();
+  }
+
+  {
     // ?backend= не уводит боевую сборку на чужой адрес (иначе по ссылке ушёл бы PIN), ?pollMs= не ускоряет опрос на чужом хосте
     const screen = await open('чужой backend на экране', context);
     await screen.page.goto(`${site.origin}?backend=${encodeURIComponent(EVIL)}&pollMs=500#k=${MOCK_SCREEN_KEY}`, { waitUntil: 'load' });
@@ -238,4 +247,4 @@ if (failures.length) {
   console.error(`FAIL (${failures.length}):\n- ${failures.join('\n- ')}`);
   process.exit(1);
 }
-console.log('OK: собранный сайт под /sales-new-year/ — номер сборки, первый JS, площадь с ключом, до старта, админка (чанк xlsx), РГ, чужой ?backend=, сборка без бэкенда');
+console.log('OK: собранный сайт под /sales-new-year/ — номер сборки, первый JS, площадь с ключом, до старта, админка (чанк xlsx), РГ, страница руководства, чужой ?backend=, сборка без бэкенда');
