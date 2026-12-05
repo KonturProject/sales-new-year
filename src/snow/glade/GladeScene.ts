@@ -4,8 +4,11 @@ import { GROUPS, type GroupCode } from '@/engine/types';
 import { SACK_CELL, SNOW_ART, SNOW_CELL, SNOW_POSE } from '../art';
 import { figureHeight, figureWidth, GLADE_SPOTS, GLADE_STAGE, sackBottom, sackOffset, sackSize, spotScale } from '../layout';
 import type { FinalView, GladeGroupView, GladeView } from '../view';
+import { CAM_MS, CLOSEUP_ZOOM, closeupCenter } from './camera';
+import { enqueue, nextShot, NO_CLOSEUPS, syncWaiting, type Closeups, type Shot } from './closeup';
 import { finalSteps, type FinalStep } from './final';
-import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate } from './fall';
+import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate, HURRY_MAX, HURRY_MS, hurryFall } from './fall';
+import type { SnowSound } from '../sound/engine';
 import { PLATE, plateCanvas } from './plate';
 
 /** Активных тел Matter не больше — следующая конфета ждёт. */
@@ -33,6 +36,8 @@ interface Fall {
   hits: number;
   total: number;
   candies: Candy[];
+  /** Досыпается быстро (своя платёжка ждёт за чужим крупным планом). */
+  hurried: boolean;
 }
 
 interface Spot {
@@ -73,6 +78,15 @@ interface Final {
   bits: Phaser.GameObjects.GameObject[];
 }
 
+/** Идущий крупный план (спека части 4, раздел 4): подъезд, падение, концовка. `hurry` — досыпать быстро, без концовки. */
+interface ShotRun {
+  group: GroupCode;
+  phase: 'approach' | 'fall' | 'outro';
+  timer: Phaser.Time.TimerEvent | null;
+  /** Своя платёжка ждёт: к этому времени сцены (мс) крупный план должен кончиться — не позже 1,5 с после её прихода. */
+  hurryBy: number | null;
+}
+
 /** Пустой осевший мешок после «Фух!» (кадр 5 листа мешка). */
 const SACK_EMPTY = 5;
 const PHEW_TITLE = 'Фух! На этой неделе я поработала на максимум!';
@@ -101,8 +115,19 @@ export class GladeScene extends Phaser.Scene {
   private final: Final | null = null;
   private queuedFinal: { f: FinalView; done: () => void } | null = null;
   private banner!: Phaser.GameObjects.Text;
+  /** Очередь крупных планов и идущий; своя группа кабинета — первой (страница руководства — по порядку прихода). */
+  private closeups: Closeups = NO_CLOSEUPS;
+  private shot: ShotRun | null = null;
+  /** Поляна видна (не прокручена с глаз): новый крупный план начинается только тогда. */
+  private inView = true;
+  private camSig = '';
 
-  constructor(private readonly host: HTMLElement, private readonly onReady: () => void, private readonly onError: (e: Error) => void) {
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly onReady: () => void,
+    private readonly onError: (e: Error) => void,
+    private readonly music: SnowSound | null = null,
+  ) {
     super({ key: 'glade' });
   }
 
@@ -174,12 +199,25 @@ export class GladeScene extends Phaser.Scene {
     });
     this.laidW = W;
     this.laidH = H;
+    this.cameras.main.setBounds(0, 0, W, H);
     this.banner.setPosition(W / 2, H * 0.1).setFontSize(Math.max(14, 2.4 * this.cqw)).setWordWrapWidth(W * 0.8);
     for (const g of GROUPS) {
       const p = this.spots[g];
       const maxW = sackSize(PILE_FOR, GLADE_SPOTS[g].y, false).w * this.cqw;
       p.pile.resize(Math.ceil(maxW * 0.8), Math.ceil(maxW * 0.5) + Math.ceil(this.candyR() * 2));
       this.placeSpot(g);
+    }
+    // новый размер посреди крупного плана: та же группа в кадре, без рывка и без края фона
+    const cam = this.cameras.main;
+    if (this.shot) {
+      cam.panEffect.reset();
+      cam.zoomEffect.reset();
+      const c = this.shotCenter(this.shot.group);
+      cam.setZoom(CLOSEUP_ZOOM).centerOn(c.x, c.y);
+    } else if (cam.zoom !== 1) {
+      cam.panEffect.reset();
+      cam.zoomEffect.reset();
+      cam.setZoom(1).centerOn(W / 2, H / 2);
     }
   }
 
@@ -230,21 +268,50 @@ export class GladeScene extends Phaser.Scene {
     ];
   }
 
-  /** Новые числа и мешки; события — падение конфет. Во сне и в скрытой вкладке — молча. */
+  /**
+   * Новые числа и мешки. События идут в очередь крупных планов (`closeup.ts`): у ждущей группы число на мешке не
+   * меняется, пока до неё не доехала камера. Во сне и в скрытой вкладке — молча.
+   */
   apply(v: GladeView, events: CandyEvent[]): void {
     this.view = v;
     // во время финала поляна показывает итог недели; текущий вид встанет после него
     if (!this.ready || this.final) return;
     const quiet = !this.game.loop.running || document.visibilityState !== 'visible';
-    const byGroup = new Map(quiet ? [] : events.map((e) => [e.group, e]));
+    const own = v.groups.find((g) => g.own)?.group ?? null;
+    const candies = Object.fromEntries(v.groups.map((g) => [g.group, g.candies])) as Record<GroupCode, number | null>;
+    let q = this.closeups;
+    for (const e of quiet ? [] : events) {
+      const to = candies[e.group];
+      if (to === null || to <= e.from) continue;
+      const r = enqueue(q, { ...e, to }, own);
+      q = r.q;
+      if (r.hurry && this.shot) this.shot.hurryBy ??= this.time.now + HURRY_MAX * HURRY_MS;
+    }
+    q = syncWaiting(q, candies).q;
+    this.closeups = q;
+    const waiting = new Map(q.waiting.map((w) => [w.group, w]));
     for (const gv of v.groups) {
       const p = this.spots[gv.group];
       this.plateOf(p, gv);
-      const e = byGroup.get(gv.group);
-      if (e && gv.candies !== null) {
-        this.finishFall(p);
-        p.target = gv.candies;
-        this.startFall(p, e.from, gv.candies);
+      const w = waiting.get(gv.group);
+      const cur = this.shot?.group === gv.group ? q.current : null;
+      if (w) {
+        // ждёт крупного плана: общее падение (после финала) доводится, число — как до начисления
+        if (p.fall) this.finishFall(p);
+        p.target = w.from;
+        this.show(p, w.from);
+      } else if (cur) {
+        if (gv.candies === null || gv.candies < cur.from) {
+          this.abortShot();
+          p.target = gv.candies;
+          this.show(p, gv.candies);
+        } else if (p.fall) {
+          // новое начисление посреди своего крупного плана — досыпаем до новой цели
+          p.fall.to = cur.to;
+          p.target = cur.to;
+        } else if (this.shot?.phase === 'outro' && cur.to > (p.shown ?? 0)) {
+          this.shotFall(p, p.shown ?? 0, cur.to);
+        }
       } else if (p.fall && gv.candies !== null && fallUpdate(p.fall.to, gv.candies) === 'retarget') {
         p.fall.to = gv.candies;
         p.target = gv.candies;
@@ -260,7 +327,155 @@ export class GladeScene extends Phaser.Scene {
       }
       this.placeSpot(gv.group);
     }
+    if (this.shot?.hurryBy != null) this.hurryShot();
+    this.pump();
     this.publish();
+  }
+
+  /** Поляна снова видна или прокручена с глаз: новый крупный план начинается только на виду. */
+  setInView(on: boolean): void {
+    this.inView = on;
+    if (on) this.pump();
+  }
+
+  /** Радость на общем плане: своя платёжка без целой конфеты (спека части 4, раздел 4). */
+  cheer(g: GroupCode): void {
+    if (!this.ready || this.final) return;
+    const p = this.spots[g];
+    if (p.fall || this.shot?.group === g) return;
+    p.hop?.stop();
+    p.mascot.setFrame(SNOW_POSE.joy);
+    const y = GLADE_SPOTS[g].y * this.scale.height / 100;
+    p.hop = this.tweens.add({
+      targets: p.mascot, y: y - this.cqw * 0.8, yoyo: true, duration: 150, repeat: 1,
+      onComplete: () => {
+        p.mascot.setY(y).setFrame(SNOW_POSE.stand);
+        p.hop = null;
+      },
+    });
+  }
+
+  /** Центр кадра крупного плана группы: фигура, мешок, надпись над ним и место, откуда сыплются конфеты. */
+  private shotCenter(g: GroupCode): { x: number; y: number } {
+    const p = this.spots[g];
+    const figH = figureHeight(GLADE_SPOTS[g].y, false) * this.cqw;
+    const top = Math.min(p.floorY - p.sackW * 1.25, p.jingle.y - p.jingle.height);
+    return closeupCenter({ x: p.mascot.x, y: GLADE_SPOTS[g].y * this.scale.height / 100, h: figH }, { x: p.mouthX, top }, this.scale.width, this.scale.height, CLOSEUP_ZOOM);
+  }
+
+  /** Звук поляны (песни в крупном плане — часть 4а, задача 9); на миниатюре и без кнопки — нет. */
+  get musicOn(): boolean {
+    return this.music !== null;
+  }
+
+  /** Нет крупного плана — начать следующий из очереди; очередь пуста — камера на общий план. */
+  private pump(): void {
+    if (this.shot || !this.ready || this.final) return;
+    if (this.inView && this.closeups.waiting.length) {
+      this.closeups = nextShot(this.closeups);
+      this.startShot(this.closeups.current!);
+      return;
+    }
+    this.closeups = { current: null, waiting: this.closeups.waiting };
+    const cam = this.cameras.main;
+    if (cam.zoom !== 1 && !cam.zoomEffect.isRunning) {
+      cam.zoomTo(1, CAM_MS.leave, 'Sine.easeInOut', true);
+      cam.pan(this.scale.width / 2, this.scale.height / 2, CAM_MS.leave, 'Sine.easeInOut', true);
+    }
+  }
+
+  /** Подъезд к группе, потом падение до текущей цели очереди. */
+  private startShot(s: Shot): void {
+    const p = this.spots[s.group];
+    if (p.fall) this.finishFall(p);
+    p.target = s.from;
+    this.show(p, s.from);
+    this.placeSpot(s.group);
+    const run: ShotRun = { group: s.group, phase: 'approach', timer: null, hurryBy: null };
+    this.shot = run;
+    const c = this.shotCenter(s.group);
+    const cam = this.cameras.main;
+    cam.pan(c.x, c.y, CAM_MS.approach, 'Sine.easeInOut', true);
+    cam.zoomTo(CLOSEUP_ZOOM, CAM_MS.approach, 'Sine.easeInOut', true);
+    run.timer = this.time.delayedCall(CAM_MS.approach, () => {
+      if (this.shot !== run) return;
+      const cur = this.closeups.current;
+      if (!cur || cur.group !== s.group) return this.shotDone();
+      this.shotFall(p, cur.from, cur.to);
+      if (run.hurryBy !== null) this.hurryShot();
+    });
+    this.publish();
+  }
+
+  private shotFall(p: Spot, from: number, to: number): void {
+    if (this.shot) this.shot.phase = 'fall';
+    p.target = to;
+    this.startFall(p, from, to);
+    this.placeSpot(p.g);
+  }
+
+  /** Своя платёжка ждёт за чужим крупным планом: досыпать за 1,5 с, концовку пропустить. */
+  private hurryShot(): void {
+    const run = this.shot;
+    if (!run || run.hurryBy === null) return;
+    if (run.phase === 'outro') return this.shotDone();
+    const fall = this.spots[run.group].fall;
+    if (run.phase !== 'fall' || !fall || fall.hurried) return;
+    fall.hurried = true;
+    const h = hurryFall({ queue: fall.queue, total: fall.total });
+    fall.queue = h.queue;
+    fall.total = h.total;
+    fall.timer?.remove();
+    fall.timer = this.time.addEvent({ delay: h.intervalMs, loop: true, callback: () => this.dropCandy(this.spots[run.group], fall) });
+    fall.deadline?.remove();
+    // подъезд к чужой мог съесть часть срока: падение кончается к сроку, число встаёт на цель
+    fall.deadline = this.time.delayedCall(Math.max(0, run.hurryBy - this.time.now), () => {
+      if (this.spots[run.group].fall !== fall) return;
+      this.finishFall(this.spots[run.group]);
+      this.publish();
+    });
+  }
+
+  /** Последняя конфета легла: концовка (или сразу дальше, если своя ждёт). */
+  private afterShotFall(): void {
+    const run = this.shot;
+    if (!run || run.phase !== 'fall') return;
+    if (run.hurryBy !== null) return this.shotDone();
+    run.phase = 'outro';
+    run.timer = this.time.delayedCall(CAM_MS.outro, () => {
+      if (this.shot === run) this.shotDone();
+    });
+  }
+
+  /** Крупный план кончился: камера едет к следующему в очереди или на общий план. */
+  private shotDone(): void {
+    const run = this.shot;
+    run?.timer?.remove();
+    this.shot = null;
+    this.closeups = { current: null, waiting: this.closeups.waiting };
+    this.pump();
+    this.publish();
+  }
+
+  /** Число группы стало меньше начала крупного плана (платёжку убрали): крупный план кончается сразу. */
+  private abortShot(): void {
+    const run = this.shot;
+    if (!run) return;
+    run.timer?.remove();
+    this.shot = null;
+    this.finishFall(this.spots[run.group]);
+    this.closeups = { current: null, waiting: this.closeups.waiting };
+  }
+
+  /** Очередь пуста, крупного плана нет, камера сразу на общем плане (свернули, вкладка скрыта, финал). */
+  private resetShots(): void {
+    this.shot?.timer?.remove();
+    this.shot = null;
+    this.closeups = NO_CLOSEUPS;
+    const cam = this.cameras.main;
+    cam.panEffect.reset();
+    cam.zoomEffect.reset();
+    cam.setZoom(1).centerOn(this.scale.width / 2, this.scale.height / 2);
   }
 
   private plateOf(p: Spot, gv: GladeGroupView): void {
@@ -302,6 +517,7 @@ export class GladeScene extends Phaser.Scene {
     }
     this.queuedFinal = null;
     this.finishFinal();
+    this.resetShots();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
     const fin: Final = { view: f, done, timers: [], tweens: [], bits: [] };
     this.final = fin;
@@ -414,9 +630,19 @@ export class GladeScene extends Phaser.Scene {
       this.placeSpot(g);
     }
     this.host.dataset.final = '';
-    // поляна переходит к текущей неделе: её конфеты падают в пустые мешки (если сцену видно — иначе молча)
+    // поляна переходит к текущей неделе: её конфеты падают в пустые мешки общим планом, без очереди и камеры
+    // (если сцену видно — иначе молча); каждая коротко радуется
     const v = this.view;
-    if (v) this.apply(v, v.phase === 'running' ? v.groups.filter((g) => (g.candies ?? 0) > 0).map((g) => ({ group: g.group, from: 0, to: g.candies! })) : []);
+    const quiet = !this.game.loop.running || document.visibilityState !== 'visible';
+    if (v && v.phase === 'running' && !quiet) {
+      for (const gv of v.groups) {
+        if ((gv.candies ?? 0) <= 0) continue;
+        const p = this.spots[gv.group];
+        p.target = gv.candies;
+        this.startFall(p, 0, gv.candies!);
+      }
+    }
+    if (v) this.apply(v, []);
     fin.done();
   }
 
@@ -426,32 +652,32 @@ export class GladeScene extends Phaser.Scene {
     p.jingle.setVisible(true);
     p.mascot.setFrame(SNOW_POSE.joy);
     p.hop = this.tweens.add({ targets: p.mascot, y: p.mascot.y - this.cqw * 0.8, yoyo: true, duration: 220, repeat: 3 });
-    const fall: Fall = { queue: plan.count, timer: null, deadline: null, from, to, hits: 0, total: plan.count, candies: [] };
+    const fall: Fall = { queue: plan.count, timer: null, deadline: null, from, to, hits: 0, total: plan.count, candies: [], hurried: false };
     p.fall = fall;
     fall.deadline = this.time.delayedCall(fallDeadlineMs(to - from), () => {
       if (p.fall !== fall) return;
       this.finishFall(p);
       this.publish();
     });
-    fall.timer = this.time.addEvent({
-      delay: plan.intervalMs, loop: true,
-      callback: () => {
-        if (fall.queue <= 0) return;
-        if (this.bodies() >= MAX_BODIES) return;
-        const r = this.candyR();
-        const x = p.mouthX + (Math.random() - 0.5) * p.mouthW * 0.6;
-        const y = p.floorY - p.sackW * 1.1;
-        // место появления занято предыдущей конфетой — ждём такт: наложенные тела Matter расталкивает рывком через край
-        if (fall.candies.some((c) => Math.hypot(c.img.x - x, c.img.y - y) < r * 2.2)) return;
-        fall.queue--;
-        const img = this.matter.add.image(x, y, 'sweets', `sweet-${Math.floor(Math.random() * SWEETS)}`, {
-          shape: { type: 'circle', radius: SWEET_PX / 2.2 }, restitution: 0.25, friction: 0.2, frictionAir: 0.01,
-        });
-        // картинка 2,2r, тело после масштаба — ровно r
-        img.setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15).setVelocity(0, 4);
-        fall.candies.push({ img, born: this.game.loop.time, hitAt: null });
-      },
+    fall.timer = this.time.addEvent({ delay: plan.intervalMs, loop: true, callback: () => this.dropCandy(p, fall) });
+  }
+
+  /** Следующая конфета начисления — если тел не слишком много и место появления свободно. */
+  private dropCandy(p: Spot, fall: Fall): void {
+    if (fall.queue <= 0) return;
+    if (this.bodies() >= MAX_BODIES) return;
+    const r = this.candyR();
+    const x = p.mouthX + (Math.random() - 0.5) * p.mouthW * 0.6;
+    const y = p.floorY - p.sackW * 1.1;
+    // место появления занято предыдущей конфетой — ждём такт: наложенные тела Matter расталкивает рывком через край
+    if (fall.candies.some((c) => Math.hypot(c.img.x - x, c.img.y - y) < r * 2.2)) return;
+    fall.queue--;
+    const img = this.matter.add.image(x, y, 'sweets', `sweet-${Math.floor(Math.random() * SWEETS)}`, {
+      shape: { type: 'circle', radius: SWEET_PX / 2.2 }, restitution: 0.25, friction: 0.2, frictionAir: 0.01,
     });
+    // картинка 2,2r, тело после масштаба — ровно r
+    img.setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15).setVelocity(0, 4);
+    fall.candies.push({ img, born: this.game.loop.time, hitAt: null });
   }
 
   /** Попадания, осадка в горку, конец падения. */
@@ -484,6 +710,19 @@ export class GladeScene extends Phaser.Scene {
       }
     }
     if (changed) this.publish();
+    this.publishCam();
+  }
+
+  /** Приближение и видимый прямоугольник камеры — для проверок; пишется, только когда изменились. */
+  private publishCam(): void {
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const sig = `${cam.zoom.toFixed(2)}|${[v.x, v.y, v.width, v.height, this.scale.width, this.scale.height].map((n) => n.toFixed(1)).join(',')}`;
+    if (sig === this.camSig) return;
+    this.camSig = sig;
+    const [zoom, rect] = sig.split('|');
+    this.host.dataset.zoom = zoom;
+    this.host.dataset.cam = rect;
   }
 
   /** Конфета впечатывается в горку мешка, тело убирается. */
@@ -511,12 +750,14 @@ export class GladeScene extends Phaser.Scene {
     p.mascot.setFrame(SNOW_POSE.stand);
     this.show(p, fall.to);
     this.placeSpot(p.g);
+    if (this.shot?.group === p.g) this.afterShotFall();
   }
 
   /** После скрытой вкладки или сна — без догоняющей симуляции. */
   settleAll(): void {
     if (!this.ready) return;
     this.finishFinal();
+    this.resetShots();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
     if (this.view) this.apply(this.view, []);
   }
@@ -533,5 +774,7 @@ export class GladeScene extends Phaser.Scene {
     this.host.dataset.bodies = String(this.bodies());
     this.host.dataset.falling = GROUPS.filter((g) => this.spots[g].fall).join(',');
     this.host.dataset.spilled = String(this.spilled);
+    this.host.dataset.closeup = this.shot?.group ?? '';
+    this.host.dataset.queue = this.closeups.waiting.map((w) => w.group).join(',');
   }
 }

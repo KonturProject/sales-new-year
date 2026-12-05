@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
 import type { CandyEvent } from '@/engine/snow';
+import type { GroupCode } from '@/engine/types';
+import type { SnowSound } from '../sound/engine';
 import type { FinalView, GladeView } from '../view';
 import { GladeScene } from './GladeScene';
 
@@ -11,6 +13,10 @@ export interface GladeGame {
   sleep(): void;
   /** «Развернуть» снова: начатые падения доводятся сразу, без догоняющей симуляции. */
   wake(): void;
+  /** Своя платёжка без целой конфеты: Снегурочка коротко радуется на общем плане. */
+  cheer(g: GroupCode): void;
+  /** Поляна видна или прокручена с глаз: новый крупный план начинается только на виду. */
+  setInView(on: boolean): void;
   destroy(): void;
 }
 
@@ -18,13 +24,13 @@ export interface GladeGame {
  * Поляна на Phaser в `parent`: 30 к/с, Matter из сборки Phaser, размер — по коробке. Отдельный чанк: грузится по
  * первому «Развернуть» и сразу — на странице руководства. Ошибка загрузки картинок — отказ промиса.
  */
-export function createGladeGame(parent: HTMLElement): Promise<GladeGame> {
+export function createGladeGame(parent: HTMLElement, o: { sound?: SnowSound } = {}): Promise<GladeGame> {
   return new Promise((resolve, reject) => {
     let asleep = false;
     const scene = new GladeScene(parent, () => resolve(api), (e) => {
       reject(e);
       game.destroy(true);
-    });
+    }, o.sound ?? null);
     const game = new Phaser.Game({
       type: Phaser.AUTO, parent, banner: false, backgroundColor: '#1b2560', audio: { noAudio: true },
       scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth || 960, height: parent.clientHeight || 540 },
@@ -48,6 +54,8 @@ export function createGladeGame(parent: HTMLElement): Promise<GladeGame> {
         game.loop.wake();
         scene.settleAll();
       },
+      cheer: (g) => scene.cheer(g),
+      setInView: (on) => scene.setInView(on),
       destroy: () => game.destroy(true),
     };
   });

@@ -806,6 +806,138 @@ await scenario('пустые мешки: «Пусто, грустно» под �
   if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-пусто-грустно.png` });
 }, { realClock: false });
 
+// ── Снегурочки, часть 4а: крупный план и очередь ──
+/** Состояние поляны для проверок: крупный план, приближение, очередь, видимый прямоугольник камеры. */
+const glade = (page) => page.evaluate(() => {
+  const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+  return { closeup: d.closeup ?? '', zoom: Number(d.zoom ?? NaN), queue: d.queue ?? '', cam: d.cam ?? '', falling: d.falling ?? '', numbers: d.numbers ?? '' };
+});
+/** Платёжка другой группы прямо на моке (как будто её РГ внёс у себя). */
+function otherPay(mock, group, kop) {
+  const r = mock.backend.post({ action: 'addPayment', group, groupPin: mock.groupPins[group], delta: 1, amount: kop, ref: `check-rg-${group}-${Date.now()}-${Math.random()}` });
+  if (!r.ok) throw new Error(`addPayment ${group}: ${JSON.stringify(r)}`);
+}
+/** Записывает в странице моменты: обновилось «Сегодня», крупный план своей группы, приближение ≥1,79. */
+function recordOwn(page, group) {
+  return page.evaluate((g) => {
+    const t0 = document.querySelector('[data-pay-today]')?.textContent;
+    const rec = { today: null, closeup: null, zoom: null, seen: [] };
+    window.__rec = rec;
+    const tick = () => {
+      const now = performance.now();
+      const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+      if (rec.today === null && document.querySelector('[data-pay-today]')?.textContent !== t0) rec.today = now;
+      if (rec.today !== null && rec.closeup === null && d.closeup === g) rec.closeup = now;
+      if (rec.closeup !== null && rec.zoom === null && Number(d.zoom) >= 1.79) rec.zoom = now;
+      if (rec.seen.at(-1) !== (d.closeup ?? '')) rec.seen.push(d.closeup ?? '');
+      if (rec.zoom === null || now - rec.zoom < 15000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, group);
+}
+const rec = (page) => page.evaluate(() => window.__rec);
+const settled = (page, g) => page.waitForFunction(() => {
+  const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+  return d.closeup === '' && d.zoom === '1.00' && !d.falling;
+}, null, { timeout: 40000 });
+async function openGlade(open, query = '') {
+  const page = await open('СР1', LAPTOP, query);
+  await expand(page);
+  await page.waitForFunction(() => /СР1:\d+/.test(document.querySelector('[data-snow-glade]')?.dataset.numbers ?? '') && document.querySelector('[data-snow-glade]')?.dataset.zoom === '1.00', null, { timeout: 30000 });
+  return page;
+}
+
+await scenario('крупный план: своя платёжка — камера к своей, потом общий план', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await recordOwn(page, 'СР1');
+  await payFor(page, '20000');
+  await page.waitForFunction(() => window.__rec?.zoom !== null, null, { timeout: 15000 }).catch(() => {});
+  const r = await rec(page);
+  check(r.today !== null && r.closeup !== null && r.closeup - r.today <= 1500, `камера к своей через ${r.closeup === null ? '—' : Math.round(r.closeup - r.today)} мс после «Сегодня»`);
+  check(r.zoom !== null && r.zoom - r.today <= 2200, `крупный план (×1,8) через ${r.zoom === null ? '—' : Math.round(r.zoom - r.today)} мс после «Сегодня»`);
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-крупный-план.png` });
+  await settled(page).catch(() => {});
+  const g = await glade(page);
+  check(g.closeup === '' && g.zoom === 1, `после крупного плана: ${JSON.stringify(g)}`);
+  const k = await cardCandies(page);
+  check(new RegExp(`СР1:${k}(,|$)`).test(g.numbers), `число на поляне ${g.numbers}, в карточке ${k}`);
+});
+
+await scenario('крупный план: две чужие в очереди — своя первой', async ({ mock, check, open }) => {
+  const page = await openGlade(open, '&pollMs=1000');
+  otherPay(mock, 'СР2', 20_000_000);
+  otherPay(mock, 'СР5', 20_000_000);
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР2', null, { timeout: 15000 });
+  await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.dataset.queue ?? '').includes('СР5'), null, { timeout: 5000 }).catch(() => {});
+  await recordOwn(page, 'СР1');
+  await payFor(page, '20000');
+  await page.waitForFunction(() => window.__rec?.today !== null, null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  check((await glade(page)).queue.startsWith('СР1'), `очередь после своей платёжки: ${(await glade(page)).queue}`);
+  await page.waitForFunction(() => window.__rec?.zoom !== null, null, { timeout: 15000 }).catch(() => {});
+  const r = await rec(page);
+  check(r.closeup !== null && r.closeup - r.today <= 1500, `чужой досыпан и камера к своей через ${r.closeup === null ? '—' : Math.round(r.closeup - r.today)} мс`);
+  check(r.zoom !== null && r.zoom - r.today <= 2200, `своя в кадре через ${r.zoom === null ? '—' : Math.round(r.zoom - r.today)} мс`);
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР5', null, { timeout: 30000 }).catch(() => {});
+  const seen = (await rec(page)).seen.filter(Boolean);
+  check(seen.join(',').startsWith('СР2,СР1,СР5'), `порядок крупных планов: ${seen.join(', ')}`);
+});
+
+await scenario('крупный план: вторая своя платёжка посреди своего — продление', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await recordOwn(page, 'СР1');
+  await payFor(page, '280000');
+  await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  await payFor(page, '20000');
+  await settled(page).catch(() => {});
+  const seen = (await rec(page)).seen;
+  check(seen.join(',') === ',СР1,' || seen.join(',') === 'СР1,', `крупный план прерывался: ${seen.join(' → ')}`);
+  const k = await cardCandies(page);
+  check(new RegExp(`СР1:${k}(,|$)`).test((await glade(page)).numbers), `число на поляне ${(await glade(page)).numbers}, в карточке ${k}`);
+});
+
+await scenario('крупный план: смена размера окна посреди — та же группа, край фона не виден', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await payFor(page, '280000');
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.zoom) >= 1.79, null, { timeout: 15000 });
+  await page.setViewportSize({ width: 1180, height: 700 });
+  await page.waitForTimeout(800);
+  const g = await glade(page);
+  const [x, y, w, h, W, H] = g.cam.split(',').map(Number);
+  check(g.closeup === 'СР1', `после смены размера крупный план: «${g.closeup}»`);
+  check(x >= -0.5 && y >= -0.5 && x + w <= W + 0.5 && y + h <= H + 0.5, `кадр за краем фона: ${g.cam}`);
+});
+
+await scenario('крупный план: «Свернуть» посреди — очередь пуста, числа на месте', async ({ mock, check, open }) => {
+  const page = await openGlade(open, '&pollMs=1000');
+  otherPay(mock, 'СР2', 20_000_000);
+  otherPay(mock, 'СР5', 20_000_000);
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР2', null, { timeout: 15000 });
+  await page.click('[data-glade-collapse]');
+  await page.waitForTimeout(500);
+  await expand(page);
+  await page.waitForTimeout(500);
+  const g = await glade(page);
+  check(g.queue === '' && g.closeup === '' && g.zoom === 1, `после «Свернуть» и снова «Развернуть»: ${JSON.stringify(g)}`);
+  for (const grp of ['СР2', 'СР5']) {
+    const mini = await gladeNum(page, grp);
+    check(new RegExp(`${grp}:${mini}(,|$)`).test(g.numbers), `${grp}: на поляне ${g.numbers}, в миниатюре ${mini}`);
+  }
+});
+
+await scenario('крупный план: опрос без событий очередь не трогает', async ({ mock, check, open }) => {
+  const page = await openGlade(open, '&pollMs=1000');
+  otherPay(mock, 'СР2', 20_000_000);
+  otherPay(mock, 'СР5', 20_000_000);
+  otherPay(mock, 'СР9', 20_000_000);
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР2', null, { timeout: 15000 });
+  const q0 = (await glade(page)).queue;
+  await page.waitForTimeout(3200);
+  const g = await glade(page);
+  check(q0 === 'СР5,СР9' && g.queue === 'СР5,СР9' && g.closeup === 'СР2', `очередь: ${q0} → ${g.queue}, крупный план ${g.closeup}`);
+});
+
 await browser.close();
 await server.close();
 if (failures.length) {
