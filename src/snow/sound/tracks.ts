@@ -29,8 +29,8 @@ export const TRACKS: Record<GroupCode, Track> = {
     file: 'assets/snow/music/sr6.mp3', bpm: 112.75, loopStart: 0.25, loopEnd: 32.179,
     credit: '«O Tannenbaum» — оркестр ВВС США Heartland of America, «Raptor», общественное достояние', license: 'общественное достояние',
   },
-  // своя запись «Ёлочки» — tools/music/yolochka.mjs (часть 4а, задача 6)
-  СР9: { file: 'assets/snow/music/sr9.mp3', bpm: 112, loopStart: 0, loopEnd: 0, credit: '«В лесу родилась ёлочка» (мелодия Л. Бекмана) — своя запись', license: 'своя запись' },
+  // своя запись — tools/music/yolochka.mjs: мелодия Бекмана по нотам из общественного достояния, синтез
+  СР9: { file: 'assets/snow/music/sr9.mp3', bpm: 116, loopStart: 0.25, loopEnd: 37.491, credit: '«В лесу родилась ёлочка» (мелодия Л. Бекмана) — своя запись', license: 'своя запись' },
 };
 
 /** Строка авторов внизу раскрытой поляны и страницы руководства: для CC BY обязательна. */

@@ -3,8 +3,8 @@ import { describe, expect, test } from 'vitest';
 import type { GroupCode } from '@/engine/types';
 import { MUSIC_CREDITS, TRACKS } from './tracks';
 
-/** Отрывки, которые уже нарезаны; «Ёлочка» (СР9) — своя запись, появится отдельно. */
-const READY: GroupCode[] = ['СР1', 'СР2', 'СР3', 'СР5', 'СР6'];
+/** Пять отрывков свободных записей и своя «Ёлочка» (СР9). */
+const READY: GroupCode[] = ['СР1', 'СР2', 'СР3', 'СР5', 'СР6', 'СР9'];
 
 describe.each(READY)('%s', (g) => {
   const t = TRACKS[g];
