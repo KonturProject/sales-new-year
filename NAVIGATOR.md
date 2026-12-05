@@ -1,47 +1,186 @@
-# Карта проекта
+# Навигатор проекта
 
-| Тема | Где |
+Как пользоваться:
+1. Найдите в этом файле раздел своей задачи: там будут файлы, ключевые функции, тесты и документы.
+2. Состояние работ, версии и ближайшие шаги — в `PLAN.md`.
+3. Решения и ответы владельца — в `docs/decisions.md`.
+4. Подробный замысел нужной части — в спеке. Спеки локальные, в git их нет.
+
+Читайте файлы раздела, а не весь проект. Функции удобно искать по имени через Grep.
+
+## Документы
+
+**В git**
+
+| Документ | Что в нём |
 |---|---|
-| Календарь, штат, нормы, план | `src/engine/{calendar,staff,evaluate,config}.ts` |
-| Каталог, цены, валюты; серии групп, редкая, коллекция Круэллы | `src/engine/{catalog,coins}.ts` |
-| Игрушка дня: выбор по кругу, замена, «купили / ушла / выходной» | `src/engine/toyOfDay.ts` (то же в `Code.gs`: `toyOfDay_`) |
-| Ёлка, домики, недели, Гринч, финал | `src/engine/{tree,house,weeks,grinch,finale}.ts` |
-| Снегурочки: недели 07–13 / 14–20 / 21–27, конфеты (1 % плана недели), итог недели с порогом; рубли — вывод и разбор «целой строкой» | `src/engine/{snow,format}.ts`, недели — `SNOW_WEEKS` в `config.ts` |
-| Рейтинги людей | `src/engine/ranking.ts` |
-| Разбор выгрузок (правило Академии — `payments.ts`) | `src/import` |
-| Снимок, опрос, ключ экрана, факты, демо | `src/data/{api,store,facts,metrics}.ts`, `src/demo/demo.ts` |
-| Страница РГ: блок Снегурочек (карточки ёлки и недели, платёжка с суммой, заглушка поляны), платёжки, лавка (серия, редкая, игрушка дня, записка), подарки, комната с примеркой и цветом | `src/rg/{main,model,spend,snowBlock}.ts` |
-| Комната домика (волна 2б, общая для ТВ и страницы РГ): замеры фонов и точки мест по комнатам, крепление и размер вещей, рамки (`roomView`), отрисовка с тенями и светом, места на ёлке; правила раскладки — тест по всем парам вещей | `src/room/{layout,view,render,treeGeometry,thingSize}.ts`, `src/room/layout.test.ts` |
-| Нажатие на домик на площади → комната группы (просмотр для руководства) | `src/square/houseHit.ts`, `src/hud/room.ts` (`view`) |
-| Админка: вход и PIN сессии, ключ экрана при входе | `src/admin/{main,session,ctx}.ts` |
-| Админка: «Сегодня» (задачи, прогноз ёлки) | `src/admin/today.ts` |
-| Админка: итоги групп, ручные правки фактов | `src/admin/{results,resultsText,resultsView,resultsTab,resultsFlow,correctionSaver}.ts` |
-| Админка: оплаты и рубли за сегодня, журнал внесений с суммами | `src/admin/payments.ts` |
-| Админка: «Снегурочки» — планы недели в рублях и порог, факт недели | `src/admin/{snow,snowTab}.ts` |
-| Админка: импорт воронки и оплат, что изменит загрузка | `src/admin/{importTab,importPlan,importPreview,effects}.ts` |
-| Админка: сотрудники, JSON штата с отсутствиями | `src/admin/{staffTab,staffForm}.ts` |
-| Админка: штат из снимка «Питомцев» (уволенные до старта не переходят) | `src/admin/petsStaff.ts` |
-| Админка: планы и даты приёма из служебки (xlsx или таблица из Excel) | `src/admin/{memoPlans,memoBlock}.ts` |
-| Памятки владельца, РГ, координатора | `docs/memo-{owner,rg,admin}.md` |
-| Админка: нормы, выходные, предпросмотр | `src/admin/{normsTab,configForm,configPreview,calendarForm,holidaysBlock}.ts` |
-| Админка: покупки (отмена с причиной), выдача валюты, замена игрушки дня | `src/admin/{purchasesTab,purchases,toyOfDay}.ts` |
-| Админка: Гринч (кнопки, «Сам по себе», тишина) | `src/admin/{grinchTab,grinch}.ts` |
-| Админка: сцены на экранах, ссылка и смена ключа экрана | `src/admin/{screenTab,screen}.ts` |
-| Админка: финал (отсечка, предпросмотр, провести, отменить) | `src/admin/{finaleTab,finale}.ts`, `src/data/finale.ts` |
-| Админка: PIN групп | `src/admin/{pins,pinForm}.ts` |
-| Экран площади: вход, лента данных, демо `?demo=…` | `src/main.ts`, `src/square/SquareScene.ts` |
-| Площадь: разметка кадра, места вещей домиков, пути маскотов | `src/square/layout.ts` |
-| Площадь: события между снимками, очередь, сутки, открытие | `src/square/{events,queue,daytime,opening}.ts` |
-| Площадь: ёлка (ленты имён), домики, маскоты, погода, камера, режиссёр | `src/square/{Tree,House,Mascot,Weather,rig,Director,life}.ts` |
-| Площадь: витрина Круэллы, часовой показ (комнаты, лавка, облёт ёлки) | `src/square/{Showcase,show,tour}.ts`, `src/square/scenes/{show,tour}.ts` |
-| Сцены: покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды | `src/square/scenes/*.ts` |
-| Картинки площади, догрузка при сбое, бюджет текстур | `src/square/{art,textures}.ts` |
-| HUD: вывеска, свежесть, состояния, свиток, `?stats=1` | `src/hud/*` |
-| Сервер (Apps Script) и его тесты | `apps-script/Code.gs`, `apps-script/test` |
-| Мок сервера на настоящем `Code.gs` | `tools/mock-backend.mjs` |
-| Проверки в браузере | `tools/check-render.mjs` (площадь), `tools/check-admin.mjs`, `tools/check-rg.mjs`, `tools/check-dist.mjs` (сборка), `tools/perf.mjs` |
-| Пробная площадь (автопоказ, `?stats=1`) | `public/trial` |
-| Сборка графики из листов; перекраска вещей комнаты, макет комнаты для Codex; размеры картинок вещей для раскладки | `tools/pack.py`, `tools/recolor.py`, `tools/room-template.py`, `tools/thing-sizes.py` |
-| Проверка перед коммитом и публикацией | `tools/audit-publish.mjs`, `tools/deploy-guard.mjs` |
+| `CLAUDE.md` | правила проекта и команды |
+| `NAVIGATOR.md` | эта карта |
+| `PLAN.md` | что выпущено, что идёт сейчас, что дальше, история |
+| `docs/decisions.md` | решения владельца: игра, картинка, деньги, Снегурочки, порядок работы |
+| `docs/deploy.md` | выпуск сайта и сервера, порядок частей, откат |
+| `docs/memo-rg.md`, `memo-admin.md`, `memo-owner.md` | памятки руководителя группы, координатора, владельца |
+| `apps-script/README.md` | первичное развёртывание сервера, кто что вызывает |
+| `CREDITS.md` | шрифты и картинки |
 
-Тесты движка, перенесённые из ноябрьской игры, идут на ноябрьском календаре: `novemberConfig` в `src/engine/testkit.ts`.
+**Только локально** (в `.gitignore`; там показатели групп, рабочие файлы и ссылки):
+
+| Где | Что |
+|---|---|
+| `docs/superpowers/specs/` | замыслы. `2026-11-24-new-year-square-design` — игра целиком. `2026-11-29-second-wave-design` — волны 2а и 2б. `2026-12-02-rooms-layout-design` — комнаты 2.0. `2026-12-03-show-control-design` — пульт показа. `2026-12-04-snegurochki-design` — «Снегурочки», все 4 части; это главный документ для частей 2–4. |
+| `docs/superpowers/plans/` | планы исполнения, по одному на замысел. Последние: `2026-12-04-snegurochki-1-money` (выпущен), `2026-12-05-snegurochki-2-glade` (следующий). |
+| `docs/superpowers/local-links.md` | ссылка на редактор Apps Script, где лежат адрес `/exec` и выгрузки, как проверить живой сервер |
+| `.superpowers/brainstorm/*/content/` | утверждённые мокапы. Снегурочки: `snow-layout-v3.html` (кабинет), `snow-layout-v4.html` (круг и мешки), `snow-layout-v2.html` (страница руководства). |
+| `.superpowers/sdd/<план>/progress.md` | журнал исполнения плана: решения исполнителя, отложенное. Удаляется после итогового обзора. |
+| `work/` | `backend-url.txt` (адрес `/exec`), `выгрузки/` (оплаты xlsx), `НП_СР_декабрь_2026.xlsx` (служебка), `agent-exchange/` (картинки Codex: `requests/`, `jobs/<id>/workspace/assets/`), разовые скрипты (`probe-amounts.mjs` — сверка «Суммы»). |
+| `../ny-files/pets-snapshot.json` | снимок «Питомцев» (штат); нужен для аудита фамилий |
+| `refs/` | исходные картинки «Питомцев» для Codex |
+
+## Части проекта
+
+### Движок — `src/engine` (чистые функции, без DOM, сети и часов)
+
+| Файл | Что | Ключевое |
+|---|---|---|
+| `types.ts` | группы и даты | `GROUPS`, `GroupCode`, `DateStr`, `Level` |
+| `config.ts` | игровые числа и даты: старт 01.12, конец 30.12, выходные, нормы, отсечка финала 29.12, недели Снегурочек | `defaultConfig`, `SNOW_WEEKS` |
+| `calendar.ts` | рабочие дни | `isWorkingDay`, `workingDaysBetween`, `moscowToday` |
+| `staff.ts` | штат, уровни, отсутствия | `groupOn`, `levelOn`, `isPresent`, `normalizeName` |
+| `evaluate.ts` | планы групп и нормы | `groupPlan` (`gameCents`), `groupNorms`, `evaluateDay` |
+| `coins.ts` | кошелёк: монеты, снежинки, ключики | `wallet`, `balances` |
+| `catalog.ts` | каталог и цены (после старта не меняются), ярусы, места комнаты, цвета, серии, игрушка дня | `CATALOG`, `TIERS`, `ROOM_PLACES`, `PALETTES`, `DAY_POOL` |
+| `tree.ts`, `house.ts`, `purchase.ts` | ёлка, домики и комнаты, покупки | `treeState`, `houseState` |
+| `toyOfDay.ts` | игрушка дня: выбор по кругу, «купили / ушла в 18:00 / выходной» | `toyOfDayState` (то же на сервере: `toyOfDay_`) |
+| `weeks.ts` | гирлянда недели (лучшая группа недели по оплатам) | `weekResults` |
+| `grinch.ts` | Гринч: кража через 2 ч тишины, гирлянда через 4 ч | `grinchState` |
+| `finale.ts` | финал 30.12: звезда и номинации | `finale` |
+| `ranking.ts` | рейтинги людей, уникальные счета | `uniqueInvoices`, `groupRanking` |
+| `format.ts` | рубли (копейки — целые), разбор «целой строкой», склонения | `formatRub`, `rubNumber`, `parseRub`, `RUB_HINT`, `plural` |
+| `snow.ts` | Снегурочки: неделя по дате, рубли недели, конфеты, итог недели | `snowWeekOf`, `snowCardWeek`, `weekKop`, `candies`, `weekResult` |
+| `testkit.ts` | помощники тестов, ноябрьский календарь для старых тестов | `person`, `novemberConfig`, `buy` |
+
+### Данные и снимок — `src/data`, `src/demo`
+
+- `api.ts` — `Snapshot` (всё, что отдаёт сервер), `api.get/post`, `screenKey` (ключ экрана из `#k=`), `resolveBackend` (`?backend=` только в разработке), `resolvePollMs`, `serverToday`.
+- `store.ts` — опрос раз в 15 с. Подписчиков зовёт только при новой версии снимка.
+- `facts.ts` — `buildFacts`: группы (кошелёк, оплаты, план), ёлка, Гринч. `GroupView.paid`, `gameCents`.
+- `config.ts`, `clock.ts`, `metrics.ts`, `finale.ts`, `build.ts` (новая сборка → перезагрузка страниц).
+- `testkit.ts` — `emptySnapshot(...)` для тестов.
+- `src/demo/demo.ts` — демо-снимки `?demo=…` (`middle` — 10.12, 16:40), `DEMO_SNOW`, `demoKop`. В демо только выдуманные люди.
+
+### Сервер — `apps-script/Code.gs` (один файл, ~1600 строк)
+
+- **Листы `SHEETS`.** `Payments [date, group, author, invoice, amount]`, `Provisional [date, group, count, amount]`, `PaymentLog [id, at, date, group, delta, source, ref, amount]`, `Funnel`, `Staff`, `Absences`, `Purchases`, `Grants`, `Corrections`, `Settings` (ключи: `snow`, `show`, `grinch`, `config`, …).
+- **Действия `ACTIONS_`.**
+  - РГ: `groupLogin`, `addPayment`, `buy`.
+  - Админ: `setProvisional`, `setSnow`, `importPayments`, `importFunnel`, `setStaff`, `setConfig`, `setToyOfDay`, `setShow`, `grant`, `cancelPurchase`, `setGrinch`, `grinchCommand`, `screenCommand`, `setFinale` / `clearFinale`, `setScreenKey`, `setGroupPins`, `changePin`, `getPrivate`, отсутствия, выходные, правки фактов.
+- **`doGet` по ключу экрана** отдаёт снимок, в том числе `money` (рубли дня группы), `snow` (планы, пороги, `closed`) и `paymentEntries` (сегодняшние платёжки РГ, которые ещё можно убрать).
+- **Деньги.** `writeProvisional_`, `rgStack_` / `removableEntries_` — стек «Убрать последнюю»: запись координатора запирает всё, что было до неё. `readMoney_`, `readSnow_`.
+- **Тесты** — `apps-script/test/*.test.mjs` на `gas-harness.mjs` (`loadBackend`): `backend`, `money`, `snow` и другие.
+- **Выкладка** — `docs/deploy.md`, раздел «Сервер».
+
+### Экран площади (ТВ) — `index.html`, `src/main.ts`, `src/square`, `src/hud`
+
+- `SquareScene.ts` — сцена Phaser 60 к/с. `layout.ts` — кадр, места, пути, `GROUP_STYLE` (дома групп). `art.ts` — пути картинок, клетка листа `CELL` 288×384, позы `POSE`.
+- `events.ts` (`diff` снимков → события), `queue.ts`, `Director.ts` — очередь сцен.
+- `scenes/*` — покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды, финал, часовой показ, облёт.
+- `Mascot.ts`, `House.ts`, `Tree.ts` (гирлянда), `Weather.ts`, `life.ts` (жизнь в покое), `celebrate.ts`, `dialog.ts`, `Showcase.ts` (лавка Круэллы), `show.ts` (часовой показ), `tour.ts`, `houseHit.ts` (нажатие на домик → комната), `textures.ts`, `rig.ts` (камера).
+- `src/hud/*` — вывеска, свиток облёта, оверлей комнаты, лёгкий режим, `?stats=1`.
+- Проверки: `npm run check:render`, `npm run perf`. Пробная площадь без ФИО: `public/trial`.
+
+### Комнаты домиков — `src/room` (общие для ТВ и кабинета РГ)
+
+`layout.ts` (места, масштаб, глубина; правила — `layout.test.ts` по всем парам вещей), `view.ts` (`roomView`, `roomViewFor` — примерка), `render.ts` (`renderRoom` на элементах страницы), `thingSize.ts`, `treeGeometry.ts`.
+
+### Кабинет РГ — `rg.html`, `src/rg`
+
+- `main.ts`: вход по PIN группы, затем `showWork`. `render(s)` перерисовывает лавку, подарки, комнату и «Наши игрушки» при каждом новом снимке. `run(key, question)` — любая трата, возвращает `PayOutcome`.
+- `snowBlock.ts` — блок Снегурочек. Строится один раз и живёт вне `render`, поэтому набранная сумма переживает опрос. Внутри:
+  - карточка ёлки (`[data-tree-card]`);
+  - карточка Снегурочки (`[data-snow-card]`);
+  - платёжка (`form[data-pay-form]`, `[data-pay-amount]`, `[data-pay-today]`);
+  - справа поляна (`[data-snow-stage]`; в части 2 там будет миниатюра).
+- `model.ts` — чистая логика кабинета:
+  - лавка: `treeCards`, `dayCard`, `rareCard`, `giftCards`, `roomPlaces`, `confirmText`;
+  - платёжка: `payKop`, `paymentState`, `todayText`, `buyBody` (ключ траты `pay:1:<коп>`);
+  - карточки: `treeCard`, `snowCard`, `snowCardText`.
+- `spend.ts` — `createSpender`: повтор той же траты несёт тот же `ref`.
+- Проверка: `npm run check:rg` (мок «middle», 10.12 16:40).
+
+### Админка — `admin.html`, `src/admin`
+
+Вкладки — в `main.ts`. Каркас: `dom.ts` (`h`, `tabs`, `ask`), `session.ts`, `ctx.ts`, `theme.ts` (`THEME[g].species` — имя маскота).
+
+| Вкладка | Файлы |
+|---|---|
+| «Сегодня» (шапка: задачи, прогноз ёлки, «Рубли не загружены…») | `today.ts` |
+| Итоги групп, правки фактов | `results*.ts`, `correctionSaver.ts` |
+| Оплаты: число и рубли дня, журнал | `payments.ts` |
+| Снегурочки: планы недель, порог, факт | `snow.ts`, `snowTab.ts` |
+| Импорт воронки и оплат, предпросмотр | `importTab.ts`, `importPlan.ts` (`planPaymentsImport`: непонятная «Сумма» запрещает загрузку), `importPreview.ts`, `effects.ts` |
+| Сотрудники, служебка, «Питомцы» | `staffTab.ts`, `staffForm.ts`, `memoBlock.ts`, `memoPlans.ts`, `petsStaff.ts` |
+| Нормы и календарь | `normsTab.ts`, `configForm.ts`, `configPreview.ts`, `calendarForm.ts`, `holidaysBlock.ts` |
+| Покупки, выдача, игрушка дня | `purchasesTab.ts`, `purchases.ts`, `toyOfDay.ts` |
+| Гринч | `grinchTab.ts`, `grinch.ts` |
+| Экран: ссылка и ключ экрана, сцены, пульт часового показа | `screenTab.ts`, `screen.ts` (`screenLink`), `show.ts` |
+| Финал | `finaleTab.ts`, `finale.ts` |
+| PIN-коды | `pins.ts`, `pinForm.ts` |
+
+Проверка: `npm run check:admin`.
+
+### Импорт выгрузок — `src/import`
+
+- `xlsx.ts` (`readGrid`, `excelDate`, `groupOf`).
+- `payments.ts` (`parsePaymentsGrid`): оплата = уникальный «№ счета». Бонус Академии — ровно 30 ₽ с продуктом «Академия». Позиции счёта складываются в `amount`. Непонятная «Сумма» попадает в `badAmounts` вместе со строкой, датой и счётом.
+- `funnel.ts`.
+- `fixtures.ts` — xlsx для тестов.
+
+### Снегурочки на максималках — игра в кабинете РГ
+
+Замысел: `docs/superpowers/specs/2026-12-04-snegurochki-design.md`. Решения — `docs/decisions.md`, раздел «Снегурочки».
+
+| Часть | Статус | Где в коде |
+|---|---|---|
+| 1. Деньги | выпущена 05.12 | `engine/format.ts`, `engine/snow.ts`, `SNOW_WEEKS` в `engine/config.ts`; `import/payments.ts`; `admin/importPlan.ts`, `payments.ts`, `today.ts`, `snow.ts`, `snowTab.ts`; `rg/model.ts`, `snowBlock.ts`; сервер: `Provisional.amount`, `PaymentLog.amount`, `Payments.amount`, `setSnow`, `money`, `snow`, `paymentEntries`. Тесты: `apps-script/test/money.test.mjs`, `snow.test.mjs`. |
+| 2. Поляна | план готов, не начата | план `2026-12-05-snegurochki-2-glade`. Новые файлы: `src/snow/{layout,art,view,mini,results}.ts` и `mini.css`, `src/snow/glade/{game,GladeScene,fall}.ts`, `snegurochki.html`, `src/snow/lead/{main.ts,lead.css}`, `tools/check-snow.mjs`, `tools/perf-snow.mjs`, картинки в `public/assets/snow/`. |
+| 3. Финал недели | не начата, цель — утро 14.12 | закрытие и заморозка недели на сервере (`closed`), награждение, «Фух!», «Переподвести неделю», «Повторить финал» |
+| 4. Жизнь | не начата, неделя 2 | шесть танцев, реплики, шесть мелодий (синтез в браузере) |
+
+### Картинки
+
+- **Codex через мост:** `python tools/agent-bridge/bridge.py run --project . --request work/agent-exchange/requests/<id>.json`; проверка — `bridge.py doctor --project .`. Результат: `work/agent-exchange/jobs/<id>/workspace/assets/*.png` и `manifest.json`. Каждая картинка — с «нравится» владельца.
+- **Сборка в сайт:** `python tools/pack.py` берёт утверждённые работы (словари `MASCOT` и другие в начале файла) и кладёт `public/assets/*.webp`. Комнаты: `tools/recolor.py` (перекраска ключа `#d23cc8`), `room-template.py`, `thing-sizes.py`.
+- **Листы маскотов площади:** 4×2, клетка 288×384, ноги на линии 376.
+
+### Проверки и инструменты — `tools`
+
+| Команда | Что проверяет |
+|---|---|
+| `npm test` | Vitest: движок, данные, админка, РГ, сервер (`apps-script/test`) |
+| `npm run build` | `tsc` и сборка Vite (страницы `index`, `admin`, `rg`) |
+| `npm run check:rg` / `check:admin` / `check:render` | браузер на моке с настоящим `Code.gs` (`tools/mock-backend.mjs`: админ-PIN `1234`, тестовый ключ экрана) |
+| `npm run check:dist` | собранный сайт как на Pages, бюджет первого JS экрана |
+| `npm run perf` | частота и память площади |
+| `npm run audit:publish -- <служебка.xlsx> <pets-snapshot.json> [<оплаты.xlsx>]` | фамилии и секреты в дереве, истории, сообщениях коммитов, `dist/` |
+| `npm run guard` | сторож публикации (только `sales-new-year`) |
+| `node tools/check-live.mjs <сайт> --backend` | живой сайт (`SCREEN_KEY` в окружении) |
+| `node tools/smoke-live.mjs <адрес /exec>` | живой сервер после выкладки, только чтение (без входа) |
+| `npm run mock-backend -- <демо>` | мок сервера для ручной разработки (`http://127.0.0.1:8788/exec`) |
+
+### Выпуск
+
+`docs/deploy.md`: сначала сервер (новая версия того же развёртывания), потом пуш сайта в `main` — GitHub Actions собирает Pages (`.github/workflows`, `BACKEND_URL` — переменная репозитория). Каждый пуш и каждая выкладка — после «да» владельца.
+
+## Типовые задачи → куда смотреть
+
+| Задача | Начать с |
+|---|---|
+| Поменять игровое число или дату | `src/engine/config.ts`, `catalog.ts`. Цены после старта не меняем. |
+| Новое поле в снимке | `Code.gs` (`doGet`, `read*_`) → `src/data/api.ts` (`Snapshot`) → `src/demo/demo.ts` → `tools/mock-backend.mjs` → тест `backend.test.mjs` (пустой снимок) |
+| Новое действие сервера | `Code.gs` (`ACTIONS_`, `*Action_`) → тест в `apps-script/test` → вызов в `src/admin` или `src/rg` → `docs/deploy.md` (сначала сервер) |
+| Новая вкладка админки | `src/admin/main.ts` (список вкладок) → новый `*Tab.ts` → сценарий в `tools/check-admin.mjs` (`TABS`) |
+| Изменить кабинет РГ | `src/rg/model.ts` (логика, тесты) → `main.ts` или `snowBlock.ts` → `tools/check-rg.mjs` |
+| Новая сцена на ТВ | `src/square/events.ts` → `scenes/*.ts` → `Director.ts` → `tools/check-render.mjs` |
+| Новая картинка | запрос в `work/agent-exchange/requests/` → мост → «нравится» владельца → `tools/pack.py` → `public/assets` → `src/square/art.ts` или `src/snow/art.ts` |
+| Правило импорта | `src/import/payments.ts` или `funnel.ts` → `src/admin/importPlan.ts` → `tools/check-admin.mjs` |
+| Выпуск | `docs/deploy.md`, `docs/superpowers/local-links.md` |
