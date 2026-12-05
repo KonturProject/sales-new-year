@@ -114,12 +114,16 @@ dialog.ask .row { display: flex; gap: 10px; justify-content: flex-end; }
 .buy-room { width: 100%; }
 @media (max-width: 420px) { .place-btn span:last-child { font-size: 10px; } }
 
-/* Снегурочки, часть 1: блок B — слева карточки ёлки и недели и платёжка с суммой, справа заглушка поляны той же высоты */
+/* Снегурочки: слева карточки ёлки и недели, справа миниатюра поляны вровень с ними; платёжка снизу во всю ширину */
 .snow-block {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; margin-bottom: 14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 12px; margin-bottom: 14px;
+  grid-template-areas: 'tree stage' 'snow stage' 'pay pay';
   border-radius: 20px; border: 1.5px solid #ffffff26; background: #10143acc;
 }
-.snow-left { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.snow-left { display: contents; }
+.snow-block:not(.expanded) .tree-card { grid-area: tree; }
+.snow-block:not(.expanded) [data-snow-card] { grid-area: snow; }
+.snow-block:not(.expanded) .pay-form { grid-area: pay; }
 .snow-card { background: #ffffff0d; border: 1.5px solid #ffffff22; border-radius: 16px; padding: 12px; min-width: 0; }
 .snow-card h2 { font-size: 19px; margin-bottom: 4px; }
 .snow-card p { margin: 2px 0; }
@@ -140,17 +144,30 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .pay-hint { margin: 0; color: #ffb4a8; }
 .pay-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pay-today { flex: 1 1 12em; font-weight: 800; }
-.snow-stage { min-width: 0; align-self: start; }
-.glade-wrap { grid-column: 1 / -1; min-width: 0; }
+/* миниатюра тянется до низа карточки недели, но не ниже 4:3 по своей ширине */
+.snow-stage { grid-area: stage; min-width: 0; display: grid; container-type: inline-size; }
+.snow-stage .glade-mini { aspect-ratio: auto; min-height: 75cqw; }
+.glade-wrap { grid-area: glade; min-width: 0; }
 .glade-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .glade-title { margin: 0; font-size: 20px; }
 .glade-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #1b2560; }
 .glade-box canvas { display: block; }
 .glade-note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 16px; text-align: center; color: #fff3dc; font-weight: 800; }
-.snow-block.expanded { grid-template-columns: 1fr; }
-.snow-block.expanded .snow-left { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+/* раскрыто: карточки в ряд наверху, под ними поляна — по высоте окна; при раскрытии окно встаёт на поляну */
+.snow-block.expanded { grid-template-columns: 1fr; grid-template-areas: 'cards' 'glade'; }
+.snow-block.expanded .snow-left { grid-area: cards; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; min-width: 0; }
 .snow-block.expanded .snow-stage { display: none; }
+.snow-block.expanded .glade-wrap { width: min(100%, calc((100vh - 92px) * 16 / 9)); justify-self: center; scroll-margin-top: 8px; }
+@media (min-width: 720px) {
+  /* платёжка во всю ширину: сумма и кнопка в один ряд */
+  .snow-block:not(.expanded) .pay-form { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .snow-block:not(.expanded) .pay-form > * { grid-column: 1 / -1; }
+  .snow-block:not(.expanded) .pay-form > .pay-label { grid-column: 1; grid-row: 2; }
+  .snow-block:not(.expanded) .pay-form > button[type='submit'] { grid-column: 2; grid-row: 2; align-self: end; padding-inline: 28px; }
+  /* раскрытый блок выходит из колонки страницы почти на всю ширину окна */
+  .snow-block.expanded { width: calc(100vw - 48px); margin-left: calc((100% - (100vw - 48px)) / 2); }
+}
 @media (max-width: 719px) {
-  .snow-block { grid-template-columns: 1fr; padding: 10px; }
+  .snow-block { grid-template-columns: 1fr; grid-template-areas: 'tree' 'snow' 'pay' 'stage'; padding: 10px; }
   .snow-block.expanded .snow-left { grid-template-columns: 1fr; }
 }

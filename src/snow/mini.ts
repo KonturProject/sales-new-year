@@ -2,6 +2,7 @@ import { h } from '@/admin/dom';
 import type { CandyEvent } from '@/engine/snow';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { SACK_CELL, SNOW_ART, SNOW_CELL, SNOW_POSE } from './art';
+import { flakeStep } from './flakes';
 import { figureHeight, figureWidth, GLADE_SPOTS, sackBottom, sackOffset, sackSize, spotScale } from './layout';
 import type { GladeView } from './view';
 import './mini.css';
@@ -108,8 +109,9 @@ export function createMiniGlade(o: { onExpand(): void }): {
     ticks++;
     el.dataset.ticks = String(ticks);
     flakes.forEach((f, i) => {
-      const top = (parseFloat(f.style.top) + 2 + (i % 3)) % 100;
-      f.style.top = `${top}%`;
+      const step = flakeStep(parseFloat(f.style.top), i);
+      f.style.transition = step.wrap ? 'none' : '';
+      f.style.top = `${step.top}%`;
     });
     for (const g of GROUPS) {
       const s = slots[g];

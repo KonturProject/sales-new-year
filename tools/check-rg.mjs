@@ -448,6 +448,28 @@ await scenario('раскрыть и свернуть: сумма, фокус, п
   }
 });
 
+await scenario('раскладка на ноутбуке: миниатюра вровень с карточками, платёжка снизу во всю ширину; раскрытая поляна — во всё окно', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  const boxOf = (sel) => page.locator(sel).boundingBox();
+  const [tree, snow, form, stage, block] = await Promise.all(['[data-tree-card]', '[data-snow-card]', '[data-pay-form]', '[data-snow-stage]', '[data-snow-block]'].map(boxOf));
+  check(Math.abs(stage.y + stage.height - (snow.y + snow.height)) < 2, `миниатюра не вровень с карточкой недели: низ ${stage.y + stage.height} и ${snow.y + snow.height}`);
+  check(form.y >= stage.y + stage.height - 1 && form.width > block.width * 0.9, `платёжка не снизу во всю ширину: ${JSON.stringify({ form, block })}`);
+  check(Math.abs(tree.y - stage.y) < 2, 'миниатюра не вровень с ёлкой сверху');
+  await page.evaluate(() => scrollTo(0, 60));
+  await expand(page);
+  await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30000 });
+  await page.waitForTimeout(400);
+  const glade = await page.evaluate(() => { const r = document.querySelector('[data-snow-glade]').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
+  check(glade.top >= 0 && glade.bottom <= 768, `раскрытая поляна не помещается в окно: ${JSON.stringify(glade)}`);
+  check(glade.width >= 1150, `раскрытая поляна узкая: ${glade.width}`);
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'горизонтальная прокрутка у раскрытой поляны');
+  await page.click('[data-glade-collapse]');
+  await page.waitForSelector(EXPANDED, { state: 'detached' });
+  check((await page.evaluate(() => scrollY)) === 60, `после «Свернуть» прокрутка ${await page.evaluate(() => scrollY)}, была 60`);
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-раскладка.png` });
+});
+
 await scenario('чанк поляны — только по раскрытию', async ({ check, open }) => {
   const page = await open('СР1', LAPTOP);
   const seen = [];
@@ -576,6 +598,52 @@ await scenario('миниатюра: «Убрать последнюю» — «+N
   await page.waitForTimeout(300);
   check(await page.locator('[data-glade-group="СР1"] .plus:not([hidden])').count() === 0, '«+N» снятой платёжки висит');
   check((await gladeNum(page, 'СР1')) === String(await cardCandies(page)), `миниатюра: ${await gladeNum(page, 'СР1')}, карточка ${await cardCandies(page)}`);
+});
+
+await scenario('миниатюра: снежинки не взлетают вверх — перенос снизу наверх мгновенный', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  // плавный подъём: снежинка между замерами 100 мс сдвинулась вверх на 0,5–50 % высоты (перенос — почти на всю высоту за раз)
+  const rising = await page.evaluate(() => new Promise((done) => {
+    const box = document.querySelector('[data-glade-mini]');
+    const flakes = [...box.querySelectorAll('.flake')];
+    const at = () => flakes.map((f) => f.getBoundingClientRect().top);
+    let last = at();
+    let n = 0;
+    const id = setInterval(() => {
+      const h = box.getBoundingClientRect().height;
+      const now = at();
+      now.forEach((y, i) => { const up = last[i] - y; if (up > h * 0.005 && up < h * 0.5) n++; });
+      last = now;
+    }, 100);
+    setTimeout(() => { clearInterval(id); done(n); }, 14000);
+  }));
+  check(rising === 0, `снежинки миниатюры плыли вверх: ${rising} замеров`);
+});
+
+await scenario('раскрытая поляна: прокрутка страницы не сбрасывает снег — снежинки не прыгают назад', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  await expand(page);
+  await page.waitForTimeout(1500);
+  // снежинки падают вниз; назад (вверх) — только перенос снизу наверх
+  await page.evaluate(() => {
+    const scene = window.__glade;
+    window.__back = 0;
+    let last = scene.flakes.map((f) => f.y);
+    window.__probe = setInterval(() => {
+      const h = scene.scale.height;
+      scene.flakes.forEach((f, i) => { if (f.y < last[i] - 1 && last[i] < h - 10) window.__back++; });
+      last = scene.flakes.map((f) => f.y);
+    }, 50);
+  });
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, i % 2 ? -60 : 80);
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(700);
+  const back = await page.evaluate(() => { clearInterval(window.__probe); return window.__back; });
+  check(back === 0, `при прокрутке снежинки прыгнули назад ${back} раз`);
 });
 
 // ── Снегурочки, часть 3: финал недели ──

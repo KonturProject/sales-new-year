@@ -352,6 +352,7 @@ th {
 .snow-form {
   display: grid;
   gap: 0.6rem;
+  max-width: none; /* таблица планов — во всю ширину вкладки, как остальные разделы */
 }
 
 .snow-form > button[type='submit'] {

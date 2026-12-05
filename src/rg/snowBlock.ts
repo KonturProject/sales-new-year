@@ -173,19 +173,17 @@ export function createSnowBlock(o: {
   }
 
   /** Переключение вида без прыжка страницы: та же прокрутка, те же узлы формы. */
-  function keepScroll(change: () => void): void {
-    const y = scrollY;
-    change();
-    scrollTo(scrollX, y);
-  }
+  /** Прокрутка до раскрытия: «Свернуть» возвращает на это место. */
+  let scrollBefore = 0;
 
   function expand(): void {
     if (expanded) return;
     expanded = true;
-    keepScroll(() => {
-      el.classList.add('expanded');
-      wrap.hidden = false;
-    });
+    scrollBefore = scrollY;
+    el.classList.add('expanded');
+    wrap.hidden = false;
+    // поляна по высоте окна: встаём на неё целиком
+    wrap.scrollIntoView({ block: 'start' });
     mini.setActive(false);
     collapseBtn.focus({ preventScroll: true });
     if (game) {
@@ -219,10 +217,9 @@ export function createSnowBlock(o: {
   function collapse(): void {
     if (!expanded) return;
     expanded = false;
-    keepScroll(() => {
-      el.classList.remove('expanded');
-      wrap.hidden = true;
-    });
+    el.classList.remove('expanded');
+    wrap.hidden = true;
+    scrollTo(scrollX, scrollBefore);
     game?.sleep();
     mini.setActive(true);
     mini.el.querySelector<HTMLElement>('[data-glade-expand]')?.focus({ preventScroll: true });

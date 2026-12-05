@@ -83,6 +83,9 @@ export class GladeScene extends Phaser.Scene {
   private spots = {} as Record<GroupCode, Spot>;
   private bg!: Phaser.GameObjects.Image;
   private flakes: Phaser.GameObjects.Arc[] = [];
+  /** Размер кадра, под который расставлена сцена (0 — ещё не расставлена). */
+  private laidW = 0;
+  private laidH = 0;
   private view: GladeView | null = null;
   private ready = false;
   /** Сколько раз сцена обновилась — для замера частоты (tools/perf-snow.mjs). */
@@ -127,7 +130,10 @@ export class GladeScene extends Phaser.Scene {
     for (let i = 0; i < FLAKES; i++) this.flakes.push(this.add.circle(0, 0, 2, 0xeef3ff, 0.8).setDepth(150));
     this.banner = this.add.text(0, 0, '', { fontFamily: 'Marmelad, serif', color: '#ffe27a', stroke: '#2a1a08', strokeThickness: 5, align: 'center' })
       .setOrigin(0.5, 0).setDepth(220).setVisible(false);
-    this.scale.on('resize', () => this.layout());
+    // Phaser шлёт resize и когда холст лишь сдвинулся (прокрутка страницы кабинета): перестраиваем только при новом размере
+    this.scale.on('resize', () => {
+      if (this.scale.width !== this.laidW || this.scale.height !== this.laidH) this.layout();
+    });
     this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.settleAll());
     this.layout();
     this.ready = true;
@@ -145,7 +151,14 @@ export class GladeScene extends Phaser.Scene {
     const { width: W, height: H } = this.scale;
     const cover = Math.max(W / this.bg.width, H / this.bg.height);
     this.bg.setPosition(W / 2, H / 2).setScale(cover);
-    this.flakes.forEach((f, i) => f.setPosition(((i * 37 + 11) % 100) * W / 100, ((i * 53 + 7) % 100) * H / 100).setRadius(Math.max(1.5, this.cqw * 0.18)));
+    // снег не начинает падать заново: при новом размере снежинки сдвигаются пропорционально
+    this.flakes.forEach((f, i) => {
+      if (this.laidW) f.setPosition(f.x * W / this.laidW, f.y * H / this.laidH);
+      else f.setPosition(((i * 37 + 11) % 100) * W / 100, ((i * 53 + 7) % 100) * H / 100);
+      f.setRadius(Math.max(1.5, this.cqw * 0.18));
+    });
+    this.laidW = W;
+    this.laidH = H;
     this.banner.setPosition(W / 2, H * 0.1).setFontSize(Math.max(14, 2.4 * this.cqw)).setWordWrapWidth(W * 0.8);
     for (const g of GROUPS) {
       const p = this.spots[g];

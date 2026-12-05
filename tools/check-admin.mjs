@@ -188,6 +188,18 @@ try {
     check(s.snow?.closed?.['1']?.at?.startsWith('2026-12-14T10:00'), `снимок: ${JSON.stringify(s.snow?.closed)}`);
   }, undefined, { realClock: false });
 
+  await scenario('Снегурочки: таблица планов на всю ширину вкладки, без прокрутки внутри', async ({ page, check, url }) => {
+    await login(page, url);
+    await openTab(page, 'snow');
+    const t = await page.evaluate(() => {
+      const wrap = document.querySelector('.snow-form .table-wrap');
+      const panel = document.querySelector('.snow-form').parentElement.getBoundingClientRect().width;
+      return { wrap: wrap.clientWidth, scroll: wrap.scrollWidth, form: document.querySelector('.snow-form').getBoundingClientRect().width, panel };
+    });
+    check(t.scroll <= t.wrap + 1, `таблица прокручивается внутри: ${JSON.stringify(t)}`);
+    check(t.form >= t.panel * 0.9, `форма планов узкая: ${JSON.stringify(t)}`);
+  }, { width: 1920, height: 1080 });
+
   await scenario('Снегурочки: план и порог (непонятную сумму сохранить нельзя), факт недели с процентом', async ({ page, check, url }) => {
     await login(page, url);
     await openTab(page, 'snow');
