@@ -12,6 +12,16 @@ const snap = (date: string, threshold: number | null, money: { date: string; gro
   emptySnapshot(1, { serverNow: `${date}T16:40:00+03:00`, snow: snow(threshold, closed), money });
 
 describe('resultsTable', () => {
+  test('подведённая неделя — замороженные числа и победитель; ничья; порог не взял никто', () => {
+    const frozen = { at: '2026-12-14T10:05:00+03:00', through: '2026-12-13', kop: { СР1: 70_000, СР2: 0, СР3: 0, СР5: 80_000, СР6: 0, СР9: 0 }, plans: { СР1: 100_000, СР2: 100_000, СР5: 100_000 }, threshold: 50 };
+    const late = [{ date: '2026-12-08', group: 'СР1' as const, kop: 999_000 }];
+    const t = resultsTable(snap('2026-12-15', 10, late, { '1': frozen }), 1);
+    expect(t.rows[0]).toMatchObject({ fact: formatRub(70_000), pct: '70%', candies: '70', threshold: 'порог 50% — взят' });
+    expect(t.leader).toBe('Победитель: СР5 · Йода');
+    expect(resultsTable(snap('2026-12-15', 50, late, { '1': { ...frozen, kop: { ...frozen.kop, СР1: 80_000 } } }), 1).leader).toBe('Победители: СР1 · Лев, СР5 · Йода');
+    expect(resultsTable(snap('2026-12-15', 50, late, { '1': { ...frozen, threshold: 90 } }), 1).leader).toBe('Порог не взял никто — без награждения');
+  });
+
   test('строки в порядке групп, без плана — «—» во всех числах', () => {
     const t = resultsTable(snap('2026-12-10', 50, [{ date: '2026-12-08', group: 'СР1', kop: 60_000 }]), 1);
     expect(t.rows.map((r) => r.group)).toEqual([...GROUPS]);
