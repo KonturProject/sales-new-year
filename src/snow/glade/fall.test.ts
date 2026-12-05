@@ -25,20 +25,21 @@ test('fallShown: число растёт от старта по попадани
   expect(Math.max(...shown.slice(1).map((v, i) => v - shown[i]!))).toBeLessThanOrEqual(2);
 });
 
-test('candyStep: попадание — ниже линии, уснула или живёт дольше 3 с; впечатать — уснула, 1,5 с после попадания или 3 с жизни', () => {
+test('candyStep: попадание — ниже линии, уснула или живёт дольше 3 с; впечатать — уснула, 0,15 с после попадания или 3 с жизни', () => {
   const c = (o: Partial<Parameters<typeof candyStep>[0]>) => ({ born: 0, hitAt: null, sleeping: false, below: false, ...o });
   expect(candyStep(c({}), 500)).toEqual({ hit: false, stamp: false });
   expect(candyStep(c({ below: true }), 500)).toEqual({ hit: true, stamp: false });
   expect(candyStep(c({ sleeping: true }), 500)).toEqual({ hit: true, stamp: true });
   expect(candyStep(c({}), 3001)).toEqual({ hit: true, stamp: true });
-  expect(candyStep(c({ hitAt: 600 }), 1500)).toEqual({ hit: false, stamp: false });
-  expect(candyStep(c({ hitAt: 600 }), 2101)).toEqual({ hit: false, stamp: true });
+  // осадка короткая: в узкой чаше живые тела не копятся и не перелетают через стенки
+  expect(candyStep(c({ hitAt: 600 }), 750)).toEqual({ hit: false, stamp: false });
+  expect(candyStep(c({ hitAt: 600 }), 751)).toEqual({ hit: false, stamp: true });
   expect(candyStep(c({ hitAt: 600, sleeping: true }), 700)).toEqual({ hit: false, stamp: true });
 });
 
-test('fallDeadlineMs: жёсткий конец падения — после последней конфеты 1,5 с осадки и 3 с запаса, не больше 15 с', () => {
+test('fallDeadlineMs: жёсткий конец падения — после последней конфеты осадка и 3 с запаса, не больше 15 с', () => {
   for (const n of [1, 7, 80, 175, 1000]) expect(fallDeadlineMs(n), String(n)).toBeLessThanOrEqual(15000);
-  expect(fallDeadlineMs(1)).toBe(350 + 1500 + 3000);
+  expect(fallDeadlineMs(1)).toBe(350 + 150 + 3000);
 });
 
 test('fallUpdate: снимок без события во время падения — выше цели догоняем, ниже или без плана — заканчиваем молча', () => {

@@ -533,6 +533,17 @@ await scenario('поляна: горка конфет в мешке после �
   const pile = await page.evaluate(() => { const p = window.__glade.spots['СР1'].pile; return [p.texture.width, p.texture.height]; });
   check(pile[0] >= 40 && pile[1] >= 20, `текстура горки ${pile.join('×')}`);
   if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-горка.png` });
+  // большое начисление: конфеты остаются в чаше над мешком, мимо не летят (снимки — с OUT)
+  await payFor(page, '280000');
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30000 });
+  for (const t of [1000, 2500, 5000]) {
+    await page.waitForTimeout(t === 1000 ? 1000 : t === 2500 ? 1500 : 2500);
+    if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-падение-${t}.png` });
+  }
+  await page.waitForFunction(() => !(document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 20000 });
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-горка-большая.png` });
+  const spilled = await page.evaluate(() => Number(document.querySelector('[data-snow-glade]')?.dataset.spilled ?? NaN));
+  check(spilled === 0, `мимо мешка вылетело конфет: ${spilled}`);
 });
 
 await scenario('поляна: «Убрать последнюю» во время падения — праздник кончается, число как в карточке', async ({ check, open }) => {

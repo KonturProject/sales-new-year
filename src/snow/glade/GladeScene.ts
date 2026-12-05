@@ -48,6 +48,8 @@ interface Spot {
   floorY: number;
   mouthX: number;
   mouthW: number;
+  /** Толщина стенок чаши. */
+  wallT: number;
   sackW: number;
   shown: number | null;
   target: number | null;
@@ -71,6 +73,8 @@ export class GladeScene extends Phaser.Scene {
   private ready = false;
   /** Сколько раз сцена обновилась — для замера частоты (tools/perf-snow.mjs). */
   frames = 0;
+  /** Конфеты, вылетевшие из чаши мимо мешка, — для проверок. */
+  private spilled = 0;
 
   constructor(private readonly host: HTMLElement, private readonly onReady: () => void, private readonly onError: (e: Error) => void) {
     super({ key: 'glade' });
@@ -99,7 +103,7 @@ export class GladeScene extends Phaser.Scene {
         plate: this.add.text(0, 0, '', { fontFamily: FONT, fontStyle: '800', color: '#fff3dc', backgroundColor: '#2a2f6bdd', padding: { x: 6, y: 2 } }).setOrigin(0.5, 0).setDepth(depth + 0.2),
         sad: this.add.text(0, 0, 'Пусто, грустно', { fontFamily: FONT, fontStyle: '800', color: '#5b6aa6' }).setOrigin(0.5, 0).setDepth(depth + 0.2).setVisible(false),
         jingle: this.add.text(0, 0, 'Полный Jingle Bells', { fontFamily: 'Marmelad, serif', color: '#ffe27a', stroke: '#2a1a08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(200).setVisible(false),
-        bowl: [], floorY: 0, mouthX: 0, mouthW: 0, sackW: 0, shown: null, target: null, own: false, fall: null, hop: null,
+        bowl: [], floorY: 0, mouthX: 0, mouthW: 0, wallT: 0, sackW: 0, shown: null, target: null, own: false, fall: null, hop: null,
       };
     }
     for (let i = 0; i < FLAKES; i++) this.flakes.push(this.add.circle(0, 0, 2, 0xeef3ff, 0.8).setDepth(150));
@@ -163,10 +167,14 @@ export class GladeScene extends Phaser.Scene {
     p.pile.setPosition(cx, p.floorY + this.candyR());
     for (const b of p.bowl) this.matter.world.remove(b);
     const t = Math.max(4, w * 0.06);
+    p.wallT = t;
+    // стенки выше точки появления конфет, дно толще: быстрая конфета не проскакивает и не вылетает через край
+    const wallH = w * 1.25;
+    const floorT = Math.max(8, w * 0.15);
     p.bowl = [
-      this.matter.add.rectangle(cx, p.floorY + t / 2, p.mouthW + t * 2, t, { isStatic: true }),
-      this.matter.add.rectangle(cx - p.mouthW / 2 - t / 2, p.floorY - w * 0.2, t, w * 0.4, { isStatic: true }),
-      this.matter.add.rectangle(cx + p.mouthW / 2 + t / 2, p.floorY - w * 0.2, t, w * 0.4, { isStatic: true }),
+      this.matter.add.rectangle(cx, p.floorY + floorT / 2, p.mouthW + t * 2, floorT, { isStatic: true }),
+      this.matter.add.rectangle(cx - p.mouthW / 2 - t / 2, p.floorY - wallH / 2, t, wallH, { isStatic: true }),
+      this.matter.add.rectangle(cx + p.mouthW / 2 + t / 2, p.floorY - wallH / 2, t, wallH, { isStatic: true }),
     ];
   }
 
@@ -229,13 +237,17 @@ export class GladeScene extends Phaser.Scene {
       callback: () => {
         if (fall.queue <= 0) return;
         if (this.bodies() >= MAX_BODIES) return;
-        fall.queue--;
         const r = this.candyR();
-        const img = this.matter.add.image(p.mouthX + (Math.random() - 0.5) * p.mouthW * 0.6, p.floorY - p.sackW * 1.1, 'sweets', `sweet-${Math.floor(Math.random() * SWEETS)}`, {
+        const x = p.mouthX + (Math.random() - 0.5) * p.mouthW * 0.6;
+        const y = p.floorY - p.sackW * 1.1;
+        // место появления занято предыдущей конфетой — ждём такт: наложенные тела Matter расталкивает рывком через край
+        if (fall.candies.some((c) => Math.hypot(c.img.x - x, c.img.y - y) < r * 2.2)) return;
+        fall.queue--;
+        const img = this.matter.add.image(x, y, 'sweets', `sweet-${Math.floor(Math.random() * SWEETS)}`, {
           shape: { type: 'circle', radius: SWEET_PX / 2.2 }, restitution: 0.25, friction: 0.2, frictionAir: 0.01,
         });
         // картинка 2,2r, тело после масштаба — ровно r
-        img.setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15);
+        img.setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15).setVelocity(0, 4);
         fall.candies.push({ img, born: this.game.loop.time, hitAt: null });
       },
     });
@@ -257,6 +269,7 @@ export class GladeScene extends Phaser.Scene {
         const body = c.img.body as MatterJS.BodyType | null;
         const step = candyStep({ born: c.born, hitAt: c.hitAt, sleeping: !!body?.isSleeping, below: c.img.y >= p.floorY - p.sackW * 0.12 }, time);
         if (step.hit) {
+          if (Math.abs(c.img.x - p.mouthX) > p.mouthW / 2 + p.wallT) this.spilled++;
           c.hitAt = time;
           fall.hits++;
           this.show(p, fallShown(fall.from, fall.to, fall.hits, fall.total));
@@ -317,5 +330,6 @@ export class GladeScene extends Phaser.Scene {
     this.host.dataset.numbers = GROUPS.map((g) => `${g}:${this.spots[g].shown === null ? '-' : this.spots[g].shown}`).join(',');
     this.host.dataset.bodies = String(this.bodies());
     this.host.dataset.falling = GROUPS.filter((g) => this.spots[g].fall).join(',');
+    this.host.dataset.spilled = String(this.spilled);
   }
 }
