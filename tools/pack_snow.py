@@ -16,7 +16,8 @@ SACK = 256
 # id утверждённых работ («нравится» владельца); None — заглушка
 SNOW_JOBS = {
     'mascot': {'sr1': None, 'sr2': None, 'sr3': None, 'sr5': None, 'sr6': None, 'sr9': None},
-    'sweets': None, 'sack': None, 'glade': None, 'crown': None,
+    # «нравится» владельца 05.12: фон, мешок, сладости, корона. Маскоты — зимние листы площади (решение 05.12)
+    'sweets': 'snow-sweets-001', 'sack': 'snow-sack-001', 'glade': 'snow-glade-001', 'crown': 'snow-crown-001',
 }
 stubs = []
 

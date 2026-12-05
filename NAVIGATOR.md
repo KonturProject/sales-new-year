@@ -29,6 +29,7 @@
 |---|---|
 | `docs/superpowers/specs/` | замыслы. `2026-11-24-new-year-square-design` — игра целиком. `2026-11-29-second-wave-design` — волны 2а и 2б. `2026-12-02-rooms-layout-design` — комнаты 2.0. `2026-12-03-show-control-design` — пульт показа. `2026-12-04-snegurochki-design` — «Снегурочки», все 4 части; это главный документ для частей 2–4. |
 | `docs/superpowers/plans/` | планы исполнения, по одному на замысел. Последние: `2026-12-04-snegurochki-1-money` (выпущен), `2026-12-05-snegurochki-2-glade` (следующий). |
+| `docs/superpowers/art-direction.md` | художественная система маскотов: реестр, стиль, техника, что индивидуализировать в новых рисунках (владелец 05.12) |
 | `docs/superpowers/local-links.md` | ссылка на редактор Apps Script, где лежат адрес `/exec` и выгрузки, как проверить живой сервер |
 | `.superpowers/brainstorm/*/content/` | утверждённые мокапы. Снегурочки: `snow-layout-v3.html` (кабинет), `snow-layout-v4.html` (круг и мешки), `snow-layout-v2.html` (страница руководства). |
 | `.superpowers/sdd/<план>/progress.md` | журнал исполнения плана: решения исполнителя, отложенное. Удаляется после итогового обзора. |
@@ -149,7 +150,7 @@
 | Часть | Статус | Где в коде |
 |---|---|---|
 | 1. Деньги | выпущена 05.12 | `engine/format.ts`, `engine/snow.ts`, `SNOW_WEEKS` в `engine/config.ts`; `import/payments.ts`; `admin/importPlan.ts`, `payments.ts`, `today.ts`, `snow.ts`, `snowTab.ts`; `rg/model.ts`, `snowBlock.ts`; сервер: `Provisional.amount`, `PaymentLog.amount`, `Payments.amount`, `setSnow`, `money`, `snow`, `paymentEntries`. Тесты: `apps-script/test/money.test.mjs`, `snow.test.mjs`. |
-| 2. Поляна | план готов, не начата | план `2026-12-05-snegurochki-2-glade`. Новые файлы: `src/snow/{layout,art,view,mini,results}.ts` и `mini.css`, `src/snow/glade/{game,GladeScene,fall}.ts`, `snegurochki.html`, `src/snow/lead/{main.ts,lead.css}`, `tools/check-snow.mjs`, `tools/perf-snow.mjs`, картинки в `public/assets/snow/`. |
+| 2. Поляна | собрана 05.12 на ветке `snow-2`, не выпущена | движок: `engine/snow.ts` (`gladeWeek`, `weekCandies`, `sackStage`, `snowEvents`). Поляна: `src/snow/layout.ts` (круг по мокапу v4), `art.ts` (пути картинок), `view.ts` (`gladeView`, `snowFeed`), `mini.ts` + `mini.css` (миниатюра, такт 1 с), `glade/game.ts` + `GladeScene.ts` + `fall.ts` (Phaser 30 к/с, Matter, отдельный чанк), `results.ts` («Итоги недели»). Кабинет: `rg/snowBlock.ts` («Развернуть/Свернуть», Esc). Страница руководства: `snegurochki.html`, `src/snow/lead/`. Админка: `leadLink` в `admin/screen.ts`, блок в `snowTab.ts`. Картинки: `tools/pack_snow.py` → `public/assets/snow/`. Проверки: `check:rg`, `check:snow`, `perf:snow`. |
 | 3. Финал недели | не начата, цель — утро 14.12 | закрытие и заморозка недели на сервере (`closed`), награждение, «Фух!», «Переподвести неделю», «Повторить финал» |
 | 4. Жизнь | не начата, неделя 2 | шесть танцев, реплики, шесть мелодий (синтез в браузере) |
 
@@ -157,6 +158,7 @@
 
 - **Codex через мост:** `python tools/agent-bridge/bridge.py run --project . --request work/agent-exchange/requests/<id>.json`; проверка — `bridge.py doctor --project .`. Результат: `work/agent-exchange/jobs/<id>/workspace/assets/*.png` и `manifest.json`. Каждая картинка — с «нравится» владельца.
 - **Сборка в сайт:** `python tools/pack.py` берёт утверждённые работы (словари `MASCOT` и другие в начале файла) и кладёт `public/assets/*.webp`. Комнаты: `tools/recolor.py` (перекраска ключа `#d23cc8`), `room-template.py`, `thing-sizes.py`.
+- **Поляна Снегурочек:** `PYTHONIOENCODING=utf-8 python tools/pack_snow.py` — только `public/assets/snow/`. Утверждённые работы — в `SNOW_JOBS` в начале файла; без работы — заглушка (маскот из зимнего листа площади, мешок, сладости, фон и корона — простые фигуры).
 - **Листы маскотов площади:** 4×2, клетка 288×384, ноги на линии 376.
 
 ### Проверки и инструменты — `tools`
@@ -167,6 +169,8 @@
 | `npm run build` | `tsc` и сборка Vite (страницы `index`, `admin`, `rg`) |
 | `npm run check:rg` / `check:admin` / `check:render` | браузер на моке с настоящим `Code.gs` (`tools/mock-backend.mjs`: админ-PIN `1234`, тестовый ключ экрана) |
 | `npm run check:dist` | собранный сайт как на Pages, бюджет первого JS экрана |
+| `npm run check:snow` | страница руководства: один экран, «Итоги недели» поверх, без ключа — подсказка |
+| `npm run perf:snow` | поляна: память миниатюры (`SOAK_MIN`), 30 к/с раскрытой, фоновая вкладка, отклик ввода |
 | `npm run perf` | частота и память площади |
 | `npm run audit:publish -- <служебка.xlsx> <pets-snapshot.json> [<оплаты.xlsx>]` | фамилии и секреты в дереве, истории, сообщениях коммитов, `dist/` |
 | `npm run guard` | сторож публикации (только `sales-new-year`) |
@@ -188,6 +192,6 @@
 | Новая вкладка админки | `src/admin/main.ts` (список вкладок) → новый `*Tab.ts` → сценарий в `tools/check-admin.mjs` (`TABS`) |
 | Изменить кабинет РГ | `src/rg/model.ts` (логика, тесты) → `main.ts` или `snowBlock.ts` → `tools/check-rg.mjs` |
 | Новая сцена на ТВ | `src/square/events.ts` → `scenes/*.ts` → `Director.ts` → `tools/check-render.mjs` |
-| Новая картинка | запрос в `work/agent-exchange/requests/` → мост → «нравится» владельца → `tools/pack.py` → `public/assets` → `src/square/art.ts` или `src/snow/art.ts` |
+| Новая картинка | сначала `docs/superpowers/art-direction.md`, потом запрос в `work/agent-exchange/requests/` → мост → «нравится» владельца → `tools/pack.py` → `public/assets` → `src/square/art.ts` или `src/snow/art.ts` |
 | Правило импорта | `src/import/payments.ts` или `funnel.ts` → `src/admin/importPlan.ts` → `tools/check-admin.mjs` |
 | Выпуск | `docs/deploy.md`, `docs/superpowers/local-links.md` |
