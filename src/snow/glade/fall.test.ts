@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate } from './fall';
+import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate, HURRY_MAX, HURRY_MS, hurryFall } from './fall';
 
 test('fallPlan: одна конфета медленно, много — быстрее, видимых не больше 175', () => {
   expect(fallPlan(1)).toEqual({ count: 1, intervalMs: 350, step: 1 });
@@ -47,4 +47,22 @@ test('fallUpdate: снимок без события во время паден�
   expect(fallUpdate(50, 50)).toBe('retarget');
   expect(fallUpdate(50, 12)).toBe('finish');
   expect(fallUpdate(50, null)).toBe('finish');
+});
+
+test('hurryFall: 100 в очереди → 25, total меньше на 75, интервал 60 — досыпаем за 1,5 с', () => {
+  expect(hurryFall({ queue: 100, total: 175 })).toEqual({ queue: 25, total: 100, intervalMs: 60 });
+  expect(HURRY_MAX * HURRY_MS).toBeLessThanOrEqual(1500);
+});
+
+test('hurryFall: 10 в очереди — без изменений, интервал 60', () => {
+  expect(hurryFall({ queue: 10, total: 30 })).toEqual({ queue: 10, total: 30, intervalMs: 60 });
+});
+
+test('после hurryFall последнее попадание — ровно цель', () => {
+  const plan = fallPlan(400);
+  const hits = 40;
+  const h = hurryFall({ queue: plan.count - hits, total: plan.count });
+  expect(fallShown(10, 410, hits, h.total)).toBeLessThan(410);
+  expect(fallShown(10, 410, h.total, h.total)).toBe(410);
+  expect(h.total - hits).toBe(h.queue);
 });
