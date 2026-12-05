@@ -2,8 +2,9 @@ import * as Phaser from 'phaser';
 import { sackStage, type CandyEvent } from '@/engine/snow';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { SACK_CELL, SNOW_ART, SNOW_CELL, SNOW_POSE } from '../art';
-import { figureHeight, figureWidth, GLADE_SPOTS, sackBottom, sackOffset, sackSize, spotScale } from '../layout';
-import type { GladeView } from '../view';
+import { figureHeight, figureWidth, GLADE_SPOTS, GLADE_STAGE, sackBottom, sackOffset, sackSize, spotScale } from '../layout';
+import type { FinalView, GladeGroupView, GladeView } from '../view';
+import { finalSteps, type FinalStep } from './final';
 import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate } from './fall';
 
 /** Активных тел Matter не больше — следующая конфета ждёт. */
@@ -58,6 +59,19 @@ interface Spot {
   hop: Phaser.Tweens.Tween | null;
 }
 
+/** Идущий финал недели: таймеры шагов, твины и временные картинки (корона, вылетающие конфеты, «Фух!»). */
+interface Final {
+  view: FinalView;
+  done: () => void;
+  timers: Phaser.Time.TimerEvent[];
+  tweens: Phaser.Tweens.Tween[];
+  bits: Phaser.GameObjects.GameObject[];
+}
+
+/** Пустой осевший мешок после «Фух!» (кадр 5 листа мешка). */
+const SACK_EMPTY = 5;
+const PHEW_TITLE = 'Фух! На этой неделе я поработала на максимум!';
+
 const FONT = "'Nunito Variable', sans-serif";
 const numText = (n: number | null) => (n === null ? '—' : String(n));
 
@@ -75,6 +89,9 @@ export class GladeScene extends Phaser.Scene {
   frames = 0;
   /** Конфеты, вылетевшие из чаши мимо мешка, — для проверок. */
   private spilled = 0;
+  private final: Final | null = null;
+  private queuedFinal: { f: FinalView; done: () => void } | null = null;
+  private banner!: Phaser.GameObjects.Text;
 
   constructor(private readonly host: HTMLElement, private readonly onReady: () => void, private readonly onError: (e: Error) => void) {
     super({ key: 'glade' });
@@ -86,6 +103,7 @@ export class GladeScene extends Phaser.Scene {
     for (const g of GROUPS) this.load.spritesheet(`m-${g}`, SNOW_ART.mascots[g], { frameWidth: SNOW_CELL.w, frameHeight: SNOW_CELL.h });
     this.load.spritesheet('sack', SNOW_ART.sack, { frameWidth: SACK_CELL.w, frameHeight: SACK_CELL.h });
     this.load.atlas('sweets', SNOW_ART.sweets.image, SNOW_ART.sweets.frames);
+    this.load.image('crown', SNOW_ART.crown);
   }
 
   create(): void {
@@ -107,11 +125,14 @@ export class GladeScene extends Phaser.Scene {
       };
     }
     for (let i = 0; i < FLAKES; i++) this.flakes.push(this.add.circle(0, 0, 2, 0xeef3ff, 0.8).setDepth(150));
+    this.banner = this.add.text(0, 0, '', { fontFamily: 'Marmelad, serif', color: '#ffe27a', stroke: '#2a1a08', strokeThickness: 5, align: 'center' })
+      .setOrigin(0.5, 0).setDepth(220).setVisible(false);
     this.scale.on('resize', () => this.layout());
     this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.settleAll());
     this.layout();
     this.ready = true;
     if (this.view) this.apply(this.view, []);
+    if (this.queuedFinal) this.playFinal(this.queuedFinal.f, this.queuedFinal.done);
     this.onReady();
   }
 
@@ -125,6 +146,7 @@ export class GladeScene extends Phaser.Scene {
     const cover = Math.max(W / this.bg.width, H / this.bg.height);
     this.bg.setPosition(W / 2, H / 2).setScale(cover);
     this.flakes.forEach((f, i) => f.setPosition(((i * 37 + 11) % 100) * W / 100, ((i * 53 + 7) % 100) * H / 100).setRadius(Math.max(1.5, this.cqw * 0.18)));
+    this.banner.setPosition(W / 2, H * 0.1).setFontSize(Math.max(14, 2.4 * this.cqw)).setWordWrapWidth(W * 0.8);
     for (const g of GROUPS) {
       const p = this.spots[g];
       const maxW = sackSize(PILE_FOR, GLADE_SPOTS[g].y, false).w * this.cqw;
@@ -181,14 +203,13 @@ export class GladeScene extends Phaser.Scene {
   /** Новые числа и мешки; события — падение конфет. Во сне и в скрытой вкладке — молча. */
   apply(v: GladeView, events: CandyEvent[]): void {
     this.view = v;
-    if (!this.ready) return;
+    // во время финала поляна показывает итог недели; текущий вид встанет после него
+    if (!this.ready || this.final) return;
     const quiet = !this.game.loop.running || document.visibilityState !== 'visible';
     const byGroup = new Map(quiet ? [] : events.map((e) => [e.group, e]));
     for (const gv of v.groups) {
       const p = this.spots[gv.group];
-      p.own = gv.own;
-      p.oval.setVisible(gv.own);
-      p.plate.setText(gv.title).setColor(gv.own ? '#3a2208' : '#fff3dc').setBackgroundColor(gv.own ? '#f5c451' : '#2a2f6bdd');
+      this.plateOf(p, gv);
       const e = byGroup.get(gv.group);
       if (e && gv.candies !== null) {
         this.finishFall(p);
@@ -212,11 +233,144 @@ export class GladeScene extends Phaser.Scene {
     this.publish();
   }
 
+  private plateOf(p: Spot, gv: GladeGroupView): void {
+    p.own = gv.own;
+    p.oval.setVisible(gv.own);
+    p.plate.setText(gv.title).setColor(gv.own ? '#3a2208' : '#fff3dc').setBackgroundColor(gv.own ? '#f5c451' : '#2a2f6bdd');
+  }
+
   private show(p: Spot, n: number | null): void {
     p.shown = n;
     p.num.setText(numText(n));
-    p.sad.setVisible(n === 0);
+    p.sad.setVisible(n === 0 && !this.final);
     p.sack.setFrame(sackStage(n));
+  }
+
+  /**
+   * Финал недели (замысел 4.3): мешки итога, награждение победителя в середине круга (корона, надпись), его возврат,
+   * общий «Фух!» — конфеты вылетают, числа бегут к нулю, мешки пустеют. Потом `done()` и текущий вид поляны.
+   */
+  playFinal(f: FinalView, done: () => void): void {
+    if (!this.ready) {
+      this.queuedFinal = { f, done };
+      return;
+    }
+    this.queuedFinal = null;
+    this.finishFinal();
+    for (const g of GROUPS) this.finishFall(this.spots[g]);
+    const fin: Final = { view: f, done, timers: [], tweens: [], bits: [] };
+    this.final = fin;
+    for (const gv of f.groups) {
+      const p = this.spots[gv.group];
+      this.plateOf(p, gv);
+      p.target = gv.candies;
+      this.show(p, gv.candies);
+      this.placeSpot(gv.group);
+    }
+    let t = 0;
+    for (const s of finalSteps(f.winners.length > 0)) {
+      const at = t;
+      fin.timers.push(this.time.delayedCall(at, () => this.finalStep(fin, s.step)));
+      t += s.ms;
+    }
+    fin.timers.push(this.time.delayedCall(t, () => this.finishFinal()));
+    this.publish();
+  }
+
+  private finalStep(fin: Final, step: FinalStep): void {
+    if (this.final !== fin) return;
+    const { width: W, height: H } = this.scale;
+    const c = this.cqw;
+    const winners = fin.view.winners;
+    this.host.dataset.final = step === 'back' || step === 'rest' ? this.host.dataset.final : step;
+    if (step === 'award') {
+      this.banner.setText(fin.view.title ?? '').setVisible(true);
+      const stageH = figureHeight(GLADE_STAGE.y, false) * c;
+      winners.forEach((g, i) => {
+        const p = this.spots[g];
+        const x = (GLADE_STAGE.x + (i - (winners.length - 1) / 2) * 9) * W / 100;
+        const y = GLADE_STAGE.y * H / 100;
+        p.mascot.setFrame(SNOW_POSE.joy).setDepth(10 + GLADE_STAGE.y + 0.5);
+        fin.tweens.push(this.tweens.add({ targets: p.mascot, x, y, scale: stageH / SNOW_CELL.tall, duration: 900, ease: 'Sine.easeInOut' }));
+        const crown = this.add.image(x, y - stageH * 1.02, 'crown').setOrigin(0.5, 1).setDepth(10 + GLADE_STAGE.y + 0.6).setAlpha(0);
+        crown.setScale((stageH * 0.55) / crown.width);
+        fin.bits.push(crown);
+        fin.tweens.push(this.tweens.add({ targets: crown, alpha: 1, delay: 900, duration: 400 }));
+        fin.tweens.push(this.tweens.add({ targets: crown, y: crown.y - c * 0.6, delay: 1300, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }));
+      });
+    } else if (step === 'back') {
+      this.banner.setVisible(false);
+      for (const t of fin.tweens) t.remove();
+      fin.tweens.length = 0;
+      for (const b of fin.bits) b.destroy();
+      fin.bits.length = 0;
+      for (const g of winners) {
+        const p = this.spots[g];
+        const spot = GLADE_SPOTS[g];
+        p.mascot.setFrame(SNOW_POSE.stand);
+        const scale = figureHeight(spot.y, false) * c / SNOW_CELL.tall;
+        fin.tweens.push(this.tweens.add({ targets: p.mascot, x: spot.x * W / 100, y: spot.y * H / 100, scale, duration: 800, ease: 'Sine.easeInOut' }));
+      }
+    } else if (step === 'phew') {
+      this.banner.setText(PHEW_TITLE).setVisible(true);
+      for (const g of GROUPS) this.phewOf(fin, this.spots[g]);
+    }
+  }
+
+  /** «Фух!» одной группы: конфеты вылетают из мешка, число бежит к нулю, мешок пустеет, надпись над героем. */
+  private phewOf(fin: Final, p: Spot): void {
+    const c = this.cqw;
+    const spot = GLADE_SPOTS[p.g];
+    p.mascot.setFrame(SNOW_POSE.phew).setDepth(10 + spot.y);
+    const figH = figureHeight(spot.y, false) * c;
+    const word = this.add.text(p.mascot.x, p.mascot.y - figH - c * 0.4, 'Фух!', { fontFamily: 'Marmelad, serif', color: '#ffffff', stroke: '#2a2f6b', strokeThickness: 4 })
+      .setOrigin(0.5, 1).setDepth(205).setFontSize(Math.max(12, 1.8 * c));
+    fin.bits.push(word);
+    const from = p.shown ?? 0;
+    p.pile.clear();
+    p.pile.render();
+    const r = this.candyR();
+    for (let i = 0; i < Math.min(12, Math.ceil(from / 8)); i++) {
+      const img = this.add.image(p.mouthX, p.floorY, 'sweets', `sweet-${i % SWEETS}`).setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15);
+      fin.bits.push(img);
+      const dx = (Math.random() - 0.5) * 14 * c;
+      fin.tweens.push(this.tweens.add({ targets: img, x: p.mouthX + dx, y: p.floorY - (3 + Math.random() * 7) * c, angle: dx * 20, alpha: 0, delay: i * 70, duration: 1300, ease: 'Quad.easeOut' }));
+    }
+    if (p.shown === null) return;
+    const counter = { v: from };
+    fin.tweens.push(this.tweens.add({
+      targets: counter, v: 0, duration: 1500, ease: 'Sine.easeIn',
+      onUpdate: () => this.show(p, Math.round(counter.v)),
+      onComplete: () => {
+        this.show(p, 0);
+        p.sack.setFrame(SACK_EMPTY);
+        this.publish();
+      },
+    }));
+  }
+
+  /** Довести финал сразу (конец, скрытая вкладка, «Свернуть»): всё временное убрано, герои на местах, `done()`. */
+  finishFinal(): void {
+    const fin = this.final;
+    if (!fin) return;
+    this.final = null;
+    for (const t of fin.timers) t.remove();
+    for (const t of fin.tweens) t.remove();
+    for (const b of fin.bits) b.destroy();
+    this.banner.setVisible(false);
+    for (const g of GROUPS) {
+      const p = this.spots[g];
+      p.mascot.setFrame(SNOW_POSE.stand).setDepth(10 + GLADE_SPOTS[g].y);
+      p.pile.clear();
+      p.pile.render();
+      p.shown = null;
+      this.placeSpot(g);
+    }
+    this.host.dataset.final = '';
+    // поляна переходит к текущей неделе: её конфеты падают в пустые мешки (если сцену видно — иначе молча)
+    const v = this.view;
+    if (v) this.apply(v, v.phase === 'running' ? v.groups.filter((g) => (g.candies ?? 0) > 0).map((g) => ({ group: g.group, from: 0, to: g.candies! })) : []);
+    fin.done();
   }
 
   private startFall(p: Spot, from: number, to: number): void {
@@ -315,6 +469,7 @@ export class GladeScene extends Phaser.Scene {
   /** После скрытой вкладки или сна — без догоняющей симуляции. */
   settleAll(): void {
     if (!this.ready) return;
+    this.finishFinal();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
     if (this.view) this.apply(this.view, []);
   }

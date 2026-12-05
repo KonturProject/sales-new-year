@@ -1,10 +1,12 @@
 import * as Phaser from 'phaser';
 import type { CandyEvent } from '@/engine/snow';
-import type { GladeView } from '../view';
+import type { FinalView, GladeView } from '../view';
 import { GladeScene } from './GladeScene';
 
 export interface GladeGame {
   update(v: GladeView, events: CandyEvent[]): void;
+  /** Финал недели; `done` — когда он кончился или доведён сразу (свернули, вкладка скрыта). */
+  playFinal(f: FinalView, done: () => void): void;
   /** «Свернуть»: цикл спит, сцена не уничтожается. */
   sleep(): void;
   /** «Развернуть» снова: начатые падения доводятся сразу, без догоняющей симуляции. */
@@ -35,7 +37,9 @@ export function createGladeGame(parent: HTMLElement): Promise<GladeGame> {
     (window as unknown as { __glade?: GladeScene }).__glade = scene;
     const api: GladeGame = {
       update: (v, events) => scene.apply(v, asleep ? [] : events),
+      playFinal: (f, done) => scene.playFinal(f, done),
       sleep: () => {
+        scene.finishFinal();
         asleep = true;
         game.loop.sleep();
       },
