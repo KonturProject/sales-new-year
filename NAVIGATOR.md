@@ -167,9 +167,9 @@
 |---|---|
 | `npm test` | Vitest: движок, данные, админка, РГ, сервер (`apps-script/test`) |
 | `npm run build` | `tsc` и сборка Vite (страницы `index`, `admin`, `rg`) |
-| `npm run check:rg` / `check:admin` / `check:render` | браузер на моке с настоящим `Code.gs` (`tools/mock-backend.mjs`: админ-PIN `1234`, тестовый ключ экрана) |
+| `npm run check:rg` / `check:admin` / `check:render` | браузер на моке с настоящим `Code.gs` (`tools/mock-backend.mjs`: админ-PIN `1234`, тестовый ключ экрана). В `check:rg` и `check:snow` `ONLY=<часть имени>` гоняет только эти сценарии, `OUT=<папка>` сохраняет снимки |
 | `npm run check:dist` | собранный сайт как на Pages, бюджет первого JS экрана |
-| `npm run check:snow` | страница руководства: один экран, «Итоги недели» поверх, без ключа — подсказка |
+| `npm run check:snow` | страница руководства: один экран, «Итоги недели» поверх, без ключа — подсказка, устаревшая ссылка, нет связи |
 | `npm run perf:snow` | поляна: память миниатюры (`SOAK_MIN`), 30 к/с раскрытой, фоновая вкладка, отклик ввода |
 | `npm run perf` | частота и память площади |
 | `npm run audit:publish -- <служебка.xlsx> <pets-snapshot.json> [<оплаты.xlsx>]` | фамилии и секреты в дереве, истории, сообщениях коммитов, `dist/` |

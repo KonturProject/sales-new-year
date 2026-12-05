@@ -26,19 +26,21 @@ const { formatRub } = await server.ssrLoadModule('/src/engine/format.ts');
 const { gladeWeek, weekKop } = await server.ssrLoadModule('/src/engine/snow.ts');
 const flat = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
 
-async function scenario(name, fn) {
+async function scenario(name, fn, tolerate = null) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // ONLY=часть имени — только эти сценарии
   const mock = await startMockBackend({ port: 0, demo: 'middle' });
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
   const check = (ok, message) => { if (!ok) fail(message); };
-  const open = async (viewport, hash = `#k=${MOCK_SCREEN_KEY}`) => {
+  const open = async (viewport, hash = `#k=${MOCK_SCREEN_KEY}`, query = '', blockBackend = null) => {
     const context = await browser.newContext({ viewport });
     contexts.push(context);
     const page = await context.newPage();
-    page.on('console', (m) => { if (m.type() === 'error') fail(`console: ${m.text()}`); });
+    page.on('console', (m) => { if (m.type() === 'error' && !(tolerate && tolerate.test(m.text()))) fail(`console: ${m.text()}`); });
     page.on('pageerror', (e) => fail(`pageerror: ${e.message}`));
-    page.on('response', (r) => { if (r.status() >= 400) fail(`HTTP ${r.status()}: ${r.url()}`); });
-    await page.goto(`${base}snegurochki.html?backend=${encodeURIComponent(mock.url)}${hash}`);
+    page.on('response', (r) => { if (r.status() >= 400 && !(tolerate && tolerate.test(String(r.status())))) fail(`HTTP ${r.status()}: ${r.url()}`); });
+    if (blockBackend) await page.route(`${mock.url}**`, blockBackend);
+    await page.goto(`${base}snegurochki.html?backend=${encodeURIComponent(mock.url)}${query}${hash}`);
     return page;
   };
   try {
@@ -82,6 +84,28 @@ await scenario('страница руководства без ключа — п
   await page.waitForSelector('[data-no-key]', { timeout: 10000 });
   check(flat(await page.textContent('[data-no-key]')) === 'Откройте ссылку из админки (вкладка «Снегурочки»)', `подсказка: ${await page.textContent('[data-no-key]')}`);
 });
+
+await scenario('страница руководства: ссылка устарела — так и написано, ключ забыт', async ({ check, open }) => {
+  const page = await open({ width: 1366, height: 768 }, '#k=old-key-0000');
+  await page.waitForSelector('[data-lead-note]', { timeout: 30000 });
+  check(flat(await page.textContent('[data-lead-note]')) === 'Ссылка устарела — возьмите новую в админке (вкладка «Снегурочки»)', `текст: ${await page.textContent('[data-lead-note]')}`);
+  check(await page.evaluate(() => localStorage.getItem('squareKey')) === null, 'старый ключ остался в браузере');
+}, /401|403|key/i);
+
+await scenario('страница руководства: нет связи — последние данные и пометка', async ({ mock, check, open }) => {
+  const page = await open({ width: 1366, height: 768 }, `#k=${MOCK_SCREEN_KEY}`, '&pollMs=500');
+  await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await mock.close();
+  await page.waitForSelector('[data-lead-offline]:not([hidden])', { timeout: 30000 });
+  check(flat(await page.textContent('[data-lead-offline]')) === 'Нет связи с сервером — на экране последние данные', `пометка: ${await page.textContent('[data-lead-offline]')}`);
+}, /Failed to load resource|net::ERR|Failed to fetch/i);
+
+await scenario('страница руководства: итоги до первого снимка — «Загружаем…» и ✕', async ({ check, open }) => {
+  const page = await open({ width: 1366, height: 768 }, `#k=${MOCK_SCREEN_KEY}`, '', (route) => route.abort());
+  await page.click('[data-results-open]');
+  check(flat(await page.textContent('[data-results]')).includes('Загружаем…'), `панель: ${await page.textContent('[data-results]')}`);
+  check(await page.locator('[data-results-close]').count() === 1, 'нет ✕');
+}, /Failed to load resource|net::ERR|Failed to fetch/i);
 
 await browser.close();
 await server.close();

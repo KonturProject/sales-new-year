@@ -265,6 +265,11 @@ export const screenKey = {
     screenKeyValue = key;
     try { localStorage.setItem(KEY_STORAGE, key); } catch { /* ничего */ }
   },
+  /** Сервер ключ не принял: забыть, чтобы после перезагрузки не открывать снова устаревшую ссылку. */
+  forget() {
+    screenKeyValue = null;
+    try { localStorage.removeItem(KEY_STORAGE); } catch { /* ничего */ }
+  },
 };
 
 export const api = createApi({ url: backendUrl, key: () => screenKey.get() });

@@ -55,6 +55,7 @@ async function login(name, mock, group, viewport, fail, query = '', tolerate = n
 }
 
 async function scenario(name, fn) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; // ONLY=часть имени — только эти сценарии
   const mock = await startMockBackend({ port: 0, demo: 'middle' });
   const contexts = [];
   const fail = (message) => failures.push(`${name}: ${message}`);
@@ -511,6 +512,59 @@ await scenario('телефон: раскрыто без прокрутки вб�
   const [form, glade] = await Promise.all(['[data-pay-form]', '[data-snow-glade]'].map((s) => page.locator(s).boundingBox()));
   check(glade.y >= form.y + form.height - 1, 'телефон: поляна не под панелями');
   if (OUT) await page.screenshot({ path: `${OUT}/rg-телефон-поляна-раскрыта.png`, fullPage: true });
+});
+
+// ── итоговый обзор части 2: горка, снятие платёжки во время падения ──
+async function removeLast(page) {
+  await page.click('[data-pay-remove]');
+  await page.waitForSelector('dialog.ask[open]');
+  await page.waitForTimeout(600);
+  await page.click('dialog.ask button.primary');
+}
+const falling = (page) => page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.falling ?? '');
+
+await scenario('поляна: горка конфет в мешке после падения', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await expand(page);
+  await page.waitForFunction(() => /СР1:\d+/.test(document.querySelector('[data-snow-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await payFor(page, '20000');
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 0, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) === 0, null, { timeout: 20000 });
+  const pile = await page.evaluate(() => { const p = window.__glade.spots['СР1'].pile; return [p.texture.width, p.texture.height]; });
+  check(pile[0] >= 40 && pile[1] >= 20, `текстура горки ${pile.join('×')}`);
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-горка.png` });
+});
+
+await scenario('поляна: «Убрать последнюю» во время падения — праздник кончается, число как в карточке', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await expand(page);
+  await page.waitForFunction(() => /СР1:\d+/.test(document.querySelector('[data-snow-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await payFor(page, '280000');
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30000 });
+  await removeLast(page);
+  await page.waitForFunction(() => !/280\s000/.test(document.querySelector('[data-pay-today]')?.textContent ?? ''), null, { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const k = await cardCandies(page);
+  const shown = (/СР1:([\d-]+)/.exec(await gladeNumbers(page)) ?? [])[1];
+  check(!(await falling(page)).includes('СР1'), 'после снятия платёжки падение продолжается');
+  check(shown === String(k), `после снятия: на поляне ${shown}, в карточке ${k}`);
+});
+
+await scenario('миниатюра: «Убрать последнюю» — «+N» снятой платёжки пропадает', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  await payFor(page, '20000');
+  await page.waitForSelector('[data-glade-group="СР1"] .plus:not([hidden])', { timeout: 30000 });
+  // такт стоит (скрытая вкладка): «+N» уходит только от самого снимка
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await removeLast(page);
+  await page.waitForFunction(() => !/20\s000/.test(document.querySelector('[data-pay-today]')?.textContent ?? ''), null, { timeout: 30000 });
+  await page.waitForTimeout(300);
+  check(await page.locator('[data-glade-group="СР1"] .plus:not([hidden])').count() === 0, '«+N» снятой платёжки висит');
+  check((await gladeNum(page, 'СР1')) === String(await cardCandies(page)), `миниатюра: ${await gladeNum(page, 'СР1')}, карточка ${await cardCandies(page)}`);
 });
 
 await browser.close();

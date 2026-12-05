@@ -153,6 +153,11 @@ export function createMiniGlade(o: { onExpand(): void }): {
           s.run = null;
           s.num.textContent = numText(gv.candies);
         }
+        // конфет стало меньше (платёжку сняли) — «+N» той платёжки больше не к месту
+        if (!e && (gv.candies ?? 0) < (s.shown ?? 0)) {
+          s.plus.hidden = true;
+          s.plusLeft = 0;
+        }
         s.shown = gv.candies;
       }
     },

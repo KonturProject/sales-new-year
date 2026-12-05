@@ -26,3 +26,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .lead-results .leader { margin: 10px 0 2px; font-weight: 900; color: var(--gold); }
 .lead-results .muted { margin: 0; color: #c8cdf0aa; font-size: 13px; }
 .lead-note { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 22px; font-weight: 800; margin: 0; }
+.lead-stale { z-index: 9; background: #10143af2; }
+.lead-offline {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; margin: 0; padding: 8px 14px; border-radius: 12px;
+  background: #2a2f6bee; border: 1.5px solid #f5c45188; font-weight: 800; font-size: clamp(13px, 1vw, 17px); white-space: nowrap;
+}
+.lead-offline[hidden] { display: none; }

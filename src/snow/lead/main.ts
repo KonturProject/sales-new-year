@@ -25,7 +25,8 @@ async function start(): Promise<void> {
   const title = h('h1', { class: 'lead-title' });
   const panel = h('section', { class: 'lead-results', 'data-results': '', hidden: true });
   const openBtn = h('button', { type: 'button', class: 'lead-open', 'data-results-open': '', onclick: () => toggle() }, '📊 Итоги недели');
-  root.replaceChildren(gladeEl, title, openBtn, panel);
+  const offline = h('p', { class: 'lead-offline', 'data-lead-offline': '', hidden: true }, 'Нет связи с сервером — на экране последние данные');
+  root.replaceChildren(gladeEl, title, openBtn, panel, offline);
 
   let last: Snapshot | null = null;
   let view: GladeView | null = null;
@@ -35,7 +36,11 @@ async function start(): Promise<void> {
   let prevWeek: SnowWeekN | null = null;
 
   function renderPanel(): void {
-    if (!last || panel.hidden) return;
+    if (panel.hidden) return;
+    if (!last) {
+      panel.replaceChildren(h('div', { class: 'row' }, h('b', {}, 'Загружаем…'), closeBtn()));
+      return;
+    }
     const weeks = startedWeeks(serverToday(last));
     if (!weeks.length) {
       panel.replaceChildren(h('div', { class: 'row' }, h('b', {}, 'Игра начнётся 07.12'), closeBtn()));
@@ -84,6 +89,14 @@ async function start(): Promise<void> {
     pollMs: resolvePollMs(location.search, { dev: import.meta.env.DEV, hostname: location.hostname }),
   });
   store.subscribe(render);
+  store.onStatus((s) => {
+    offline.hidden = s !== 'offline';
+    if (s !== 'key') return;
+    // ключ сменили в админке: данные больше не придут — так и сказать, старый ключ забыть
+    store.stop();
+    screenKey.forget();
+    root.append(h('p', { class: 'lead-note lead-stale', 'data-lead-note': '' }, 'Ссылка устарела — возьмите новую в админке (вкладка «Снегурочки»)'));
+  });
   store.start();
 
   // надписи рисует Phaser: ждём шрифты, иначе встанут запасным шрифтом
