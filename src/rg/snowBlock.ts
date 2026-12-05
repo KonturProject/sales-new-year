@@ -3,7 +3,10 @@ import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { Currency } from '@/engine/catalog';
 import { formatRub, parseRub, RUB_HINT } from '@/engine/format';
+import { snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GroupCode } from '@/engine/types';
+import { createMiniGlade } from '@/snow/mini';
+import { gladeView, snowFeed } from '@/snow/view';
 import { paymentState, PAY_MAX_KOP, payKop, snowCard, snowCardText, todayText, treeCard, type PaymentState } from './model';
 
 /** Чем кончилась трата: записана, сервер отказал или связь оборвалась, РГ передумал или идёт другая трата. */
@@ -33,7 +36,7 @@ const planText = (plan: number) => (Number.isInteger(plan) ? String(plan) : plan
 
 /**
  * Блок Снегурочек в кабинете РГ (вариант B): слева карточка ёлки, карточка Снегурочки и платёжка с суммой, справа
- * заглушка поляны. DOM строится один раз; `update` меняет тексты, полосы и доступность кнопок, а набранную сумму,
+ * миниатюра поляны. DOM строится один раз; `update` меняет тексты, полосы и доступность кнопок, а набранную сумму,
  * курсор и фокус не трогает — опрос раз в 15 с их не сбивает.
  */
 export function createSnowBlock(o: {
@@ -130,9 +133,12 @@ export function createSnowBlock(o: {
   why);
 
   // справа — заглушка поляны той же высоты
-  const stage = h('section', { class: 'snow-stage', 'data-snow-stage': '' },
-    h('p', { class: 'stage-slogan' }, 'Полный Jingle Bells'),
-    h('p', { class: 'stage-soon' }, 'Поляна Снегурочек скоро откроется'));
+  const mini = createMiniGlade({ onExpand: () => undefined });
+  mini.setActive(true);
+  const stage = h('section', { class: 'snow-stage', 'data-snow-stage': '' }, mini.el);
+  /** Прошлый вход событий поляны; при смене недели — заново, без «фантомного» падения. */
+  let prev: SnowFeed | null = null;
+  let prevWeek: SnowWeekN | null = null;
 
   const el = h('section', { class: 'snow-block', 'data-snow-block': '' },
     h('div', { class: 'snow-left' }, treeEl, snowEl, form),
@@ -162,6 +168,14 @@ export function createSnowBlock(o: {
       today.textContent = todayText(state);
       why.textContent = state.reason ?? MORNING;
       refresh();
+
+      const view = gladeView(s, o.group);
+      const feed = snowFeed(s, view.week);
+      if (view.week !== prevWeek) prev = null;
+      const events = view.phase === 'running' ? snowEvents(prev, feed, view.week) : [];
+      prev = feed;
+      prevWeek = view.week;
+      mini.update(view, events);
     },
   };
 }

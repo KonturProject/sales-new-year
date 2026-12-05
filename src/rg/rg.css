@@ -140,21 +140,7 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .pay-hint { margin: 0; color: #ffb4a8; }
 .pay-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pay-today { flex: 1 1 12em; font-weight: 800; }
-.snow-stage {
-  display: grid; place-content: center; gap: 8px; min-height: 260px; padding: 24px 16px; text-align: center;
-  border-radius: 16px; border: 1.5px solid #ffffff22;
-  background:
-    radial-gradient(2px 2px at 18% 22%, #eef3ffcc 50%, transparent 51%),
-    radial-gradient(2px 2px at 72% 14%, #eef3ffaa 50%, transparent 51%),
-    radial-gradient(3px 3px at 84% 40%, #eef3ff99 50%, transparent 51%),
-    radial-gradient(2px 2px at 34% 48%, #eef3ff88 50%, transparent 51%),
-    radial-gradient(3px 3px at 58% 30%, #eef3ffaa 50%, transparent 51%),
-    radial-gradient(140% 40% at 50% 100%, #dfe7ff38 0 60%, transparent 61%),
-    radial-gradient(120% 90% at 50% 0%, #3b3f8f 0%, var(--night) 65%);
-}
-.stage-slogan { margin: 0; font: 400 26px/1.2 Marmelad, 'Nunito Variable', serif; color: var(--gold); }
-.stage-soon { margin: 0; color: var(--muted); }
+.snow-stage { min-width: 0; align-self: start; }
 @media (max-width: 719px) {
   .snow-block { grid-template-columns: 1fr; padding: 10px; }
-  .snow-stage { min-height: 180px; }
 }

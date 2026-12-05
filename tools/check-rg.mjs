@@ -351,6 +351,77 @@ await scenario('Снегурочки: телефон', async ({ check, open }) =
   if (OUT) await page.screenshot({ path: `${OUT}/rg-телефон-snow.png`, fullPage: true });
 });
 
+// ── Снегурочки, часть 2: миниатюра поляны ──
+const cardCandies = async (page) => Number((/🍬 (\d+)/.exec(flat(await page.textContent('[data-snow-card]'))) ?? [])[1] ?? NaN);
+const gladeNum = (page, g) => page.locator(`[data-glade-group="${g}"] .num`).textContent().then(flat);
+
+await scenario('поляна: шестеро, своя золотая, числа как в карточке', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-mini] [data-glade-group] .num', { timeout: 30000 });
+  check(await page.locator('[data-glade-group]').count() === 6, `групп на поляне: ${await page.locator('[data-glade-group]').count()}`);
+  const own = await page.locator('[data-glade-group] .plate.own').allTextContents();
+  check(own.length === 1 && flat(own[0]) === 'СР1', `своя табличка: ${JSON.stringify(own)}`);
+  check(await page.locator('[data-glade-group="СР1"] .oval').count() === 1 && await page.locator('[data-glade-mini] .oval:not([hidden])').count() === 1, 'золотой овал не только у своей');
+  const k = await cardCandies(page);
+  check(Number.isFinite(k) && (await gladeNum(page, 'СР1')) === String(k), `СР1: на мешке ${await gladeNum(page, 'СР1')}, в карточке ${k}`);
+  check(await page.locator('[data-glade-expand]').isVisible(), 'нет «Развернуть»');
+  if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-поляна.png` });
+});
+
+await scenario('поляна: платёжка — число бежит и «+N»', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  const before = Number(await gladeNum(page, 'СР1'));
+  await payFor(page, '20000');
+  await page.waitForSelector('[data-glade-group="СР1"] .plus:not([hidden])', { timeout: 30000 });
+  const plus = flat(await page.textContent('[data-glade-group="СР1"] .plus'));
+  const t0 = Date.now();
+  await page.waitForFunction(() => /🍬 (\d+)/.exec(document.querySelector('[data-snow-card]')?.textContent ?? '')?.[1] === document.querySelector('[data-glade-group="СР1"] .num')?.textContent?.trim(), null, { timeout: 6000 }).catch(() => {});
+  const k = await cardCandies(page);
+  check((await gladeNum(page, 'СР1')) === String(k), `через ${Date.now() - t0} мс на мешке ${await gladeNum(page, 'СР1')}, в карточке ${k}`);
+  check(plus === `+${k - before}`, `надпись «${plus}», ждали «+${k - before}»`);
+  check(await page.locator('[data-glade-group]:not([data-glade-group="СР1"]) .plus:not([hidden])').count() === 0, 'у соседей «+N»');
+});
+
+await scenario('поляна: правка координатора — без «+N»', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP, '&pollMs=500');
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  const before = await gladeNum(page, 'СР1');
+  const s = await snapshotOf(mock);
+  const today = s.serverNow.slice(0, 10);
+  const day = s.provisional.find((p) => p.date === today && p.group === 'СР1') ?? { count: 0, amount: 0 };
+  const r = await post(mock, { action: 'setProvisional', pin: MOCK_ADMIN_PIN, date: today, group: 'СР1', count: Math.max(1, day.count), amount: (day.amount ?? 0) + 5_000_000 });
+  check(r.ok, `правка дня на моке: ${r.error}`);
+  let sawPlus = false;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && (await gladeNum(page, 'СР1')) === before) {
+    sawPlus ||= await page.locator('[data-glade-group="СР1"] .plus:not([hidden])').count() > 0;
+    await page.waitForTimeout(100);
+  }
+  for (let i = 0; i < 20; i++) { sawPlus ||= await page.locator('[data-glade-mini] .plus:not([hidden])').count() > 0; await page.waitForTimeout(100); }
+  check((await gladeNum(page, 'СР1')) !== before, `число не поменялось: ${before}`);
+  check(!sawPlus, 'после правки координатора появилось «+N»');
+});
+
+await scenario('поляна: скрытая вкладка — такт стоит', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-mini]', { timeout: 30000 });
+  const ticks = () => page.evaluate(() => Number(document.querySelector('[data-glade-mini]')?.dataset.ticks ?? NaN));
+  const vis = (v) => page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, v);
+  await page.waitForTimeout(1500);
+  check((await ticks()) > 0, 'такт не идёт');
+  await vis('hidden');
+  const a = await ticks();
+  await page.waitForTimeout(3000);
+  check((await ticks()) === a, `скрытая вкладка: такт ${a} → ${await ticks()}`);
+  await vis('visible');
+  await page.waitForTimeout(2500);
+  check((await ticks()) > a, 'после возврата такт не идёт');
+});
+
 await browser.close();
 await server.close();
 if (failures.length) {
