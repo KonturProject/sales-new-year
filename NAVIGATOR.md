@@ -158,7 +158,7 @@
 
 - **Codex через мост:** `python tools/agent-bridge/bridge.py run --project . --request work/agent-exchange/requests/<id>.json`; проверка — `bridge.py doctor --project .`. Результат: `work/agent-exchange/jobs/<id>/workspace/assets/*.png` и `manifest.json`. Каждая картинка — с «нравится» владельца.
 - **Сборка в сайт:** `python tools/pack.py` берёт утверждённые работы (словари `MASCOT` и другие в начале файла) и кладёт `public/assets/*.webp`. Комнаты: `tools/recolor.py` (перекраска ключа `#d23cc8`), `room-template.py`, `thing-sizes.py`.
-- **Поляна Снегурочек:** `PYTHONIOENCODING=utf-8 python tools/pack_snow.py` — только `public/assets/snow/`. Утверждённые работы — в `SNOW_JOBS` в начале файла; без работы — заглушка (маскот из зимнего листа площади, мешок, сладости, фон и корона — простые фигуры).
+- **Поляна Снегурочек:** `PYTHONIOENCODING=utf-8 python tools/pack_snow.py` — только `public/assets/snow/`. Утверждённые работы — в `SNOW_JOBS` в начале файла: маскоты — листы поз в нарядах Снегурочек `snow-poses-srN-001` (4×2: стоит, дышит, радость, «фух», шаг, 3 танца), выравнивает `tools/figures.py` (те же правила, что у площади в `tools/pack.py`); без работы — заглушка (простые фигуры).
 - **Листы маскотов площади:** 4×2, клетка 288×384, ноги на линии 376.
 
 ### Проверки и инструменты — `tools`

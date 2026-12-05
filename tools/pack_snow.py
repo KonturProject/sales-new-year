@@ -7,6 +7,9 @@ import os
 import sys
 from PIL import Image, ImageDraw
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from figures import figure_cells, grid  # noqa: E402
+
 JOBS = sys.argv[1] if len(sys.argv) > 1 else 'work/agent-exchange/jobs'
 OUT = 'public/assets/snow'
 os.makedirs(OUT, exist_ok=True)
@@ -15,8 +18,10 @@ SACK = 256
 
 # id утверждённых работ («нравится» владельца); None — заглушка
 SNOW_JOBS = {
-    'mascot': {'sr1': None, 'sr2': None, 'sr3': None, 'sr5': None, 'sr6': None, 'sr9': None},
-    # «нравится» владельца 05.12: фон, мешок, сладости, корона. Маскоты — зимние листы площади (решение 05.12)
+    # листы поз в выбранных нарядах Снегурочек: владелец 05.12 поручил Claude проверить и поставить их самому
+    'mascot': {'sr1': 'snow-poses-sr1-001', 'sr2': 'snow-poses-sr2-001', 'sr3': 'snow-poses-sr3-001',
+               'sr5': 'snow-poses-sr5-001', 'sr6': 'snow-poses-sr6-001', 'sr9': 'snow-poses-sr9-001'},
+    # «нравится» владельца 05.12: фон, мешок, сладости, корона
     'sweets': 'snow-sweets-001', 'sack': 'snow-sack-001', 'glade': 'snow-glade-001', 'crown': 'snow-crown-001',
 }
 stubs = []
@@ -52,7 +57,8 @@ STUB_CELLS = [4, 4, 7, 4, 0, 7, 6, 7]
 for key, job in SNOW_JOBS['mascot'].items():
     src = job_png(job) if job else None
     if src:
-        cells = cells_of(src, 4, 2)
+        # лист поз Codex 4×2: рост по стоящей (клетка 0), ноги на одной линии ряда — как у площади
+        cells = figure_cells(grid(src, 4, 2), 4, 0)
     else:
         square = Image.open(f'public/assets/mascot-{key}.webp').convert('RGBA')
         cells = [cells_of(square, 4, square.height // CELL_H)[i] for i in STUB_CELLS]
