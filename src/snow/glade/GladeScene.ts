@@ -6,6 +6,7 @@ import { figureHeight, figureWidth, GLADE_SPOTS, GLADE_STAGE, sackBottom, sackOf
 import type { FinalView, GladeGroupView, GladeView } from '../view';
 import { finalSteps, type FinalStep } from './final';
 import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate } from './fall';
+import { PLATE, plateCanvas } from './plate';
 
 /** Активных тел Matter не больше — следующая конфета ждёт. */
 const MAX_BODIES = 40;
@@ -40,7 +41,11 @@ interface Spot {
   sack: Phaser.GameObjects.Sprite;
   pile: Phaser.GameObjects.RenderTexture;
   num: Phaser.GameObjects.Text;
-  plate: Phaser.GameObjects.Text;
+  /** Табличка «СР1 · Лев» — картинка с холста (`plate.ts`); `plateSig` — с чем нарисована, `plateKey` — её текстура. */
+  plate: Phaser.GameObjects.Image;
+  title: string;
+  plateSig: string;
+  plateKey: string | null;
   sad: Phaser.GameObjects.Text;
   oval: Phaser.GameObjects.Ellipse;
   jingle: Phaser.GameObjects.Text;
@@ -90,6 +95,7 @@ export class GladeScene extends Phaser.Scene {
   private ready = false;
   /** Сколько раз сцена обновилась — для замера частоты (tools/perf-snow.mjs). */
   frames = 0;
+  private plateGen = 0;
   /** Конфеты, вылетевшие из чаши мимо мешка, — для проверок. */
   private spilled = 0;
   private final: Final | null = null;
@@ -121,7 +127,8 @@ export class GladeScene extends Phaser.Scene {
         pile: this.add.renderTexture(0, 0, 8, 8).setOrigin(0.5, 1).setDepth(depth - 0.1),
         mascot: this.add.sprite(0, 0, `m-${g}`, SNOW_POSE.stand).setOrigin(0.5, SNOW_CELL.foot / SNOW_CELL.h).setFlipX(spot.right).setDepth(depth),
         num: this.add.text(0, 0, '', { fontFamily: FONT, fontStyle: '900', color: '#4a2a0c' }).setOrigin(0.5).setDepth(depth + 0.1),
-        plate: this.add.text(0, 0, '', { fontFamily: FONT, fontStyle: '800', color: '#fff3dc', backgroundColor: '#2a2f6bdd', padding: { x: 6, y: 2 } }).setOrigin(0.5, 0).setDepth(depth + 0.2),
+        plate: this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 0).setDepth(depth + 0.2),
+        title: '', plateSig: '', plateKey: null,
         sad: this.add.text(0, 0, 'Пусто, грустно', { fontFamily: FONT, fontStyle: '800', color: '#5b6aa6' }).setOrigin(0.5, 0).setDepth(depth + 0.2).setVisible(false),
         jingle: this.add.text(0, 0, 'Полный Jingle Bells', { fontFamily: 'Marmelad, serif', color: '#ffe27a', stroke: '#2a1a08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(200).setVisible(false),
         bowl: [], floorY: 0, mouthX: 0, mouthW: 0, wallT: 0, sackW: 0, shown: null, target: null, own: false, fall: null, hop: null,
@@ -136,6 +143,14 @@ export class GladeScene extends Phaser.Scene {
     });
     this.game.events.on(Phaser.Core.Events.VISIBLE, () => this.settleAll());
     this.layout();
+    // Marmelad приходит по требованию: когда загрузится — таблички перерисовать его буквами
+    void document.fonts?.load(`20px ${PLATE.font}`).then(() => {
+      if (!this.sys?.game) return;
+      for (const g of GROUPS) {
+        this.spots[g].plateSig = '';
+        this.paintPlate(this.spots[g]);
+      }
+    });
     this.ready = true;
     if (this.view) this.apply(this.view, []);
     if (this.queuedFinal) this.playFinal(this.queuedFinal.f, this.queuedFinal.done);
@@ -185,7 +200,8 @@ export class GladeScene extends Phaser.Scene {
     p.mascot.setPosition(x, y).setScale(figH / SNOW_CELL.tall);
     const half = figureWidth(spot.y, false) * c / 2;
     p.oval.setPosition(x, y + 0.2 * c).setSize(half * 3, 2.8 * c);
-    p.plate.setPosition(x, y + 0.8 * c).setFontSize(Math.max(10, 1.35 * c));
+    p.plate.setPosition(x, y + 0.8 * c);
+    this.paintPlate(p);
     const w = sackSize(p.target, spot.y, false).w * c;
     const left = spot.right ? x + half + sackOffset(w) + w * 0.48 : x - half + sackOffset(w);
     const cx = left + w / 2;
@@ -250,7 +266,22 @@ export class GladeScene extends Phaser.Scene {
   private plateOf(p: Spot, gv: GladeGroupView): void {
     p.own = gv.own;
     p.oval.setVisible(gv.own);
-    p.plate.setText(gv.title).setColor(gv.own ? '#3a2208' : '#fff3dc').setBackgroundColor(gv.own ? '#f5c451' : '#2a2f6bdd');
+    p.title = gv.title;
+    this.paintPlate(p);
+  }
+
+  /** Перерисовать табличку, если сменились надпись, «своя» или размер кадра; прежняя текстура удаляется. */
+  private paintPlate(p: Spot): void {
+    const fs = Math.max(10, 1.35 * this.cqw);
+    const sig = `${p.title}|${p.own}|${fs.toFixed(2)}`;
+    if (!p.title || sig === p.plateSig) return;
+    p.plateSig = sig;
+    const canvas = plateCanvas(p.title, p.own, fs);
+    const key = `plate-${p.g}-${++this.plateGen}`;
+    this.textures.addCanvas(key, canvas);
+    p.plate.setTexture(key).setDisplaySize(canvas.width / PLATE.k, canvas.height / PLATE.k).setOrigin(0.5, PLATE.margin / canvas.height);
+    if (p.plateKey) this.textures.remove(p.plateKey);
+    p.plateKey = key;
   }
 
   private show(p: Spot, n: number | null): void {

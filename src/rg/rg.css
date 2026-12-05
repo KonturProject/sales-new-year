@@ -158,12 +158,22 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .snow-block.expanded .snow-left { grid-area: cards; display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; min-width: 0; }
 .snow-block.expanded .snow-stage { display: none; }
 .snow-block.expanded .glade-wrap { scroll-margin-top: 8px; }
+/* карточки растянуты до общей высоты — нижние строки прижаты к низу, пустоты под текстом нет */
+.tree-card, [data-snow-card] { display: flex; flex-direction: column; }
+.tree-card .wallet { margin-top: auto; padding-top: 10px; }
+[data-snow-card] .snow-candies { margin-top: auto; padding-top: 6px; }
 @media (min-width: 720px) {
   /* платёжка: сумма и кнопка в один ряд (свёрнуто — во всю ширину блока, раскрыто — вровень с соседями) */
   .snow-block .pay-form { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; }
   .snow-block .pay-form > * { grid-column: 1 / -1; }
   .snow-block .pay-form > .pay-label { grid-column: 1; grid-row: 2; }
   .snow-block .pay-form > button[type='submit'] { grid-column: 2; grid-row: 2; align-self: end; padding-inline: 22px; }
+  /* раскрыто: примечание платёжки — у низа карточки */
+  .snow-block.expanded .pay-form { grid-template-rows: auto auto auto auto 1fr; }
+  .snow-block.expanded .pay-form > p.muted { grid-row: 5; align-self: end; font-size: 13px; }
+  /* «Сегодня…» и «Убрать последнюю» в одну строку: платёжка не выше соседних карточек */
+  .snow-block.expanded .pay-row { flex-wrap: nowrap; }
+  .snow-block.expanded .pay-today { flex: 1 1 0; min-width: 0; }
   /* раскрытый блок выходит из колонки страницы: по ширине поляны, а она — по высоте окна; карточки сверху вровень с ней */
   .snow-block.expanded {
     --open-w: min(calc(100vw - 48px), calc((100vh - 92px) * 16 / 9 + 27px));

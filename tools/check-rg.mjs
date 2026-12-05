@@ -469,10 +469,55 @@ await scenario('раскладка на ноутбуке: миниатюра в�
   const g = await boxOf('[data-snow-glade]');
   check(Math.max(...cards.map((c) => c.height)) - Math.min(...cards.map((c) => c.height)) < 2, `карточки разной высоты: ${cards.map((c) => Math.round(c.height)).join(', ')}`);
   check(Math.abs(cards[0].x - g.x) < 2 && Math.abs(cards[2].x + cards[2].width - (g.x + g.width)) < 2, `карточки не вровень с поляной: ${JSON.stringify({ first: cards[0].x, last: cards[2].x + cards[2].width, glade: [g.x, g.x + g.width] })}`);
+  // карточки заполнены: последняя строка каждой — у её низа, без пустоты под текстом
+  const gaps = await page.evaluate(() => ['[data-tree-card]', '[data-snow-card]', '[data-pay-form]'].map((sel) => {
+    const card = document.querySelector(sel);
+    const last = [...card.children].filter((c) => c.getBoundingClientRect().height > 0).at(-1);
+    return Math.round(card.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom);
+  }));
+  check(gaps.every((d) => d <= 20), `пустота под текстом карточек: ${gaps.join(', ')} px`);
+  // и посередине тоже: платёжка не раздувает ряд — между строками карточки нет дыры
+  const holes = await page.evaluate(() => ['[data-tree-card]', '[data-snow-card]', '[data-pay-form]'].map((sel) => {
+    const kids = [...document.querySelector(sel).children].map((c) => c.getBoundingClientRect()).filter((r) => r.height > 0).sort((a, b) => a.top - b.top);
+    return Math.round(Math.max(0, ...kids.slice(1).map((r, i) => r.top - kids[i].bottom)));
+  }));
+  check(holes.every((d) => d <= 72), `дыра между строками карточек: ${holes.join(', ')} px`);
   await page.click('[data-glade-collapse]');
   await page.waitForSelector(EXPANDED, { state: 'detached' });
   check((await page.evaluate(() => scrollY)) === 60, `после «Свернуть» прокрутка ${await page.evaluate(() => scrollY)}, была 60`);
   if (OUT) await page.screenshot({ path: `${OUT}/rg-ноутбук-раскладка.png` });
+});
+
+await scenario('таблички «снежные»: своя золотая, у остальных — белая со снежинками, шрифт Marmelad', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  const mini = await page.evaluate(() => [...document.querySelectorAll('[data-glade-mini] .plate')].map((el) => {
+    const cs = getComputedStyle(el);
+    return { own: el.classList.contains('own'), font: cs.fontFamily, bg: cs.backgroundImage, flake: getComputedStyle(el, '::before').content };
+  }));
+  check(mini.length === 6 && mini.every((m) => /Marmelad/.test(m.font) && /gradient/.test(m.bg) && /❄/.test(m.flake)), `миниатюра: таблички не снежные ${JSON.stringify(mini[0])}`);
+  await expand(page);
+  await page.waitForSelector('[data-snow-glade] canvas', { timeout: 30000 });
+  await page.waitForTimeout(1200);
+  // цвет таблички — по пикселю холста её картинки слева от снежинки
+  const colors = () => page.evaluate(() => Object.fromEntries(Object.entries(window.__glade.spots).map(([g, p]) => {
+    const img = p.plate.texture.getSourceImage();
+    const d = img.getContext('2d').getImageData(Math.round(img.width * 0.04) + 3, Math.round(img.height * 0.4), 1, 1).data;
+    return [g, [d[0], d[1], d[2]]];
+  })));
+  const c = await colors();
+  const snowy = ([r, g, b]) => r > 200 && g > 210 && b > 225;
+  const gold = ([r, g, b]) => r > 220 && g > 150 && b < 140;
+  check(gold(c['СР1']), `своя табличка не золотая: ${c['СР1']}`);
+  for (const g of ['СР2', 'СР3', 'СР5', 'СР6', 'СР9']) check(snowy(c[g]), `табличка ${g} не снежная: ${c[g]}`);
+  // смена размера окна: картинки табличек перерисованы, старые не копятся
+  for (const w of [1200, 1366, 1100, 1366]) {
+    await page.setViewportSize({ width: w, height: 768 });
+    await page.waitForTimeout(700);
+  }
+  const keys = await page.evaluate(() => window.__glade.textures.getTextureKeys().filter((k) => k.startsWith('plate-')).length);
+  check(keys === 6, `картинок табличек: ${keys}`);
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-таблички.png` });
 });
 
 await scenario('чанк поляны — только по раскрытию', async ({ check, open }) => {
