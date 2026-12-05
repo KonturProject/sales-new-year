@@ -46,6 +46,8 @@ export function createMiniGlade(o: { onExpand(): void }): {
   el: HTMLElement;
   update(v: GladeView, events: CandyEvent[]): void;
   setActive(on: boolean): void;
+  /** Неделю подвели, а этот браузер финал ещё не видел: значок зовёт развернуть поляну. */
+  setFinalBadge(on: boolean): void;
 } {
   const title = h('p', { class: 'mini-title', 'data-glade-title': '' });
   const expand = h('button', { type: 'button', class: 'mini-expand', 'data-glade-expand': '', onclick: () => o.onExpand() }, '⤢ Развернуть');
@@ -55,7 +57,8 @@ export function createMiniGlade(o: { onExpand(): void }): {
     f.style.top = `${(i * 53 + 7) % 100}%`;
     return f;
   });
-  const el = h('div', { class: 'glade-mini', 'data-glade-mini': '', 'data-ticks': '0' }, ...flakes, title, expand);
+  const badge = h('button', { type: 'button', class: 'mini-final', 'data-final-badge': '', hidden: true, onclick: () => o.onExpand() }, 'Итоги недели! ⤢');
+  const el = h('div', { class: 'glade-mini', 'data-glade-mini': '', 'data-ticks': '0' }, ...flakes, title, expand, badge);
   el.style.backgroundImage = `url(${SNOW_ART.gladeSmall})`;
 
   const slots = {} as Record<GroupCode, Slot>;
@@ -164,6 +167,9 @@ export function createMiniGlade(o: { onExpand(): void }): {
     setActive(on) {
       active = on;
       sync();
+    },
+    setFinalBadge(on) {
+      badge.hidden = !on;
     },
   };
 }

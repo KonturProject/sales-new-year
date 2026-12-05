@@ -4,10 +4,11 @@ import './lead.css';
 import { h } from '@/admin/dom';
 import { api, resolvePollMs, screenKey, serverToday, type Snapshot } from '@/data/api';
 import { createStore } from '@/data/store';
-import { snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
+import { finalKey, pendingFinal, readClosed, snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GladeGame } from '../glade/game';
 import { resultsTable, startedWeeks } from '../results';
-import { gladeView, snowFeed, type GladeView } from '../view';
+import { seenFinals } from '../seen';
+import { finalView, gladeView, snowFeed, type FinalView, type GladeView } from '../view';
 
 /**
  * Страница руководства «Снегурочки»: поляна на весь экран по ключу экрана, без PIN. «📊 Итоги недели» — панель
@@ -34,6 +35,40 @@ async function start(): Promise<void> {
   let game: GladeGame | null = null;
   let prev: SnowFeed | null = null;
   let prevWeek: SnowWeekN | null = null;
+  const seen = seenFinals({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
+  let playing = false;
+
+  /** Финал на поляне; надпись сверху — «Итоги недели N», после — заголовок текущей недели. */
+  function play(f: FinalView, after: () => void): void {
+    if (!game) return;
+    playing = true;
+    title.textContent = f.header;
+    game.playFinal(f, () => {
+      playing = false;
+      if (view) title.textContent = view.header;
+      after();
+    });
+  }
+
+  /** Неувиденный финал — при открытии страницы (замысел 4.3); после него — следующий неувиденный. */
+  function playPending(): void {
+    if (!game || !last || playing) return;
+    const closed = last.snow?.closed ?? {};
+    const w = pendingFinal(closed, seen.keys());
+    const c = w === null ? null : readClosed(closed, w);
+    const f = w === null ? null : finalView(last, w, null);
+    if (w === null || !c || !f) return;
+    seen.add(finalKey(w, c));
+    play(f, playPending);
+  }
+
+  /** «Повторить финал» из «Итогов недели»: панель закрывается, финал играет заново, просмотр не отмечается. */
+  function replay(week: SnowWeekN): void {
+    const f = last && !playing ? finalView(last, week, null) : null;
+    if (!f) return;
+    toggle(false);
+    play(f, () => {});
+  }
 
   function renderPanel(): void {
     if (panel.hidden) return;
@@ -59,6 +94,9 @@ async function start(): Promise<void> {
         h('thead', {}, h('tr', {}, ...['Группа', 'Факт', 'План', '%', 'Конфеты', 'Порог'].map((c) => h('th', {}, c)))),
         h('tbody', {}, ...t.rows.map((r) => h('tr', { 'data-group': r.group }, h('td', {}, r.title), ...cols.map((c) => h('td', { 'data-col': c }, r[c])))))),
       ...(t.leader ? [h('p', { class: 'leader' }, t.leader)] : []),
+      ...(readClosed(last.snow?.closed ?? {}, week) && game
+        ? [h('button', { type: 'button', class: 'replay', 'data-final-replay': '', onclick: () => replay(week) }, 'Повторить финал')]
+        : []),
       h('p', { class: 'muted' }, t.updated));
   }
 
@@ -74,7 +112,7 @@ async function start(): Promise<void> {
   function render(s: Snapshot): void {
     last = s;
     view = gladeView(s, null);
-    title.textContent = view.header;
+    if (!playing) title.textContent = view.header;
     const feed = snowFeed(s, view.week);
     if (view.week !== prevWeek) prev = null;
     const events = view.phase === 'running' ? snowEvents(prev, feed, view.week) : [];
@@ -82,6 +120,7 @@ async function start(): Promise<void> {
     prevWeek = view.week;
     game?.update(view, events);
     renderPanel();
+    playPending();
   }
 
   const store = createStore({
@@ -108,6 +147,8 @@ async function start(): Promise<void> {
     const { createGladeGame } = await import('../glade/game');
     game = await createGladeGame(gladeEl);
     if (view) game.update(view, []);
+    playPending();
+    renderPanel();
   } catch {
     gladeEl.replaceChildren(h('p', { class: 'lead-note' }, 'Поляну не удалось загрузить — обновите страницу'));
   }

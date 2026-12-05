@@ -3,11 +3,12 @@ import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { Currency } from '@/engine/catalog';
 import { formatRub, parseRub, RUB_HINT } from '@/engine/format';
-import { snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
+import { finalKey, pendingFinal, readClosed, snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GroupCode } from '@/engine/types';
 import type { GladeGame } from '@/snow/glade/game';
 import { createMiniGlade } from '@/snow/mini';
-import { gladeView, snowFeed, type GladeView } from '@/snow/view';
+import { seenFinals } from '@/snow/seen';
+import { finalView, gladeView, snowFeed, type GladeView } from '@/snow/view';
 import { paymentState, PAY_MAX_KOP, payKop, snowCard, snowCardText, todayText, treeCard, type PaymentState } from './model';
 
 /** Чем кончилась трата: записана, сервер отказал или связь оборвалась, РГ передумал или идёт другая трата. */
@@ -147,6 +148,29 @@ export function createSnowBlock(o: {
   let loading = false;
   let expanded = false;
   let lastView: GladeView | null = null;
+  let lastSnap: Snapshot | null = null;
+  /** Финалы недель, которые этот браузер уже видел (замысел 4.3: каждый зритель — один раз). */
+  const seen = seenFinals({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
+  let playing = false;
+
+  /** Неувиденный финал — сразу на раскрытой поляне; после него — следующий неувиденный, потом текущая неделя. */
+  function playPending(): void {
+    if (!game || !lastSnap || !expanded || playing) return;
+    const closed = lastSnap.snow?.closed ?? {};
+    const w = pendingFinal(closed, seen.keys());
+    const c = w === null ? null : readClosed(closed, w);
+    const f = w === null ? null : finalView(lastSnap, w, o.group);
+    if (w === null || !c || !f) return;
+    seen.add(finalKey(w, c));
+    mini.setFinalBadge(false);
+    playing = true;
+    gladeTitle.textContent = f.header;
+    game.playFinal(f, () => {
+      playing = false;
+      if (lastView) gladeTitle.textContent = lastView.header;
+      playPending();
+    });
+  }
 
   /** Переключение вида без прыжка страницы: та же прокрутка, те же узлы формы. */
   function keepScroll(change: () => void): void {
@@ -167,6 +191,7 @@ export function createSnowBlock(o: {
     if (game) {
       game.wake();
       if (lastView) game.update(lastView, []);
+      playPending();
       return;
     }
     if (loading) return;
@@ -181,6 +206,7 @@ export function createSnowBlock(o: {
         game = g;
         if (lastView) g.update(lastView, []);
         if (!expanded) g.sleep();
+        else playPending();
       })
       .catch(() => {
         box.replaceChildren(h('p', { class: 'glade-note' }, 'Поляну не удалось загрузить — обновите страницу'));
@@ -246,9 +272,14 @@ export function createSnowBlock(o: {
       prev = feed;
       prevWeek = view.week;
       lastView = view;
-      gladeTitle.textContent = view.header;
+      lastSnap = s;
+      if (!playing) gladeTitle.textContent = view.header;
       mini.update(view, expanded ? [] : events);
-      if (game && expanded) game.update(view, events);
+      mini.setFinalBadge(!playing && pendingFinal(s.snow?.closed ?? {}, seen.keys()) !== null);
+      if (game && expanded) {
+        game.update(view, events);
+        playPending();
+      }
     },
   };
 }

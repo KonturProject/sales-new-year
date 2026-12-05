@@ -909,3 +909,5 @@ button.danger {
     overflow-x: visible;
   }
 }
+.snow-weeks { margin-top: 18px; }
+.snow-weeks .snow-week { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; border-bottom: 1px solid #ffffff1a; }

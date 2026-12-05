@@ -1,10 +1,10 @@
-import { screenKey, type Snapshot } from '@/data/api';
+import { screenKey, serverToday, type Snapshot } from '@/data/api';
 import { SNOW_WEEKS } from '@/engine/config';
 import { formatRub } from '@/engine/format';
-import { candies, type WeekKey } from '@/engine/snow';
+import { candies, closedResult, readClosed, type WeekKey } from '@/engine/snow';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
 import type { AdminCtx } from './ctx';
-import { errorText, h } from './dom';
+import { ask, errorText, h } from './dom';
 import { snowBody, snowCells, snowFacts, WEEK_KEYS, type SnowCells } from './snow';
 import { leadLink } from './screen';
 import { THEME } from './theme';
@@ -81,6 +81,50 @@ export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
     }
   };
 
+  // итоги недель: состояние и «Подвести / Переподвести неделю» (после её воскресенья)
+  const weeksBox = h('section', { class: 'snow-weeks', 'data-snow-weeks': '' });
+  const weeksAlert = h('p', { role: 'alert', class: 'bad' });
+  const winnersText = (w: (typeof SNOW_WEEKS)[number]['n']) => {
+    const c = readClosed(snapshot.snow?.closed ?? {}, w);
+    if (!c) return '';
+    const ws = closedResult(c).winners.map((g) => `${g} · ${THEME[g].species}`);
+    return ws.length ? `победител${ws.length > 1 ? 'и' : 'ь'} ${ws.join(', ')}` : 'порог не взял никто';
+  };
+  const paintWeeks = () => {
+    const today = serverToday(snapshot);
+    weeksBox.replaceChildren(
+      h('h3', {}, 'Итоги недель'),
+      h('p', { class: 'muted' }, 'Неделю подводит сервер, когда загружен файл оплат за её воскресенье. Кнопка — если файла нет или итог надо пересчитать: зрители увидят финал снова.'),
+      ...SNOW_WEEKS.map((wk) => {
+        const key = String(wk.n) as WeekKey;
+        const c = readClosed(snapshot.snow?.closed ?? {}, wk.n);
+        const state = c ? `подведена ${c.at.slice(8, 10)}.${c.at.slice(5, 7)} ${c.at.slice(11, 16)}, ${winnersText(wk.n)}`
+          : today < wk.from ? 'ещё не началась' : today <= wk.to ? 'идёт' : 'ждёт файла за воскресенье';
+        const btn = today > wk.to
+          ? [h('button', { type: 'button', 'data-close-week': key, onclick: () => void closeWeek(wk.n, c !== null) }, c ? 'Переподвести неделю' : 'Подвести неделю')]
+          : [];
+        return h('div', { class: 'snow-week', 'data-snow-week': key }, h('b', {}, `Неделя ${wk.n} · ${short(wk.from)}–${short(wk.to)}`), h('span', { 'data-week-state': key }, state), ...btn);
+      }),
+      weeksAlert,
+    );
+  };
+  const closeWeek = async (n: number, again: boolean) => {
+    weeksAlert.textContent = '';
+    const yes = await ask(
+      again ? `Переподвести неделю ${n} по текущим данным? Прежний итог заменится, и зрители увидят финал снова.` : `Подвести неделю ${n} по текущим данным? Зрители увидят финал недели.`,
+      again ? 'Переподвести' : 'Подвести',
+    );
+    if (!yes) return;
+    try {
+      await ctx.session.call('closeWeek', { week: String(n) });
+      snapshot = await ctx.snapshot();
+      paintWeeks();
+    } catch (e) {
+      weeksAlert.textContent = errorText(e);
+    }
+  };
+  paintWeeks();
+
   // ссылка для руководства: только по нажатию, в поле для копирования (как ссылка экрана во вкладке «Экран»)
   const leadBox = h('div', { class: 'screen-link', 'data-lead-link': true });
   const leadAlert = h('p', { role: 'alert' });
@@ -128,5 +172,5 @@ export async function snowTab(ctx: AdminCtx): Promise<HTMLElement> {
     status,
     alert,
   );
-  return h('div', {}, form, lead);
+  return h('div', {}, form, weeksBox, lead);
 }
