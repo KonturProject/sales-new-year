@@ -978,7 +978,13 @@ await scenario('танец: своя платёжка — начало, сере
       r.dy = Math.max(r.dy, Math.abs(m.y - r.y0));
     }, 50);
   });
+  if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-общий-план.png` });
   await payFor(page, '280000');
+  if (OUT) {
+    await page.waitForFunction(() => window.__dance.seq.includes('loop'), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-танец.png` });
+  }
   await page.waitForFunction(() => window.__dance.seq.includes('outro'), null, { timeout: 40000 }).catch(() => {});
   await settled(page).catch(() => {});
   await page.waitForTimeout(400);
@@ -1071,6 +1077,7 @@ await scenario('звук: включили посреди крупного пл�
   await waitTrue(page, () => window.__snowAudio?.playing, null, 10000);
   const p = await page.evaluate(() => window.__snowAudio?.playing ?? null);
   check(p?.group === 'СР1' && p.offset > 0.5, `песня вступила: ${JSON.stringify(p)}`);
+  if (OUT) await page.locator('.glade-wrap').screenshot({ path: `${OUT}/rg-поляна-звук-авторы.png` });
 });
 
 await scenario('звук: вкладку скрыли посреди крупного плана — тишина, очередь пуста, по возвращении zoom 1', async ({ mock, check, open }) => {
@@ -1156,6 +1163,10 @@ await scenario('свёрнуто: зов на миниатюре 10 с, нажа
   const shown = await waitTrue(page, () => !!document.querySelector('[data-glade-call]:not([hidden])'), null, 10000);
   check(shown, 'зова на миниатюре нет');
   if (shown) check(flat(await page.textContent('[data-glade-call]')) === 'Ваша Снегурочка пляшет — ⤢ посмотреть', `зов: «${flat(await page.textContent('[data-glade-call]'))}»`);
+  if (OUT && shown) {
+    await page.waitForTimeout(3800);
+    await page.locator('[data-snow-block]').screenshot({ path: `${OUT}/rg-зов.png` });
+  }
   await page.waitForTimeout(11000);
   check(await page.locator('[data-glade-call]:not([hidden])').count() === 0, 'зов висит дольше 10 с');
   await payFor(page, '20000');

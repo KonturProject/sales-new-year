@@ -1,5 +1,8 @@
 /* кнопка звука поляны и строка авторов музыки (спека части 4, раздел 8) */
 .sound-btn { font: inherit; font-weight: 800; font-size: 14px; padding: 6px 12px; border-radius: 999px; border: 1px solid #c9d6f5; background: #fff; color: #24306e; cursor: pointer; white-space: nowrap; }
 .sound-btn[data-sound='on'] { background: #ffe27a; border-color: #f0b13d; color: #3a2208; }
+/* наведение: общие правила страниц (button:hover) не должны делать кнопку тёмной под тёмным текстом */
+.sound-btn:hover:not(:disabled) { background: #eef3ff; }
+.sound-btn[data-sound='on']:hover:not(:disabled) { background: #ffd95a; }
 .sound-btn:focus-visible { outline: 3px solid #6f86d6; outline-offset: 2px; }
 .music-credits { margin: 6px 2px 0; font-size: 11px; line-height: 1.35; color: #6b7393; }
