@@ -2,7 +2,8 @@
 // (а) миниатюра SOAK_MIN минут (по умолчанию 10, перед выпуском — 30): узлы DOM и память JS растут ≤ 5 %;
 // (б) 20 раз «Развернуть/Свернуть» — один canvas; раскрыто — ≤ 31 к/с, при процессоре ×4 — ≥ 25;
 // (в) вкладка в фоне — ≤ 2 к/с; (г) раскрыто и идёт падение: ввод в поле суммы — до отрисовки < 100 мс;
-// (д) после финала недели все шесть групп падают с нуля разом: тел ≤ 40, при процессоре ×4 — ≥ 25 к/с, ввод < 100 мс.
+// (д) после финала недели все шесть групп падают с нуля разом: тел ≤ 40, при процессоре ×4 — ≥ 25 к/с, ввод < 100 мс;
+// (е) шесть чужих платёжек — очередь крупных планов: при процессоре ×4 — ≥ 25 к/с, тел ≤ 40, ввод < 100 мс; без звука и со звуком.
 // Запуск: npm run perf:snow (SOAK_MIN=0 — без прогона).
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
@@ -19,7 +20,7 @@ if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте
 const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
 const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05, bodies: 40 };
 const root = fileURLToPath(new URL('..', import.meta.url));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg' };
 const failures = [];
 const check = (ok, m) => { if (!ok) failures.push(m); };
 
@@ -44,12 +45,12 @@ const fps = (page, ms) => page.evaluate((t) => new Promise((done) => {
   setTimeout(() => done(((window.__glade.frames - f0) * 1000) / t), t);
 }), ms);
 
-async function openCabinet(m = mock) {
+async function openCabinet(m = mock, query = '') {
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}rg.html?backend=${encodeURIComponent(m.url)}`, { waitUntil: 'load' });
+  await page.goto(`${base}rg.html?backend=${encodeURIComponent(m.url)}${query}`, { waitUntil: 'load' });
   await page.selectOption('select', 'СР1');
   await page.fill('input[type=password]', m.groupPins['СР1']);
   await page.click('button[type=submit]');
@@ -160,6 +161,50 @@ try {
       check(lag < BUDGET.inputMs, `ввод после финала: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);
       check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
       await page.context().close();
+    } finally {
+      await m.close();
+    }
+  }
+
+  {
+    // (е) шесть чужих платёжек: крупные планы по очереди; без звука и со звуком (нажата «Звук»)
+    const m = await startMockBackend({ port: 0, demo: 'middle' });
+    try {
+      for (const withSound of [false, true]) {
+        const { page, errors } = await openCabinet(m, '&pollMs=1000');
+        await expand(page);
+        await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.zoom === '1.00', null, { timeout: 30_000 });
+        if (withSound) await page.click('[data-glade-head] [data-sound]');
+        for (const [i, g] of ['СР2', 'СР3', 'СР5', 'СР6', 'СР9', 'СР2'].entries()) {
+          const r = m.backend.post({ action: 'addPayment', group: g, groupPin: m.groupPins[g], delta: 1, amount: 20_000_000, ref: `perf-snow-e-${withSound}-${i}` });
+          if (!r.ok) throw new Error(`addPayment ${g}: ${JSON.stringify(r)}`);
+        }
+        await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.dataset.closeup ?? '') !== '', null, { timeout: 30_000 });
+        const queued = await page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.queue ?? '');
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        let peak = 0;
+        const shots = new Set();
+        const watch = setInterval(() => void page.evaluate(() => [Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0), document.querySelector('[data-snow-glade]')?.dataset.closeup ?? '']).then(([b, c]) => {
+          peak = Math.max(peak, b);
+          if (c) shots.add(c);
+        }, () => {}), 100);
+        await page.waitForTimeout(800);
+        const f = await fps(page, 4000);
+        clearInterval(watch);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        const lag = await inputLag(page);
+        const audio = await page.evaluate(() => window.__snowAudio ?? null);
+        const tag = withSound ? 'со звуком' : 'без звука';
+        console.log(`крупные планы ${tag}: очередь ${queued}, планы ${[...shots].join(',')}, ${f.toFixed(1)} к/с при процессоре ×4, тел до ${peak}, ввод до ${lag.toFixed(0)} мс${withSound ? `, звук: ${audio?.state}, скачано ${audio?.fetched.length}` : ''}`);
+        check(queued.split(',').filter(Boolean).length >= 3, `${tag}: в очереди ${queued}`);
+        check(f >= BUDGET.slowFps, `крупные планы ${tag}, процессор ×4: ${f.toFixed(1)} к/с (< ${BUDGET.slowFps})`);
+        check(peak > 0 && peak <= BUDGET.bodies, `крупные планы ${tag}: тел ${peak}`);
+        check(lag < BUDGET.inputMs, `ввод во время крупных планов ${tag}: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);
+        if (withSound) check(audio?.created === true && audio.fetched.length > 0, `звук не включился: ${JSON.stringify(audio)}`);
+        check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+        await page.context().close();
+      }
     } finally {
       await m.close();
     }
