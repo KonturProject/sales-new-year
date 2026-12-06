@@ -130,6 +130,8 @@ const DIALOG_GAP_MS = 300;
 const QUIET_MIN_MS = 180_000;
 const QUIET_MAX_MS = 300_000;
 const LEVELS = [[90, 'near'], [100, 'plan'], [150, 'over']] as const;
+/** Место над головой под облачко в две строки с хвостиком — в сотых ширины кадра. */
+const BUBBLE_ROOM = 7;
 
 const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const shuffled = <T>(a: readonly T[]): T[] => {
@@ -190,6 +192,10 @@ export class GladeScene extends Phaser.Scene {
   private recent: number[] = [];
   /** Время сцены последней реплики начисления. */
   private lastCharge = -Infinity;
+  /** Прежнее значение `lastCharge` и крупный план, в котором его сдвинули: если своя платёжка обрывает этот чужой
+   * крупный план, его реплика не считается — у своей будет своя. */
+  private chargePrev = -Infinity;
+  private chargeShot: ShotRun | null = null;
   /** Пороги 90 / 100 / 150 %, уже прозвучавшие: `неделя:группа:порог`. */
   private reached = new Set<string>();
   /** Для проверок: тишина через столько мс вместо случайных 3–5 минут. */
@@ -379,7 +385,13 @@ export class GladeScene extends Phaser.Scene {
       if (to === null || to <= e.from) continue;
       const r = enqueue(q, { ...e, to }, own);
       q = r.q;
-      if (r.hurry && this.shot) this.shot.hurryBy ??= this.time.now + HURRY_MAX * HURRY_MS;
+      if (r.hurry && this.shot) {
+        this.shot.hurryBy ??= this.time.now + HURRY_MAX * HURRY_MS;
+        if (this.chargeShot === this.shot) {
+          this.lastCharge = this.chargePrev;
+          this.chargeShot = null;
+        }
+      }
     }
     q = syncWaiting(q, candies).q;
     this.closeups = q;
@@ -504,7 +516,8 @@ export class GladeScene extends Phaser.Scene {
       const cur = this.closeups.current;
       if (!cur || cur.group !== s.group) return this.shotDone();
       this.shotFall(p, cur.from, cur.to);
-      this.speakShot(s.group, cur.from, cur.to);
+      // своя платёжка уже ждёт: этот крупный план досыпается быстро и без реплики
+      if (run.hurryBy === null) this.speakShot(s.group, cur.from, cur.to);
       if (run.hurryBy !== null) this.hurryShot();
     });
     this.publish();
@@ -1052,9 +1065,9 @@ export class GladeScene extends Phaser.Scene {
     return { group: g, own: !!gv?.own, candies: gv?.candies ?? null };
   }
 
-  /** Поляна свободна и на виду: нет финала, крупного плана, очереди, падений, облачка и диалога. */
+  /** Неделя идёт, поляна свободна и на виду: нет финала, крупного плана, очереди, падений, облачка и диалога. */
   private freeGlade(): boolean {
-    return this.ready && !!this.view && !this.final && !this.shot && !this.closeups.waiting.length && !this.holdQueue && !this.bubble
+    return this.ready && this.view?.phase === 'running' && !this.final && !this.shot && !this.closeups.waiting.length && !this.holdQueue && !this.bubble
       && !this.dialog && this.inView && this.game.loop.running && document.visibilityState === 'visible' && GROUPS.every((g) => !this.spots[g].fall);
   }
 
@@ -1112,7 +1125,7 @@ export class GladeScene extends Phaser.Scene {
     const role: LineRole = who === g ? 'self' : 'neighbor';
     const line = pickLine('charge', role, this.factsOf(who), this.recent, Math.random);
     if (!line) return;
-    this.lastCharge = this.time.now;
+    this.charged();
     this.say(who, line);
   }
 
@@ -1124,17 +1137,34 @@ export class GladeScene extends Phaser.Scene {
     for (const [t, k] of LEVELS) if (t <= to) this.reached.add(`${week}:${g}:${k}`);
     const line = pickLine(kind, 'self', this.factsOf(g), this.recent, Math.random);
     if (!line) return false;
-    this.lastCharge = this.time.now;
+    this.charged();
     this.say(g, line);
     return true;
   }
 
-  /** Соседки в кадре крупного плана группы, которые не падают и не танцуют. */
+  /** Прозвучала реплика начисления или порога: следующая — не раньше чем через 20 с. */
+  private charged(): void {
+    this.chargePrev = this.lastCharge;
+    this.chargeShot = this.shot;
+    this.lastCharge = this.time.now;
+  }
+
+  /** Острие хвостика: чуть выше макушки группы `g` на её месте (`x` — где она сейчас). */
+  private headOf(g: GroupCode, x = GLADE_SPOTS[g].x * this.scale.width / 100): { x: number; y: number } {
+    const y = GLADE_SPOTS[g].y;
+    return { x, y: y * this.scale.height / 100 - figureHeight(y, false) * this.cqw - 0.3 * this.cqw };
+  }
+
+  /** Соседки в кадре крупного плана группы — целиком, с местом под облачко над головой; не падают и не танцуют. */
   private inFrameOf(g: GroupCode): GroupCode[] {
     const { width: W, height: H } = this.scale;
     const center = this.shotCenter(g);
-    return GROUPS.filter((n) => n !== g && !this.spots[n].fall && !this.spots[n].dance
-      && inFrame(center, W, H, CLOSEUP_ZOOM, { x: GLADE_SPOTS[n].x * W / 100, y: GLADE_SPOTS[n].y * H / 100 }));
+    return GROUPS.filter((n) => {
+      if (n === g || this.spots[n].fall || this.spots[n].dance) return false;
+      const head = this.headOf(n);
+      return inFrame(center, W, H, CLOSEUP_ZOOM, { x: head.x, y: GLADE_SPOTS[n].y * H / 100 })
+        && inFrame(center, W, H, CLOSEUP_ZOOM, { x: head.x, y: head.y - BUBBLE_ROOM * this.cqw });
+    });
   }
 
   /** Облачко с репликой над головой говорящей; прежнее облачко уходит. */
@@ -1169,6 +1199,7 @@ export class GladeScene extends Phaser.Scene {
     b.text.destroy();
     this.host.dataset.line = '';
     this.host.dataset.lineBox = '';
+    this.host.dataset.lineHead = '';
   }
 
   /** Облачко и остаток диалога убраны (крупный план, финал, свернули, вкладка скрыта). */
@@ -1179,42 +1210,38 @@ export class GladeScene extends Phaser.Scene {
   }
 
   /**
-   * Облачко над головой говорящей, размером как на общем плане при любом приближении (масштаб 1/zoom), целиком в
-   * видимом кадре камеры с отступом в сотую ширины; не влезает сверху — опускается, хвостик тянется к голове.
+   * Облачко над головой говорящей. Живёт в мире поляны и приближается вместе с ним (спека части 4, раздел 6);
+   * целиком в видимом кадре камеры с отступом в сотую ширины; не влезает сверху — опускается, хвостик тянется к голове.
    */
   private placeBubble(): void {
     const b = this.bubble;
     if (!b) return;
-    const cam = this.cameras.main;
-    const v = cam.worldView;
-    const k = 1 / cam.zoom;
-    const c = this.cqw * k;
-    const spot = GLADE_SPOTS[b.g];
-    const ax = this.spots[b.g].mascot.x;
-    const ay = spot.y * this.scale.height / 100 - figureHeight(spot.y, false) * this.cqw - 0.3 * this.cqw;
-    b.text.setScale(k);
+    const v = this.cameras.main.worldView;
+    const c = this.cqw;
+    const { x: ax, y: ay } = this.headOf(b.g, this.spots[b.g].mascot.x);
     const w = b.text.displayWidth + 1.8 * c;
     const h = b.text.displayHeight + 1.1 * c;
     const m = c;
     const x = clampTo(ax - w / 2, v.x + m, v.x + v.width - m - w);
     const y = clampTo(ay - 1.2 * c - h, v.y + m, v.y + v.height - m - h);
-    const sig = [x, y, w, h, ax, ay, k].map((n) => n.toFixed(1)).join(',');
+    const sig = [x, y, w, h, ax, ay].map((n) => n.toFixed(1)).join(',');
     if (sig === b.sig) return;
     b.sig = sig;
     const r = Math.min(h / 2, 0.9 * c);
     const half = 0.7 * c;
     const tx = clampTo(ax, x + r + half, x + w - r - half);
     const g = b.gfx.clear();
-    g.lineStyle(2 * k, 0xc9d6f5, 1).fillStyle(0xffffff, 1);
+    g.lineStyle(2, 0xc9d6f5, 1).fillStyle(0xffffff, 1);
     const tail = ay > y + h + c * 0.3;
     if (tail) {
-      g.fillTriangle(tx - half, y + h - k, tx + half, y + h - k, ax, ay);
-      g.strokeTriangle(tx - half, y + h - k, tx + half, y + h - k, ax, ay);
+      g.fillTriangle(tx - half, y + h - 1, tx + half, y + h - 1, ax, ay);
+      g.strokeTriangle(tx - half, y + h - 1, tx + half, y + h - 1, ax, ay);
     }
     g.fillRoundedRect(x, y, w, h, r).strokeRoundedRect(x, y, w, h, r);
-    if (tail) g.fillRect(tx - half + 2 * k, y + h - 2 * k, 2 * half - 4 * k, 3 * k);
+    if (tail) g.fillRect(tx - half + 2, y + h - 2, 2 * half - 4, 3);
     b.text.setPosition(x + w / 2, y + h / 2);
     this.host.dataset.lineBox = [x, y, w, h].map((n) => n.toFixed(1)).join(',');
+    this.host.dataset.lineHead = [ax, ay].map((n) => n.toFixed(1)).join(',');
   }
 
   private bodies(): number {

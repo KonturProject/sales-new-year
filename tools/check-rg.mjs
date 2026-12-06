@@ -1266,7 +1266,7 @@ function recordLines(page) {
       const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
       const t = Math.round(performance.now() - t0);
       if (d.line) {
-        rec.frames.push({ t, line: d.line, box: d.lineBox, cam: d.cam, zoom: Number(d.zoom), closeup: d.closeup ?? '', final: d.final ?? '' });
+        rec.frames.push({ t, line: d.line, box: d.lineBox, head: d.lineHead, cam: d.cam, zoom: Number(d.zoom), closeup: d.closeup ?? '', final: d.final ?? '' });
         if (rec.said.at(-1)?.line !== d.line) rec.said.push({ t, line: d.line, closeup: d.closeup ?? '', zoom: Number(d.zoom) });
       } else if (rec.said.length && rec.said.at(-1).line !== '') rec.said.push({ t, line: '' });
       requestAnimationFrame(tick);
@@ -1282,6 +1282,18 @@ function boxInside(f) {
   const [x, y, w, h] = f.box.split(',').map(Number);
   const [vx, vy, vw, vh] = f.cam.split(',').map(Number);
   return x >= vx - 1 && y >= vy - 1 && x + w <= vx + vw + 1 && y + h <= vy + vh + 1;
+}
+/** Голова говорящей в кадре, облачко над ней (хвостик к голове). */
+function headUnder(f) {
+  const [, y, , h] = f.box.split(',').map(Number);
+  const [ax, ay] = f.head.split(',').map(Number);
+  const [vx, vy, vw, vh] = f.cam.split(',').map(Number);
+  return ax >= vx && ax <= vx + vw && ay >= vy && ay <= vy + vh && y + h <= ay + 1;
+}
+/** Диалог дня уже был сегодня (дата сервера мока): реплики — только по своим поводам. */
+async function skipGreet(page, mock) {
+  const day = (await snapshotOf(mock)).serverNow.slice(0, 10);
+  await page.evaluate((d) => localStorage.setItem('snowGreet', d), day);
 }
 
 await scenario('реплика: своя платёжка — облачко в начале крупного плана, целиком в кадре', async ({ check, open }) => {
@@ -1302,6 +1314,9 @@ await scenario('реплика: своя платёжка — облачко в 
     const zoomed = r.frames.filter((f) => f.zoom >= 1.79 && f.closeup === 'СР1');
     const out = zoomed.filter((f) => !boxInside(f));
     check(zoomed.length > 10 && out.length === 0, `облачко вне кадра в ${out.length} из ${zoomed.length} кадров: ${JSON.stringify(out[0] ?? null)}`);
+    // облачко живёт в мире поляны и приближается вместе с ним (спека части 4, раздел 6)
+    const small = zoomed.filter((f) => Number(f.box.split(',')[3]) < 2.5 * Number(f.cam.split(',')[4]) / 100);
+    check(zoomed.length > 0 && small.length === 0, `облачко в крупном плане не приближено: высота ${zoomed[0]?.box.split(',')[3]} при сотой ширины ${Number(zoomed[0]?.cam.split(',')[4]) / 100}`);
   }
 });
 
@@ -1329,8 +1344,10 @@ await scenario('реплика: платёжка через 150 % — перев
   check(!again.some((id) => lineIds(['over', 'plan', 'near']).has(id)), `порог прозвучал второй раз за неделю: ${again.join(', ')}`);
 });
 
-await scenario('реплика: тишина — одна реплика на общем плане', async ({ check, open }) => {
-  const page = await openGlade(open);
+await scenario('реплика: тишина — одна реплика на общем плане', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await skipGreet(page, mock);
+  await expand(page);
   await settled(page).catch(() => {});
   await recordLines(page);
   await page.evaluate(() => { window.__glade.quietMs = 1500; });
@@ -1342,25 +1359,83 @@ await scenario('реплика: тишина — одна реплика на о
   for (const s of r) {
     check(s.closeup === '' && s.zoom === 1, `реплика тишины не на общем плане: ${JSON.stringify(s)}`);
     const { g, id } = lineOf(s);
-    check(quiet.has(id) || lineIds(['greet']).has(id), `не реплика тишины: № ${id}`);
+    check(quiet.has(id), `не реплика тишины: № ${id}`);
     const l = LINES[id - 1];
     check(!l.group || l.group === g, `реплика № ${id} в характере ${l.group} — у ${g}`);
   }
 });
 
-await scenario('реплика: «Свернуть» посреди облачка — после раскрытия облачка нет', async ({ check, open }) => {
-  const page = await openGlade(open);
-  await settled(page).catch(() => {});
-  await page.evaluate(() => { window.__glade.quietMs = 1000; });
-  const got = await waitTrue(page, () => !!document.querySelector('[data-snow-glade]')?.dataset.line, null, 6000);
-  check(got, 'облачка не дождались');
+await scenario('реплика: «Свернуть» посреди диалога дня — после раскрытия ни облачка, ни остатка диалога', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await expand(page);
+  const got = await waitTrue(page, () => !!document.querySelector('[data-snow-glade]')?.dataset.line, null, 15000);
+  check(got, 'диалога дня не дождались');
   await page.click('[data-glade-collapse]');
   await page.waitForTimeout(800);
   await expand(page);
   await page.waitForTimeout(400);
   const line = await page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.line ?? null);
   check(line === '', `после «Свернуть» и «Развернуть» облачко: «${line}»`);
+  // свёрнутая сцена спит: облачко гасится при раскрытии, запись — после него
+  await recordLines(page);
+  await page.waitForTimeout(4500);
+  const later = spoken(await linesRec(page));
+  check(later.length === 0, `остаток диалога после раскрытия: ${later.map((x) => x.line).join(', ')}`);
 });
+
+await scenario('реплика: соседка говорит, только когда её голова и облачко в кадре крупного плана (ТВ, платёжка СР6)', async ({ mock, check, open }) => {
+  const page = await open('СР1', { width: 1920, height: 1080 }, '&pollMs=1000');
+  await skipGreet(page, mock);
+  await expand(page);
+  await settled(page).catch(() => {});
+  // случайность — всегда «соседка, первая по порядку групп»
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await recordLines(page);
+  otherPay(mock, 'СР6', 5_000_000);
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР6'), null, 15000);
+  check(got, 'в крупном плане СР6 нет облачка');
+  await waitTrue(page, () => !document.querySelector('[data-snow-glade]')?.dataset.line, null, 5000);
+  const r = await linesRec(page);
+  const zoomed = r.frames.filter((f) => f.zoom >= 1.79 && f.closeup === 'СР6');
+  const bad = zoomed.filter((f) => !headUnder(f));
+  check(zoomed.length > 10 && bad.length === 0, `говорящая без головы в кадре или облачко не над ней: ${bad.length} из ${zoomed.length}: ${JSON.stringify(bad[0] ?? null)}`);
+});
+
+await scenario('реплика: своя платёжка во время чужого крупного плана — у своей своя реплика', async ({ mock, check, open }) => {
+  const page = await open('СР1', LAPTOP, '&pollMs=1000');
+  await skipGreet(page, mock);
+  await expand(page);
+  await settled(page).catch(() => {});
+  await recordLines(page);
+  otherPay(mock, 'СР2', 20_000_000);
+  const foreign = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР2'), null, 15000);
+  check(foreign, 'в чужом крупном плане нет реплики');
+  await payFor(page, '20000');
+  const own = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 15000);
+  check(own, `в своём крупном плане реплики нет: ${JSON.stringify((await linesRec(page)).said)}`);
+});
+
+await scenario('реплика: неделя ждёт итогов — ни диалога, ни тишины; итоги подвели — после финала диалог', async ({ mock, check, open }) => {
+  mock.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - mock.backend.now());
+  const page = await open('СР1', LAPTOP, '&pollMs=1000');
+  await recordLines(page);
+  await expand(page);
+  await page.waitForFunction(() => window.__glade?.view?.phase === 'awaiting', null, { timeout: 30000 });
+  await page.evaluate(() => { window.__glade.quietMs = 1000; });
+  await page.waitForTimeout(6000);
+  const early = spoken(await linesRec(page));
+  check(early.length === 0, `пока неделя ждёт итогов — реплики: ${early.map((x) => x.line).join(', ')}`);
+  await page.evaluate(() => { window.__glade.quietMs = null; });
+  const closed = mock.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
+  check(closed.ok, `closeWeek: ${JSON.stringify(closed)}`);
+  await waitFinal(page, 'award');
+  await waitFinal(page, '', 30000);
+  await recordLines(page);
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line), null, 20000);
+  check(got, 'после итогов диалога дня нет');
+  await page.waitForTimeout(12000);
+  checkDialog(check, spoken(await linesRec(page)), 'после итогов');
+}, { realClock: false });
 
 /** Диалог дня из записи: 2–3 реплики разных Снегурочек, первая «начинает», остальные «отвечают». */
 function checkDialog(check, said, where) {
