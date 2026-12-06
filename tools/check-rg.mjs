@@ -1327,6 +1327,7 @@ await scenario('реплика: платёжка через 150 % — перев
   await recordLines(page);
   await payFor(page, '9000000');
   const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 15000);
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-реплика-150.png` }));
   const k1 = await cardCandies(page);
   check(k1 >= 150, `после платёжки у СР1 ${k1} конфет — не 150`);
   const first = spoken(await linesRec(page)).find((s) => s.closeup === 'СР1');
@@ -1413,6 +1414,30 @@ await scenario('реплика: своя платёжка во время чуж
   await payFor(page, '20000');
   const own = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 15000);
   check(own, `в своём крупном плане реплики нет: ${JSON.stringify((await linesRec(page)).said)}`);
+});
+
+await scenario('реплика: телефон — облачко в кадре и над головой на общем и крупном плане', async ({ mock, check, open }) => {
+  const page = await open('СР1', PHONE);
+  await skipGreet(page, mock);
+  await expand(page);
+  await settled(page).catch(() => {});
+  await recordLines(page);
+  await page.evaluate(() => { window.__glade.quietMs = 1000; });
+  const quiet = await waitTrue(page, () => window.__lines.said.some((s) => s.line), null, 6000);
+  check(quiet, 'тишина на телефоне — облачка нет');
+  if (OUT && quiet) await page.waitForTimeout(600).then(() => page.screenshot({ path: `${OUT}/rg-телефон-реплика.png` }));
+  await page.evaluate(() => { window.__glade.quietMs = null; });
+  await waitTrue(page, () => !document.querySelector('[data-snow-glade]')?.dataset.line, null, 5000);
+  await payFor(page, '20000');
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 15000);
+  check(got, 'в крупном плане на телефоне нет облачка');
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.screenshot({ path: `${OUT}/rg-телефон-реплика-крупный-план.png` }));
+  await waitTrue(page, () => !document.querySelector('[data-snow-glade]')?.dataset.line, null, 5000);
+  const r = await linesRec(page);
+  const out = r.frames.filter((f) => (f.zoom === 1 || f.zoom >= 1.79) && !boxInside(f));
+  check(r.frames.length > 10 && out.length === 0, `облачко вне кадра: ${out.length} из ${r.frames.length}: ${JSON.stringify(out[0] ?? null)}`);
+  const lifted = r.frames.filter((f) => (f.zoom === 1 || f.zoom >= 1.79) && !headUnder(f));
+  check(lifted.length === 0, `облачко не над головой: ${lifted.length} из ${r.frames.length}: ${JSON.stringify(lifted[0] ?? null)}`);
 });
 
 await scenario('реплика: неделя ждёт итогов — ни диалога, ни тишины; итоги подвели — после финала диалог', async ({ mock, check, open }) => {
