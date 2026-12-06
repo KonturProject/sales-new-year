@@ -1010,6 +1010,20 @@ await scenario('покой: раскрытая поляна — у каждой 
 });
 
 // ── Снегурочки, часть 4а: кабинет — звук, прокрутка, зов, вне экрана ──
+await scenario('свёрнуто: зов при неувиденном финале — сначала финал, потом свой крупный план', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-final-badge]:not([hidden])', { timeout: 30000 });
+  await payFor(page, '280000');
+  await page.waitForSelector('[data-glade-call]:not([hidden])', { timeout: 10000 });
+  await page.click('[data-glade-call]');
+  await page.waitForSelector(EXPANDED, { timeout: 10000 });
+  await waitFinal(page, 'award');
+  await waitFinal(page, '', 30000);
+  const ok = await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, { timeout: 30000 }).then(() => true, () => false);
+  check(ok, `после финала нет своего крупного плана: ${JSON.stringify(await glade(page))}`);
+}, { realClock: false });
+
 const SOUND_BTN = '[data-glade-head] [data-sound]';
 /** Перезагрузка страницы и вход заново (PIN живёт только в памяти страницы). */
 async function relogin(page, mock, group) {

@@ -40,3 +40,7 @@ test('строка «Музыка: …» называет каждого авт�
   expect(MUSIC_CREDITS).toContain('ВВС США');
   expect(MUSIC_CREDITS).toContain('Бекман');
 });
+
+test('строка авторов ссылается на лицензию CC BY 3.0', () => {
+  expect(MUSIC_CREDITS).toContain('creativecommons.org/licenses/by/3.0');
+});

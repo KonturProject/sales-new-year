@@ -176,7 +176,7 @@ await scenario('страница руководства: крупные план
   check(seen === 'СР5,СР9,СР2', `порядок крупных планов: ${seen}`);
 });
 
-await scenario('страница руководства: финал без очереди, после — общий план', async ({ mock, check, open }) => {
+await scenario('страница руководства: финал без очереди, после — общий план; платёжка во время финала — крупный план после него', async ({ mock, check, open }) => {
   mock.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - mock.backend.now());
   const closed = mock.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
   check(closed.ok, `closeWeek: ${JSON.stringify(closed)}`);
@@ -196,14 +196,16 @@ await scenario('страница руководства: финал без оч�
     };
     requestAnimationFrame(tick);
   });
+  pay(mock, 'СР9', 20_000_000);
   await page.waitForFunction(() => (document.querySelector('[data-lead-glade]')?.dataset.final ?? '') === '', null, { timeout: 30000 });
-  await waitLead(page, () => window.__fin.after.some((a) => a.falling), null, 5000);
-  await page.waitForTimeout(1000);
+  await waitLead(page, () => window.__fin.after.some((a) => a.closeup === 'СР9'), null, 30000);
   const r = await page.evaluate(() => ({ during: [...window.__fin.duringFinal], after: window.__fin.after }));
   check(r.during.length === 1 && r.during[0] === '', `во время финала крупный план: ${r.during.join(', ')}`);
   const first = r.after.find((a) => a.falling) ?? null;
   check(first !== null && first.closeup === '', `после финала падение: ${JSON.stringify(first)}`);
-  check(r.after.every((a) => a.closeup === ''), `после финала крупный план: ${[...new Set(r.after.map((a) => a.closeup))].join(', ')}`);
+  const shot = r.after.find((a) => a.closeup === 'СР9') ?? null;
+  check(shot !== null, 'платёжка во время финала не показана крупным планом после него');
+  check(shot === null || shot.falling === '', `крупный план начался посреди общего падения: ${JSON.stringify(shot)}`);
 }, null, { realClock: false });
 
 for (const [tag, viewport] of [['ноутбук', { width: 1366, height: 768 }], ['ТВ', { width: 1920, height: 1080 }]]) {

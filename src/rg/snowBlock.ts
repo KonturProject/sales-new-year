@@ -240,8 +240,9 @@ export function createSnowBlock(o: {
     collapseBtn.focus({ preventScroll: true });
     if (game) {
       game.wake();
-      if (lastView) game.update(lastView, takePending());
+      // неувиденный финал — первым; своё начисление встанет в очередь после него
       playPending();
+      if (lastView) game.update(lastView, takePending());
       syncHush();
       return;
     }
@@ -257,10 +258,10 @@ export function createSnowBlock(o: {
       .then((g) => {
         game = g;
         g.setInView(inView);
-        // своя платёжка, пока грузилась поляна, — её крупный план сразу
+        // неувиденный финал — первым; своя платёжка, пока грузилась поляна, — крупным планом сразу или после финала
+        if (expanded) playPending();
         if (lastView) g.update(lastView, expanded ? takePending() : []);
         if (!expanded) g.sleep();
-        else playPending();
       })
       .catch(() => {
         box.replaceChildren(h('p', { class: 'glade-note' }, 'Поляну не удалось загрузить — обновите страницу'));

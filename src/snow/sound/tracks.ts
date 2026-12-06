@@ -35,6 +35,6 @@ export const TRACKS: Record<GroupCode, Track> = {
 
 /** Строка авторов внизу раскрытой поляны и страницы руководства: для CC BY обязательна. */
 export const MUSIC_CREDITS =
-  'Музыка: Kevin MacLeod (incompetech.com), CC BY 3.0 — «Jingle Bells», «We Wish You a Merry Christmas», «Deck the Halls»; ' +
+  'Музыка: Kevin MacLeod (incompetech.com), CC BY 3.0 (creativecommons.org/licenses/by/3.0) — «Jingle Bells», «We Wish You a Merry Christmas», «Deck the Halls»; ' +
   'оркестры ВВС США (Band of the Rockies, Heartland of America) — «Щедрик» М. Леонтовича и «O Tannenbaum», общественное достояние; ' +
   '«В лесу родилась ёлочка» — мелодия Л. Бекмана, своя запись.';

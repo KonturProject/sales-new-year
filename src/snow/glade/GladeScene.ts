@@ -143,6 +143,10 @@ export class GladeScene extends Phaser.Scene {
   private ticks = 0;
   /** Чья песня сейчас звучит из сцены (крупный план или награждение). */
   private songOf: GroupCode | null = null;
+  /** События, пришедшие во время награждения и «Фух!»: встают в очередь после финала (спека части 4, раздел 5, п. 6). */
+  private finalEvents: CandyEvent[] = [];
+  /** Идёт общее падение после финала: очередь ждёт его конца (своя платёжка — нет). */
+  private holdQueue = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -299,10 +303,16 @@ export class GladeScene extends Phaser.Scene {
    */
   apply(v: GladeView, events: CandyEvent[]): void {
     this.view = v;
-    // во время финала поляна показывает итог недели; текущий вид встанет после него
-    if (!this.ready || this.final) return;
+    if (!this.ready) return;
     const quiet = !this.game.loop.running || document.visibilityState !== 'visible';
+    // во время финала поляна показывает итог недели; текущий вид и пришедшие события встанут после него
+    if (this.final) {
+      if (!quiet) this.finalEvents.push(...events);
+      return;
+    }
     const own = v.groups.find((g) => g.own)?.group ?? null;
+    // своя платёжка во время общего падения после финала не ждёт его конца
+    if (this.holdQueue && !quiet && events.some((e) => e.group === own)) this.holdQueue = false;
     const candies = Object.fromEntries(v.groups.map((g) => [g.group, g.candies])) as Record<GroupCode, number | null>;
     let q = this.closeups;
     for (const e of quiet ? [] : events) {
@@ -321,10 +331,10 @@ export class GladeScene extends Phaser.Scene {
       const w = waiting.get(gv.group);
       const cur = this.shot?.group === gv.group ? q.current : null;
       if (w) {
-        // ждёт крупного плана: общее падение (после финала) доводится, число — как до начисления
-        if (p.fall) this.finishFall(p);
+        // ждёт крупного плана: число — как до начисления; общее падение после финала идёт как раз до него, иное — доводится
+        if (p.fall && !(this.holdQueue && p.fall.to <= w.from)) this.finishFall(p);
         p.target = w.from;
-        this.show(p, w.from);
+        if (!p.fall) this.show(p, w.from);
       } else if (cur) {
         if (fallUpdate(cur.to, gv.candies) === 'finish') {
           // платёжку сняли посреди крупного плана (или плана больше нет) — он кончается сразу, число как в карточке
@@ -400,7 +410,7 @@ export class GladeScene extends Phaser.Scene {
 
   /** Нет крупного плана — начать следующий из очереди; очередь пуста — камера на общий план. */
   private pump(): void {
-    if (this.shot || !this.ready || this.final) return;
+    if (this.shot || !this.ready || this.final || this.holdQueue) return;
     if (this.inView && this.closeups.waiting.length) {
       this.closeups = nextShot(this.closeups);
       this.startShot(this.closeups.current!);
@@ -522,6 +532,8 @@ export class GladeScene extends Phaser.Scene {
     this.shot?.timer?.remove();
     this.shot = null;
     this.closeups = NO_CLOSEUPS;
+    this.finalEvents = [];
+    this.holdQueue = false;
     this.stopSong();
     for (const g of GROUPS) this.calm(this.spots[g]);
     const cam = this.cameras.main;
@@ -691,19 +703,26 @@ export class GladeScene extends Phaser.Scene {
       this.placeSpot(g);
     }
     this.host.dataset.final = '';
-    // поляна переходит к текущей неделе: её конфеты падают в пустые мешки общим планом, без очереди и камеры
-    // (если сцену видно — иначе молча); каждая коротко радуется
+    // поляна переходит к текущей неделе: её конфеты падают в пустые мешки общим планом, без камеры (если сцену
+    // видно — иначе молча); каждая коротко радуется. Платёжки, пришедшие во время финала, — крупным планом после
+    // общего падения: у их групп общее падение доходит только до начала крупного плана.
     const v = this.view;
     const quiet = !this.game.loop.running || document.visibilityState !== 'visible';
+    const deferred = quiet ? [] : this.finalEvents;
+    this.finalEvents = [];
     if (v && v.phase === 'running' && !quiet) {
+      const fromOf = new Map<GroupCode, number>();
+      for (const e of deferred) if (!fromOf.has(e.group)) fromOf.set(e.group, e.from);
       for (const gv of v.groups) {
-        if ((gv.candies ?? 0) <= 0) continue;
+        const to = Math.min(gv.candies ?? 0, fromOf.get(gv.group) ?? Infinity);
+        if (to <= 0) continue;
         const p = this.spots[gv.group];
-        p.target = gv.candies;
-        this.startFall(p, 0, gv.candies!);
+        p.target = to;
+        this.startFall(p, 0, to);
+        this.holdQueue = true;
       }
     }
-    if (v) this.apply(v, []);
+    if (v) this.apply(v, deferred);
     fin.done();
   }
 
@@ -773,6 +792,12 @@ export class GladeScene extends Phaser.Scene {
         this.finishFall(p);
         changed = true;
       }
+    }
+    // общее падение после финала кончилось: очередь крупных планов пошла
+    if (this.holdQueue && GROUPS.every((g) => !this.spots[g].fall)) {
+      this.holdQueue = false;
+      this.pump();
+      changed = true;
     }
     if (changed) this.publish();
     for (const g of GROUPS) this.danceTick(this.spots[g]);
