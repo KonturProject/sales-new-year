@@ -8,6 +8,10 @@ import { finalKey, pendingFinal, readClosed, snowEvents, type SnowFeed, type Sno
 import type { GladeGame } from '../glade/game';
 import { resultsTable, startedWeeks } from '../results';
 import { seenFinals } from '../seen';
+import { soundButton } from '../sound/button';
+import { createSoundEngine } from '../sound/engine';
+import { readSound } from '../sound/pref';
+import { MUSIC_CREDITS } from '../sound/tracks';
 import { finalView, gladeView, snowFeed, type FinalView, type GladeView } from '../view';
 
 /**
@@ -27,7 +31,15 @@ async function start(): Promise<void> {
   const panel = h('section', { class: 'lead-results', 'data-results': '', hidden: true });
   const openBtn = h('button', { type: 'button', class: 'lead-open', 'data-results-open': '', onclick: () => toggle() }, '📊 Итоги недели');
   const offline = h('p', { class: 'lead-offline', 'data-lead-offline': '', hidden: true }, 'Нет связи с сервером — на экране последние данные');
-  root.replaceChildren(gladeEl, title, openBtn, panel, offline);
+  // звук: справа вверху; AudioContext — только после нажатия (спека части 4, раздел 8)
+  const sound = createSoundEngine('', readSound({ getItem: (k) => localStorage.getItem(k) }));
+  const soundBtn = soundButton(sound, { setItem: (k, v) => localStorage.setItem(k, v) });
+  soundBtn.classList.add('lead-sound');
+  const credits = h('p', { class: 'music-credits lead-credits' }, MUSIC_CREDITS);
+  root.replaceChildren(gladeEl, title, openBtn, soundBtn, panel, credits, offline);
+  const hush = () => sound.hush(document.visibilityState !== 'visible');
+  document.addEventListener('visibilitychange', hush);
+  hush();
 
   let last: Snapshot | null = null;
   let view: GladeView | null = null;
@@ -145,7 +157,7 @@ async function start(): Promise<void> {
   ]);
   try {
     const { createGladeGame } = await import('../glade/game');
-    game = await createGladeGame(gladeEl);
+    game = await createGladeGame(gladeEl, { sound });
     if (view) game.update(view, []);
     playPending();
     renderPanel();

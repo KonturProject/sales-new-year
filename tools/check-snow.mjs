@@ -137,6 +137,100 @@ await scenario('страница руководства: финал подвед
   check(await final(page) === '', 'после перезагрузки финал снова');
 }, null, { realClock: false });
 
+// ── часть 4а: крупные планы по порядку прихода, финал без очереди, звук и авторы музыки ──
+const leadData = (page) => page.evaluate(() => {
+  const d = document.querySelector('[data-lead-glade]')?.dataset ?? {};
+  return { closeup: d.closeup ?? '', queue: d.queue ?? '', falling: d.falling ?? '', zoom: d.zoom ?? '' };
+});
+/** Платёжка группы прямо на моке (как будто её РГ внёс у себя). */
+function pay(mock, group, kop) {
+  const r = mock.backend.post({ action: 'addPayment', group, groupPin: mock.groupPins[group], delta: 1, amount: kop, ref: `check-snow-${group}-${Date.now()}-${Math.random()}` });
+  if (!r.ok) throw new Error(`addPayment ${group}: ${JSON.stringify(r)}`);
+}
+/** Запоминает в странице порядок крупных планов. */
+const recordCloseups = (page) => page.evaluate(() => {
+  const seen = [];
+  window.__seen = seen;
+  const tick = () => {
+    const c = document.querySelector('[data-lead-glade]')?.dataset.closeup ?? '';
+    if (seen.at(-1) !== c) seen.push(c);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+const waitLead = (page, fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+
+await scenario('страница руководства: крупные планы по порядку прихода', async ({ mock, check, open }) => {
+  const page = await open({ width: 1920, height: 1080 }, `#k=${MOCK_SCREEN_KEY}`, '&pollMs=1000');
+  await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? '') && document.querySelector('[data-lead-glade]')?.dataset.zoom === '1.00', null, { timeout: 30000 });
+  await recordCloseups(page);
+  pay(mock, 'СР5', 20_000_000);
+  await waitLead(page, () => document.querySelector('[data-lead-glade]')?.dataset.closeup === 'СР5', null, 10000);
+  pay(mock, 'СР9', 20_000_000);
+  await waitLead(page, () => document.querySelector('[data-lead-glade]')?.dataset.queue === 'СР9', null, 5000);
+  pay(mock, 'СР2', 20_000_000);
+  await waitLead(page, () => document.querySelector('[data-lead-glade]')?.dataset.queue === 'СР9,СР2', null, 5000);
+  check((await leadData(page)).queue === 'СР9,СР2', `очередь по приходу: ${JSON.stringify(await leadData(page))}`);
+  await waitLead(page, () => window.__seen.includes('СР2'), null, 60000);
+  const seen = (await page.evaluate(() => window.__seen)).filter(Boolean).join(',');
+  check(seen === 'СР5,СР9,СР2', `порядок крупных планов: ${seen}`);
+});
+
+await scenario('страница руководства: финал без очереди, после — общий план', async ({ mock, check, open }) => {
+  mock.backend.advance(Date.parse('2026-12-14T10:00:00+03:00') - mock.backend.now());
+  const closed = mock.backend.post({ action: 'closeWeek', pin: MOCK_ADMIN_PIN, week: '1' });
+  check(closed.ok, `closeWeek: ${JSON.stringify(closed)}`);
+  // рубли недели 2 до открытия: после финала им есть что падать с нуля
+  pay(mock, 'СР5', 20_000_000);
+  pay(mock, 'СР2', 20_000_000);
+  const page = await open({ width: 1920, height: 1080 }, `#k=${MOCK_SCREEN_KEY}`, '&pollMs=1000');
+  await page.waitForFunction(() => document.querySelector('[data-lead-glade]')?.dataset.final === 'award', null, { timeout: 30000 });
+  await page.evaluate(() => {
+    const r = { duringFinal: new Set(), after: [] };
+    window.__fin = r;
+    const tick = () => {
+      const d = document.querySelector('[data-lead-glade]')?.dataset ?? {};
+      if (d.final) r.duringFinal.add(d.closeup ?? '');
+      else r.after.push({ closeup: d.closeup ?? '', falling: d.falling ?? '' });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.waitForFunction(() => (document.querySelector('[data-lead-glade]')?.dataset.final ?? '') === '', null, { timeout: 30000 });
+  await waitLead(page, () => window.__fin.after.some((a) => a.falling), null, 5000);
+  await page.waitForTimeout(1000);
+  const r = await page.evaluate(() => ({ during: [...window.__fin.duringFinal], after: window.__fin.after }));
+  check(r.during.length === 1 && r.during[0] === '', `во время финала крупный план: ${r.during.join(', ')}`);
+  const first = r.after.find((a) => a.falling) ?? null;
+  check(first !== null && first.closeup === '', `после финала падение: ${JSON.stringify(first)}`);
+  check(r.after.every((a) => a.closeup === ''), `после финала крупный план: ${[...new Set(r.after.map((a) => a.closeup))].join(', ')}`);
+}, null, { realClock: false });
+
+for (const [tag, viewport] of [['ноутбук', { width: 1366, height: 768 }], ['ТВ', { width: 1920, height: 1080 }]]) {
+  await scenario(`страница руководства (${tag}): кнопка звука справа вверху, строка авторов внизу, один экран`, async ({ check, open }) => {
+    const page = await open(viewport);
+    await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+    const r = await page.evaluate(() => {
+      const rect = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      return {
+        btn: rect('[data-sound]'), sound: document.querySelector('[data-sound]')?.dataset.sound ?? null,
+        results: rect('[data-results-open]'), title: rect('.lead-title'), credits: rect('.lead-credits'),
+        text: document.querySelector('.lead-credits')?.textContent ?? '', W: innerWidth, H: innerHeight,
+        fits: document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth,
+        created: window.__snowAudio?.created ?? null,
+      };
+    });
+    const over = (a, b) => a && b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    check(r.btn && r.btn.r >= r.W - 40 && r.btn.t <= 40, `кнопка звука: ${JSON.stringify(r.btn)}`);
+    check(r.sound === 'off' && r.created === false, `звук по умолчанию: ${r.sound}, движок ${r.created}`);
+    check(!over(r.btn, r.title) && !over(r.btn, r.results), `кнопка звука наезжает: ${JSON.stringify({ btn: r.btn, title: r.title, results: r.results })}`);
+    check(r.credits && r.credits.b <= r.H && r.credits.b >= r.H - 60, `строка авторов: ${JSON.stringify(r.credits)}`);
+    check(r.text.includes('Kevin MacLeod') && r.text.includes('CC BY 3.0'), `текст авторов: «${r.text}»`);
+    check(r.fits, 'не в один экран');
+    if (OUT) await page.screenshot({ path: `${OUT}/snow-lead-${tag}-звук.png` });
+  });
+}
+
 await browser.close();
 await server.close();
 if (failures.length) {
