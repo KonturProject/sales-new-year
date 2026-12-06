@@ -301,16 +301,25 @@ export class GladeScene extends Phaser.Scene {
         p.target = w.from;
         this.show(p, w.from);
       } else if (cur) {
-        if (gv.candies === null || gv.candies < cur.from) {
+        if (fallUpdate(cur.to, gv.candies) === 'finish') {
+          // платёжку сняли посреди крупного плана (или плана больше нет) — он кончается сразу, число как в карточке
           this.abortShot();
+          if ((gv.candies ?? 0) < (p.shown ?? 0)) {
+            p.pile.clear();
+            p.pile.render();
+          }
           p.target = gv.candies;
           this.show(p, gv.candies);
-        } else if (p.fall) {
-          // новое начисление посреди своего крупного плана — досыпаем до новой цели
-          p.fall.to = cur.to;
-          p.target = cur.to;
-        } else if (this.shot?.phase === 'outro' && cur.to > (p.shown ?? 0)) {
-          this.shotFall(p, p.shown ?? 0, cur.to);
+        } else {
+          // новое начисление посреди крупного плана — досыпаем до числа в карточке
+          const to = gv.candies!;
+          this.closeups = { ...this.closeups, current: { ...cur, to } };
+          if (p.fall) {
+            p.fall.to = to;
+            p.target = to;
+          } else if (this.shot?.phase === 'outro' && to > (p.shown ?? 0)) {
+            this.shotFall(p, p.shown ?? 0, to);
+          }
         }
       } else if (p.fall && gv.candies !== null && fallUpdate(p.fall.to, gv.candies) === 'retarget') {
         p.fall.to = gv.candies;
