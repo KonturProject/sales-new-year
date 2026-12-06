@@ -897,6 +897,32 @@ await scenario('крупный план: вторая своя платёжка 
   check(new RegExp(`СР1:${k}(,|$)`).test((await glade(page)).numbers), `число на поляне ${(await glade(page)).numbers}, в карточке ${k}`);
 });
 
+await scenario('крупный план: вторая своя платёжка в концовке — крупный план не обрывается посреди падения', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.evaluate(() => {
+    const r = { torn: 0, seen: [] };
+    window.__outro = r;
+    const tick = () => {
+      const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+      if ((d.falling ?? '').includes('СР1') && d.closeup !== 'СР1') r.torn++;
+      if (r.seen.at(-1) !== (d.closeup ?? '')) r.seen.push(d.closeup ?? '');
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await payFor(page, '20000');
+  await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 15000 });
+  await page.waitForFunction(() => !(document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 20000 });
+  // концовка — 1,2 с: вторая платёжка приходит посреди неё
+  await page.waitForTimeout(250);
+  await payFor(page, '280000');
+  await settled(page).catch(() => {});
+  const r = await page.evaluate(() => window.__outro);
+  check(r.torn === 0, `крупный план оборвался посреди падения (${r.torn} кадров): ${r.seen.join(' → ')}`);
+  const k = await cardCandies(page);
+  check(new RegExp(`СР1:${k}(,|$)`).test((await glade(page)).numbers), `число на поляне ${(await glade(page)).numbers}, в карточке ${k}`);
+});
+
 await scenario('крупный план: смена размера окна посреди — та же группа, край фона не виден', async ({ check, open }) => {
   const page = await openGlade(open);
   await payFor(page, '280000');
@@ -1043,14 +1069,48 @@ await scenario('звук: вкладку скрыли посреди крупн�
   const setHidden = setHiddenOf(page);
   await setHidden(true);
   await page.waitForTimeout(600);
-  const state = await page.evaluate(() => window.__snowAudio?.state);
-  check(state === 'suspended', `скрытая вкладка: звук ${state}`);
+  const hidden = await page.evaluate(() => ({ state: window.__snowAudio?.state, live: window.__snowAudio?.live }));
+  check(hidden.state === 'suspended' && hidden.live === 0, `скрытая вкладка: звук ${hidden.state}, живых источников ${hidden.live}`);
+  await page.evaluate(() => {
+    // с первого мгновения после возвращения: не вступает ли старая песня
+    window.__liveMax = 0;
+    const tick = () => {
+      window.__liveMax = Math.max(window.__liveMax, window.__snowAudio?.live ?? 0);
+      requestAnimationFrame(tick);
+    };
+    document.addEventListener('visibilitychange', () => setTimeout(() => (window.__liveMax = Math.max(window.__liveMax, window.__snowAudio?.live ?? 0)), 0), { once: true });
+    requestAnimationFrame(tick);
+  });
   await setHidden(false);
   await page.waitForTimeout(800);
   const g = await glade(page);
   check(g.queue === '' && g.closeup === '' && g.zoom === 1, `по возвращении: ${JSON.stringify(g)}`);
-  const a = await page.evaluate(() => window.__snowAudio?.playing ?? null);
-  check(a === null, `по возвращении играет: ${JSON.stringify(a)}`);
+  const a = await page.evaluate(() => ({ playing: window.__snowAudio?.playing ?? null, liveMax: window.__liveMax }));
+  check(a.playing === null && a.liveMax === 0, `по возвращении звучит: ${JSON.stringify(a)}`);
+});
+
+await scenario('звук: «Свернуть» посреди крупного плана — тишина; снова раскрыли — старая песня не звучит', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.click(SOUND_BTN);
+  await payFor(page, '280000');
+  const playing = await waitTrue(page, () => window.__snowAudio?.playing?.group === 'СР1', null, 20000);
+  check(playing, `песня СР1 не заиграла: ${JSON.stringify(await page.evaluate(() => window.__snowAudio))}`);
+  await page.click('[data-glade-collapse]');
+  await page.waitForTimeout(600);
+  const folded = await page.evaluate(() => ({ state: window.__snowAudio?.state, live: window.__snowAudio?.live }));
+  check(folded.state === 'suspended' && folded.live === 0, `свёрнуто: звук ${folded.state}, живых источников ${folded.live}`);
+  await page.evaluate(() => {
+    window.__liveMax = 0;
+    const tick = () => {
+      window.__liveMax = Math.max(window.__liveMax, window.__snowAudio?.live ?? 0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await expand(page);
+  await page.waitForTimeout(800);
+  const a = await page.evaluate(() => ({ playing: window.__snowAudio?.playing ?? null, liveMax: window.__liveMax }));
+  check(a.playing === null && a.liveMax === 0, `после раскрытия звучит: ${JSON.stringify(a)}`);
 });
 
 await scenario('раскрыто: после своей платёжки страница едет к поляне', async ({ check, open }) => {

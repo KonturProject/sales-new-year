@@ -438,7 +438,12 @@ export class GladeScene extends Phaser.Scene {
   }
 
   private shotFall(p: Spot, from: number, to: number): void {
-    if (this.shot) this.shot.phase = 'fall';
+    if (this.shot) {
+      // новое начисление в концовке: её таймер больше не кончает крупный план
+      this.shot.timer?.remove();
+      this.shot.timer = null;
+      this.shot.phase = 'fall';
+    }
     p.target = to;
     // песня группы — с начала падения; продление на концовке песню не начинает заново
     if (this.songOf !== p.g) {

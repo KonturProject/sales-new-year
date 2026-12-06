@@ -24,6 +24,8 @@ interface Probe {
   state: string;
   playing: { group: GroupCode; offset: number } | null;
   fetched: string[];
+  /** Сколько источников песни запущено и ещё не остановлено (в тишине должно быть 0). */
+  live: number;
 }
 
 /** Общий уровень (спека: умеренная громкость, ручки нет). */
@@ -43,7 +45,7 @@ export function createSoundEngine(base: string, initiallyOn = false): SoundEngin
   let hushed = false;
   const buffers = new Map<GroupCode, Promise<AudioBuffer | null>>();
   let song: { g: GroupCode; startedAt: number; src: AudioBufferSourceNode | null; gain: GainNode | null } | null = null;
-  const probe: Probe = { created: false, state: 'none', playing: null, fetched: [] };
+  const probe: Probe = { created: false, state: 'none', playing: null, fetched: [], live: 0 };
   (window as unknown as { __snowAudio?: Probe }).__snowAudio = probe;
 
   function audio(): AudioContext {
@@ -93,16 +95,17 @@ export function createSoundEngine(base: string, initiallyOn = false): SoundEngin
     node.gain.gain.setValueAtTime(node.gain.gain.value, t);
     node.gain.gain.linearRampToValueAtTime(0, t + ms / 1000);
     node.src.stop(t + ms / 1000 + 0.02);
+    probe.live--;
     node.src = null;
     node.gain = null;
   }
 
-  /** Запустить идущую песню с нужного места: скачать при необходимости, вступить, если она всё ещё та же. */
+  /** Запустить идущую песню с нужного места: скачать при необходимости, вступить, если она всё ещё та же. В тишине — нет. */
   function start(): void {
     const s = song;
-    if (!s || !on || s.src) return;
+    if (!s || !on || s.src || hushed) return;
     void buffer(s.g).then((buf) => {
-      if (!buf || song !== s || !on || s.src) return;
+      if (!buf || song !== s || !on || s.src || hushed) return;
       const c = audio();
       const t = TRACKS[s.g];
       const loop = t.loopEnd - t.loopStart;
@@ -118,6 +121,7 @@ export function createSoundEngine(base: string, initiallyOn = false): SoundEngin
       gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.06);
       src.connect(gain).connect(bus!);
       src.start(0, offset);
+      probe.live++;
       s.src = src;
       s.gain = gain;
       probe.playing = { group: s.g, offset: offset - t.loopStart };
@@ -180,6 +184,13 @@ export function createSoundEngine(base: string, initiallyOn = false): SoundEngin
     hush(v) {
       if (hushed === v) return;
       hushed = v;
+      if (v && song?.src) {
+        // песня гаснет вместе с общим уровнем и останавливается: потом вступит с нужного места, а не с места паузы
+        fadeOut(song, HUSH_S * 1000);
+        probe.playing = null;
+      }
+      // после всех слушателей того же события: сцена могла как раз закончить крупный план (вкладку вернули, раскрыли)
+      if (!v) setTimeout(start, 0);
       if (!ctx || !bus) return;
       const t = ctx.currentTime;
       bus.gain.cancelScheduledValues(t);
