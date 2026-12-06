@@ -54,7 +54,8 @@ function readBody(req) {
 
 /** Поднимает мок на 127.0.0.1 (`port: 0` — свободный). Возвращает адрес `/exec`, PIN групп и `close()`. */
 /** `extraPurchases` — покупки сверх демо (номера выдаются после демо), например старые вещи снаружи без цвета. */
-export async function startMockBackend({ port = 8788, demo = 'middle', realClock = true, extraPurchases = [] } = {}) {
+/** `latencyMs` — задержка каждого ответа (проверки крупного плана при медленной сети). */
+export async function startMockBackend({ port = 8788, demo = 'middle', realClock = true, extraPurchases = [], latencyMs = 0 } = {}) {
   const vite = await createVite({ logLevel: 'error', appType: 'custom', server: { middlewareMode: true } });
   let snapshot;
   let demoKop;
@@ -81,6 +82,7 @@ export async function startMockBackend({ port = 8788, demo = 'middle', realClock
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'OPTIONS') return void res.writeHead(204).end();
     if (url.pathname !== '/exec' || (req.method !== 'GET' && req.method !== 'POST')) return void res.writeHead(404).end();
+    if (latencyMs > 0) await new Promise((r) => setTimeout(r, latencyMs));
     tick();
     const result = req.method === 'GET' ? backend.get({ k: '', ...Object.fromEntries(url.searchParams) }) : backend.postRaw(await readBody(req));
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(result));

@@ -49,6 +49,8 @@ export function createMiniGlade(o: { onExpand(): void }): {
   setActive(on: boolean): void;
   /** Неделю подвели, а этот браузер финал ещё не видел: значок зовёт развернуть поляну. */
   setFinalBadge(on: boolean): void;
+  /** Своя платёжка в свёрнутом виде: 10 с зовём посмотреть свой танец (спека части 4, раздел 2). */
+  setCall(on: boolean): void;
 } {
   const title = h('p', { class: 'mini-title', 'data-glade-title': '' });
   const expand = h('button', { type: 'button', class: 'mini-expand', 'data-glade-expand': '', onclick: () => o.onExpand() }, '⤢ Развернуть');
@@ -59,7 +61,8 @@ export function createMiniGlade(o: { onExpand(): void }): {
     return f;
   });
   const badge = h('button', { type: 'button', class: 'mini-final', 'data-final-badge': '', hidden: true, onclick: () => o.onExpand() }, 'Итоги недели! ⤢');
-  const el = h('div', { class: 'glade-mini', 'data-glade-mini': '', 'data-ticks': '0' }, ...flakes, title, expand, badge);
+  const call = h('button', { type: 'button', class: 'mini-call', 'data-glade-call': '', hidden: true, onclick: () => o.onExpand() }, 'Ваша Снегурочка пляшет — ⤢ посмотреть');
+  const el = h('div', { class: 'glade-mini', 'data-glade-mini': '', 'data-ticks': '0' }, ...flakes, title, expand, badge, call);
   el.style.backgroundImage = `url(${SNOW_ART.gladeSmall})`;
 
   const slots = {} as Record<GroupCode, Slot>;
@@ -173,6 +176,9 @@ export function createMiniGlade(o: { onExpand(): void }): {
     },
     setFinalBadge(on) {
       badge.hidden = !on;
+    },
+    setCall(on) {
+      call.hidden = !on;
     },
   };
 }

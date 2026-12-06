@@ -983,6 +983,190 @@ await scenario('покой: раскрытая поляна — у каждой 
   check(Object.keys(seen).length === 6 && idle.length === 0, `без позы покоя за 6 с: ${idle.join(', ') || '—'} (${JSON.stringify(seen)})`);
 });
 
+// ── Снегурочки, часть 4а: кабинет — звук, прокрутка, зов, вне экрана ──
+const SOUND_BTN = '[data-glade-head] [data-sound]';
+/** Перезагрузка страницы и вход заново (PIN живёт только в памяти страницы). */
+async function relogin(page, mock, group) {
+  await page.reload();
+  await page.selectOption('select', group);
+  await page.fill('input[type=password]', mock.groupPins[group]);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.wallet', { timeout: 30000 });
+}
+const setHiddenOf = (page) => (hidden) => page.evaluate((on) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') });
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => on });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+const waitTrue = (page, fn, arg, timeout) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+
+await scenario('звук: по умолчанию выключен, до нажатия нет AudioContext и запросов отрывков; включили — запомнено после перезагрузки; при своём крупном плане скачан sr1.mp3', async ({ mock, check, open }) => {
+  const page = await openGlade(open);
+  const music = [];
+  page.on('request', (r) => { if (r.url().includes('/assets/snow/music/')) music.push(r.url().split('/').pop()); });
+  check(await page.locator(SOUND_BTN).getAttribute('data-sound') === 'off', `кнопка звука до нажатия: ${await page.locator(SOUND_BTN).getAttribute('data-sound')}`);
+  await payFor(page, '20000');
+  await waitTrue(page, () => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, 15000);
+  await settled(page).catch(() => {});
+  const created = await page.evaluate(() => window.__snowAudio?.created);
+  check(created === false && music.length === 0, `до нажатия: движок создан ${created}, отрывки ${music.join(', ') || '—'}`);
+  await page.click(SOUND_BTN);
+  check(await page.locator(SOUND_BTN).getAttribute('data-sound') === 'on' && await page.evaluate(() => window.__snowAudio?.created) === true, 'после нажатия звук не включился');
+  await relogin(page, mock, 'СР1');
+  await expand(page);
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.zoom === '1.00', null, { timeout: 30000 });
+  check(await page.locator(SOUND_BTN).getAttribute('data-sound') === 'on', 'после перезагрузки звук выключен');
+  await payFor(page, '20000');
+  await waitTrue(page, () => window.__snowAudio?.fetched.includes('assets/snow/music/sr1.mp3'), null, 15000);
+  await page.waitForTimeout(500);
+  check(music.includes('sr1.mp3') && music.every((m) => m === 'sr1.mp3'), `скачаны отрывки: ${music.join(', ') || '—'}`);
+});
+
+await scenario('звук: включили посреди крупного плана — песня вступает не с начала', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await payFor(page, '280000');
+  await page.waitForFunction(() => (document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  await page.click(SOUND_BTN);
+  await waitTrue(page, () => window.__snowAudio?.playing, null, 10000);
+  const p = await page.evaluate(() => window.__snowAudio?.playing ?? null);
+  check(p?.group === 'СР1' && p.offset > 0.5, `песня вступила: ${JSON.stringify(p)}`);
+});
+
+await scenario('звук: вкладку скрыли посреди крупного плана — тишина, очередь пуста, по возвращении zoom 1', async ({ mock, check, open }) => {
+  const page = await openGlade(open, '&pollMs=1000');
+  await page.click(SOUND_BTN);
+  otherPay(mock, 'СР2', 20_000_000);
+  otherPay(mock, 'СР5', 20_000_000);
+  const playing = await waitTrue(page, () => window.__snowAudio?.playing?.group === 'СР2', null, 20000);
+  check(playing, `песня СР2 не заиграла: ${JSON.stringify(await page.evaluate(() => window.__snowAudio))}`);
+  const setHidden = setHiddenOf(page);
+  await setHidden(true);
+  await page.waitForTimeout(600);
+  const state = await page.evaluate(() => window.__snowAudio?.state);
+  check(state === 'suspended', `скрытая вкладка: звук ${state}`);
+  await setHidden(false);
+  await page.waitForTimeout(800);
+  const g = await glade(page);
+  check(g.queue === '' && g.closeup === '' && g.zoom === 1, `по возвращении: ${JSON.stringify(g)}`);
+  const a = await page.evaluate(() => window.__snowAudio?.playing ?? null);
+  check(a === null, `по возвращении играет: ${JSON.stringify(a)}`);
+});
+
+await scenario('раскрыто: после своей платёжки страница едет к поляне', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.evaluate(() => document.querySelector('[data-pay-form]').scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(300);
+  const top0 = await page.evaluate(() => document.querySelector('.glade-wrap').getBoundingClientRect().top);
+  check(top0 > 50, `форма над поляной: верх поляны ${top0}`);
+  await recordOwn(page, 'СР1');
+  await page.evaluate(() => {
+    const w = document.querySelector('.glade-wrap');
+    const tick = () => {
+      const top = w.getBoundingClientRect().top;
+      if (window.__rec.today !== null && top >= -8 && top <= 8.5) window.__rec.wrapAt = performance.now();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await payFor(page, '20000');
+  await waitTrue(page, () => window.__rec.wrapAt != null, null, 5000);
+  const r = await rec(page);
+  check(r.wrapAt != null && r.wrapAt - r.today <= 1500, `поляна у верха окна через ${r.wrapAt == null ? '—' : Math.round(r.wrapAt - r.today)} мс после «Сегодня»`);
+});
+
+await scenario('свёрнуто: зов на миниатюре 10 с, нажатие — свой крупный план', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  await payFor(page, '20000');
+  const shown = await waitTrue(page, () => !!document.querySelector('[data-glade-call]:not([hidden])'), null, 10000);
+  check(shown, 'зова на миниатюре нет');
+  if (shown) check(flat(await page.textContent('[data-glade-call]')) === 'Ваша Снегурочка пляшет — ⤢ посмотреть', `зов: «${flat(await page.textContent('[data-glade-call]'))}»`);
+  await page.waitForTimeout(11000);
+  check(await page.locator('[data-glade-call]:not([hidden])').count() === 0, 'зов висит дольше 10 с');
+  await payFor(page, '20000');
+  await page.waitForSelector('[data-glade-call]:not([hidden])', { timeout: 10000 });
+  await page.click('[data-glade-call]');
+  await page.waitForSelector(EXPANDED, { timeout: 10000 });
+  const ok = await waitTrue(page, () => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, 15000);
+  check(ok, `после нажатия на зов нет своего крупного плана: ${JSON.stringify(await glade(page))}`);
+});
+
+await scenario('своя платёжка, пока поляна грузится — крупный план после загрузки', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await page.waitForSelector('[data-glade-group="СР1"] .num', { timeout: 30000 });
+  await page.route('**/src/snow/glade/game.ts*', async (r) => {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    await r.continue();
+  });
+  const t0 = await page.textContent('[data-pay-today]');
+  await page.click('[data-glade-expand]');
+  await page.waitForSelector(EXPANDED, { timeout: 10000 });
+  await payFor(page, '20000');
+  await page.waitForFunction((t) => document.querySelector('[data-pay-today]')?.textContent !== t, t0, { timeout: 15000 });
+  check(await page.evaluate(() => !window.__glade), 'поляна загрузилась раньше платёжки — задержка чанка не сработала');
+  const ok = await waitTrue(page, () => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, 20000);
+  check(ok, `после загрузки нет своего крупного плана: ${JSON.stringify(await glade(page))}`);
+});
+
+await scenario('платёжка без целой конфеты — радость без камеры', async ({ check, open }) => {
+  const page = await openGlade(open);
+  const k0 = await cardCandies(page);
+  const t0 = await page.textContent('[data-pay-today]');
+  await page.evaluate(() => {
+    const m = window.__glade.spots['СР1'].mascot;
+    const r = { frames: [], closeups: [] };
+    window.__cheer = r;
+    r.t = setInterval(() => {
+      r.frames.push(String(m.frame.name));
+      r.closeups.push(document.querySelector('[data-snow-glade]')?.dataset.closeup ?? '');
+    }, 40);
+  });
+  await payFor(page, '1');
+  await page.waitForFunction((t) => document.querySelector('[data-pay-today]')?.textContent !== t, t0, { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  const r = await page.evaluate(() => {
+    clearInterval(window.__cheer.t);
+    return window.__cheer;
+  });
+  check(await cardCandies(page) === k0, `платёжка 1 ₽ дала конфету: ${k0} → ${await cardCandies(page)}`);
+  check(r.frames.includes('2'), `радости не было: кадры ${[...new Set(r.frames)].join(', ')}`);
+  check(r.closeups.every((c) => c === ''), `камера поехала: ${[...new Set(r.closeups)].join(', ')}`);
+});
+
+await scenario('вне экрана: прокрутили к лавке — новый крупный план не начинается, вернулись — начинается', async ({ mock, check, open }) => {
+  const page = await openGlade(open, '&pollMs=1000');
+  await page.evaluate(() => {
+    const w = document.querySelector('.glade-wrap');
+    scrollTo(0, scrollY + w.getBoundingClientRect().bottom - innerHeight * 0.2);
+  });
+  await page.waitForTimeout(500);
+  const vis = await page.evaluate(() => {
+    const r = document.querySelector('.glade-wrap').getBoundingClientRect();
+    return Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height;
+  });
+  check(vis < 1 / 3, `поляна видна на ${(vis * 100).toFixed(0)}% — прокрутить не удалось`);
+  otherPay(mock, 'СР2', 20_000_000);
+  await waitTrue(page, () => (document.querySelector('[data-snow-glade]')?.dataset.queue ?? '').includes('СР2'), null, 10000);
+  await page.waitForTimeout(1000);
+  const g = await glade(page);
+  check(g.closeup === '' && g.queue.includes('СР2'), `вне экрана: ${JSON.stringify(g)}`);
+  await page.evaluate(() => document.querySelector('.glade-wrap').scrollIntoView({ block: 'start' }));
+  const ok = await waitTrue(page, () => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР2', null, 5000);
+  check(ok, `вернулись — крупного плана нет: ${JSON.stringify(await glade(page))}`);
+});
+
+await scenario('крупный план: мок с задержкой ответа (latencyMs 800) — своя не позже 1,5 с после «Сегодня»', async ({ check, open }) => {
+  const page = await openGlade(open);
+  const slow = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('/exec')).map((e) => e.duration));
+  check(slow.length > 0 && Math.min(...slow) >= 700, `задержка ответа мока не действует: ${slow.map(Math.round).join(', ')}`);
+  await recordOwn(page, 'СР1');
+  await payFor(page, '20000');
+  await waitTrue(page, () => window.__rec?.closeup !== null, null, 20000);
+  const r = await rec(page);
+  check(r.today !== null && r.closeup !== null && r.closeup - r.today <= 1500, `камера к своей через ${r.closeup === null || r.today === null ? '—' : Math.round(r.closeup - r.today)} мс после «Сегодня»`);
+}, { latencyMs: 800 });
+
 await browser.close();
 await server.close();
 if (failures.length) {

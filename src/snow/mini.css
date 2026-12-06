@@ -65,3 +65,13 @@
   padding: 1.6cqw 3.6cqw; font: 900 4.4cqw/1.1 'Nunito Variable', sans-serif; cursor: pointer; box-shadow: 0 1cqw 3cqw #0008;
 }
 .glade-mini .mini-final[hidden] { display: none; }
+/* зов после своей платёжки: внизу по центру, над мешками */
+.glade-mini .mini-call {
+  position: absolute; left: 50%; bottom: 4cqw; transform: translateX(-50%); z-index: 310; white-space: nowrap;
+  background: linear-gradient(#ffe27a, #f5c451); color: #3a2208; border: 0.4cqw solid #fff3dc; border-radius: 2.4cqw;
+  padding: 1.4cqw 3cqw; font: 900 3.8cqw/1.1 'Nunito Variable', sans-serif; cursor: pointer; box-shadow: 0 1cqw 3cqw #0008;
+  animation: mini-call 1.2s ease-in-out 3;
+}
+.glade-mini .mini-call[hidden] { display: none; }
+@keyframes mini-call { 50% { transform: translateX(-50%) scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .glade-mini .mini-call { animation: none; } }

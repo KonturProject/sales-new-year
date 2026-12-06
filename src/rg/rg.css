@@ -150,6 +150,8 @@ input.bad { border-color: #ff8a7a; background: #ff8a7a1f; }
 .glade-wrap { grid-area: glade; min-width: 0; }
 .glade-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .glade-title { margin: 0; font-size: 20px; }
+.glade-tools { display: flex; align-items: center; gap: 8px; }
+.glade-credits { margin-top: 6px; }
 .glade-box { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #1b2560; }
 .glade-box canvas { display: block; }
 .glade-note { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 16px; text-align: center; color: #fff3dc; font-weight: 800; }

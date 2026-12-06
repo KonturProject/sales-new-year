@@ -3,11 +3,15 @@ import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { Currency } from '@/engine/catalog';
 import { formatRub, parseRub, RUB_HINT } from '@/engine/format';
-import { finalKey, pendingFinal, readClosed, snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
+import { finalKey, pendingFinal, readClosed, snowEvents, type CandyEvent, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GroupCode } from '@/engine/types';
 import type { GladeGame } from '@/snow/glade/game';
 import { createMiniGlade } from '@/snow/mini';
 import { seenFinals } from '@/snow/seen';
+import { soundButton } from '@/snow/sound/button';
+import { createSoundEngine } from '@/snow/sound/engine';
+import { readSound } from '@/snow/sound/pref';
+import { MUSIC_CREDITS } from '@/snow/sound/tracks';
 import { finalView, gladeView, snowFeed, type GladeView } from '@/snow/view';
 import { paymentState, PAY_MAX_KOP, payKop, snowCard, snowCardText, todayText, treeCard, type PaymentState } from './model';
 
@@ -18,6 +22,10 @@ const CURRENCY_TITLE: Record<Currency, string> = { coins: 'Монеты', flakes
 const CURRENCIES: Currency[] = ['coins', 'flakes', 'keys'];
 const MORNING = 'Утром файл оплат заменит эти числа официальными.';
 const RANGE_HINT = `Сумма платёжки — от 0,01\u00a0₽ до ${formatRub(PAY_MAX_KOP)}`;
+/** Сколько висит зов «Ваша Снегурочка пляшет» и сколько после него раскрытие ещё показывает свой крупный план. */
+const CALL_MS = 10_000;
+/** Раскрытая поляна видна меньше чем на треть — звук затихает, новый крупный план ждёт (спека части 4, раздел 5, п. 7). */
+const IN_VIEW = 1 / 3;
 
 /** Полоса прогресса: заполнение — процент, не больше 100. */
 function meter(label: string): { el: HTMLElement; set(pct: number | null): void } {
@@ -100,8 +108,17 @@ export function createSnowBlock(o: {
     if (kop === null || addBtn.disabled) return;
     sending = true;
     refresh();
+    const before = ownEvents;
     try {
-      if ((await o.pay(kop)) === 'ok') input.value = '';
+      if ((await o.pay(kop)) === 'ok') {
+        input.value = '';
+        if (expanded) {
+          // свой танец не пропускают: страница едет к поляне; без целой конфеты — Снегурочка просто радуется
+          const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+          wrap.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+          if (ownEvents === before) game?.cheer(o.group);
+        }
+      }
     } finally {
       sending = false;
       refresh();
@@ -142,8 +159,14 @@ export function createSnowBlock(o: {
   // «⤢ Развернуть»: панели в ряд наверху, под ними поляна на Phaser; чанк — только по первому раскрытию
   const gladeTitle = h('h2', { class: 'glade-title' });
   const collapseBtn = h('button', { type: 'button', class: 'glade-collapse', 'data-glade-collapse': '', onclick: () => collapse() }, 'Свернуть ✕');
+  // звук: один движок на блок, AudioContext — только после нажатия «Звук» (спека части 4, раздел 8)
+  const sound = createSoundEngine('', readSound({ getItem: (k) => localStorage.getItem(k) }));
+  const soundBtn = soundButton(sound, { setItem: (k, v) => localStorage.setItem(k, v) });
   const box = h('div', { class: 'glade-box', 'data-snow-glade': '' });
-  const wrap = h('section', { class: 'glade-wrap', hidden: true }, h('div', { class: 'glade-head', 'data-glade-head': '' }, gladeTitle, collapseBtn), box);
+  const wrap = h('section', { class: 'glade-wrap', hidden: true },
+    h('div', { class: 'glade-head', 'data-glade-head': '' }, gladeTitle, h('div', { class: 'glade-tools' }, soundBtn, collapseBtn)),
+    box,
+    h('p', { class: 'music-credits glade-credits' }, MUSIC_CREDITS));
   let game: GladeGame | null = null;
   let loading = false;
   let expanded = false;
@@ -152,6 +175,35 @@ export function createSnowBlock(o: {
   /** Финалы недель, которые этот браузер уже видел (замысел 4.3: каждый зритель — один раз). */
   const seen = seenFinals({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
   let playing = false;
+  /** Поляна на виду (не прокручена с глаз). */
+  let inView = false;
+  /** Сколько своих начислений пришло: платёжка без них — радость без камеры. */
+  let ownEvents = 0;
+  /** Своё начисление, пока поляна свёрнута или грузится: раскрытие в течение 10 с показывает его крупный план. */
+  let pendingOwn: { event: CandyEvent; until: number } | null = null;
+  let callTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function setCall(on: boolean): void {
+    mini.setCall(on);
+    if (callTimer !== null) clearTimeout(callTimer);
+    callTimer = on ? setTimeout(() => {
+      callTimer = null;
+      mini.setCall(false);
+    }, CALL_MS) : null;
+  }
+
+  /** События для первого кадра раскрытой поляны: своё начисление, если оно ещё свежее. */
+  function takePending(): CandyEvent[] {
+    const p = pendingOwn;
+    pendingOwn = null;
+    setCall(false);
+    return p && Date.now() < p.until ? [p.event] : [];
+  }
+
+  /** Звук слышен, только когда поляна раскрыта, на виду и вкладка открыта; иначе затихает за 0,2 с. */
+  function syncHush(): void {
+    sound.hush(!(expanded && inView && document.visibilityState === 'visible'));
+  }
 
   /** Неувиденный финал — сразу на раскрытой поляне; после него — следующий неувиденный, потом текущая неделя. */
   function playPending(): void {
@@ -188,21 +240,25 @@ export function createSnowBlock(o: {
     collapseBtn.focus({ preventScroll: true });
     if (game) {
       game.wake();
-      if (lastView) game.update(lastView, []);
+      if (lastView) game.update(lastView, takePending());
       playPending();
+      syncHush();
       return;
     }
+    syncHush();
     if (loading) return;
     loading = true;
     box.replaceChildren(h('p', { class: 'glade-note' }, 'Загружаем поляну…'));
     import('@/snow/glade/game')
       .then((m) => {
         box.replaceChildren();
-        return m.createGladeGame(box);
+        return m.createGladeGame(box, { sound });
       })
       .then((g) => {
         game = g;
-        if (lastView) g.update(lastView, []);
+        g.setInView(inView);
+        // своя платёжка, пока грузилась поляна, — её крупный план сразу
+        if (lastView) g.update(lastView, expanded ? takePending() : []);
         if (!expanded) g.sleep();
         else playPending();
       })
@@ -221,6 +277,7 @@ export function createSnowBlock(o: {
     wrap.hidden = true;
     scrollTo(scrollX, scrollBefore);
     game?.sleep();
+    syncHush();
     mini.setActive(true);
     mini.el.querySelector<HTMLElement>('[data-glade-expand]')?.focus({ preventScroll: true });
   }
@@ -228,6 +285,16 @@ export function createSnowBlock(o: {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && expanded && !document.querySelector('dialog[open]')) collapse();
   });
+  document.addEventListener('visibilitychange', syncHush);
+  // поляна прокручена с глаз (например, к лавке): новый крупный план ждёт, звук затихает
+  if (typeof IntersectionObserver !== 'undefined') {
+    new IntersectionObserver(([e]) => {
+      inView = !!e && e.isIntersecting && e.intersectionRatio >= IN_VIEW - 0.01;
+      game?.setInView(inView);
+      syncHush();
+    }, { threshold: [0, IN_VIEW, 0.5, 1] }).observe(wrap);
+  } else inView = true;
+  syncHush();
   /** Прошлый вход событий поляны; при смене недели — заново, без «фантомного» падения. */
   let prev: SnowFeed | null = null;
   let prevWeek: SnowWeekN | null = null;
@@ -268,6 +335,13 @@ export function createSnowBlock(o: {
       const events = view.phase === 'running' ? snowEvents(prev, feed, view.week) : [];
       prev = feed;
       prevWeek = view.week;
+      const own = events.find((e) => e.group === o.group);
+      if (own) {
+        ownEvents++;
+        // свёрнуто — зов на миниатюре; раскрыто, но поляна ещё грузится — покажем после загрузки
+        if (!expanded || !game) pendingOwn = { event: own, until: Date.now() + CALL_MS };
+        if (!expanded) setCall(true);
+      }
       lastView = view;
       lastSnap = s;
       if (!playing) gladeTitle.textContent = view.header;
