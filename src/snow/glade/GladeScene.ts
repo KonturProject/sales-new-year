@@ -12,6 +12,8 @@ import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate, HURRY_MAX, 
 import type { SnowSound } from '../sound/engine';
 import { TRACKS } from '../sound/tracks';
 import { PLATE, plateCanvas } from './plate';
+import type { Line, LineRole } from '../lines/lines';
+import { pickLine, RECENT, thresholdOf, type LineFacts } from '../lines/pick';
 
 /** Активных тел Matter не больше — следующая конфета ждёт. */
 const MAX_BODIES = 40;
@@ -104,6 +106,41 @@ interface ShotRun {
   hurryBy: number | null;
 }
 
+/** Облачко реплики над головой говорящей (спека части 4, раздел 9). */
+interface Bubble {
+  g: GroupCode;
+  id: number;
+  gfx: Phaser.GameObjects.Graphics;
+  text: Phaser.GameObjects.Text;
+  timer: Phaser.Time.TimerEvent | null;
+  fade: Phaser.Tweens.Tween | null;
+  /** С какими размерами и местом облачко нарисовано: перерисовка — только когда изменились. */
+  sig: string;
+}
+
+/** Облачко висит 3,5 с: появляется за 150 мс, исчезает за 250. */
+const LINE_MS = 3500;
+const LINE_IN_MS = 150;
+const LINE_OUT_MS = 250;
+/** Реплика начисления — не чаще раза в 20 с. */
+const CHARGE_GAP_MS = 20_000;
+/** Пауза между репликами диалога начала дня. */
+const DIALOG_GAP_MS = 300;
+/** Тишина — 3–5 минут без событий. */
+const QUIET_MIN_MS = 180_000;
+const QUIET_MAX_MS = 300_000;
+const LEVELS = [[90, 'near'], [100, 'plan'], [150, 'over']] as const;
+
+const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const shuffled = <T>(a: readonly T[]): T[] => {
+  const r = [...a];
+  for (let i = r.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [r[i], r[j]] = [r[j], r[i]];
+  }
+  return r;
+};
+
 /** Пустой осевший мешок после «Фух!» (кадр 5 листа мешка). */
 const SACK_EMPTY = 5;
 const PHEW_TITLE = 'Фух! На этой неделе я поработала на максимум!';
@@ -143,6 +180,22 @@ export class GladeScene extends Phaser.Scene {
   private ticks = 0;
   /** Чья песня сейчас звучит из сцены (крупный план или награждение). */
   private songOf: GroupCode | null = null;
+  /** Облачко реплики: на поляне одно (часть 4б). */
+  private bubble: Bubble | null = null;
+  /** Следующая реплика диалога начала дня. */
+  private dialog: Phaser.Time.TimerEvent | null = null;
+  /** Диалог дня попросили, он ещё не начался: ждёт, когда поляна свободна (после финала, крупных планов). */
+  private greetPending = false;
+  /** Последние реплики — не повторяются. */
+  private recent: number[] = [];
+  /** Время сцены последней реплики начисления. */
+  private lastCharge = -Infinity;
+  /** Пороги 90 / 100 / 150 %, уже прозвучавшие: `неделя:группа:порог`. */
+  private reached = new Set<string>();
+  /** Для проверок: тишина через столько мс вместо случайных 3–5 минут. */
+  quietMs: number | null = null;
+  /** Сколько ещё мс покоя до реплики тишины; считается тактами покоя — во сне и в скрытой вкладке стоит. */
+  private quietLeft = QUIET_MIN_MS;
   /** События, пришедшие во время награждения и «Фух!»: встают в очередь после финала (спека части 4, раздел 5, п. 6). */
   private finalEvents: CandyEvent[] = [];
   /** Идёт общее падение после финала: очередь ждёт его конца (своя платёжка — нет). */
@@ -196,6 +249,7 @@ export class GladeScene extends Phaser.Scene {
     this.time.addEvent({ delay: 1000, loop: true, callback: () => this.idleTick() });
     this.layout();
     // Marmelad приходит по требованию: когда загрузится — таблички перерисовать его буквами
+    void document.fonts?.load(`800 20px ${FONT}`);
     void document.fonts?.load(`20px ${PLATE.font}`).then(() => {
       if (!this.sys?.game) return;
       for (const g of GROUPS) {
@@ -228,6 +282,10 @@ export class GladeScene extends Phaser.Scene {
     this.laidH = H;
     this.cameras.main.setBounds(0, 0, W, H);
     this.banner.setPosition(W / 2, H * 0.1).setFontSize(Math.max(14, 2.4 * this.cqw)).setWordWrapWidth(W * 0.8);
+    if (this.bubble) {
+      this.bubble.text.setFontSize(Math.max(12, 1.5 * this.cqw)).setWordWrapWidth(20 * this.cqw);
+      this.bubble.sig = '';
+    }
     for (const g of GROUPS) {
       const p = this.spots[g];
       const maxW = sackSize(PILE_FOR, GLADE_SPOTS[g].y, false).w * this.cqw;
@@ -310,6 +368,7 @@ export class GladeScene extends Phaser.Scene {
       if (!quiet) this.finalEvents.push(...events);
       return;
     }
+    if (!quiet && events.length) this.quietReset();
     const own = v.groups.find((g) => g.own)?.group ?? null;
     // своя платёжка во время общего падения после финала не ждёт его конца
     if (this.holdQueue && !quiet && events.some((e) => e.group === own)) this.holdQueue = false;
@@ -348,6 +407,7 @@ export class GladeScene extends Phaser.Scene {
         } else {
           // новое начисление посреди крупного плана — досыпаем до числа в карточке
           const to = gv.candies!;
+          if (to > cur.to && this.shot?.phase !== 'approach') this.speakLevel(gv.group, cur.to, to);
           this.closeups = { ...this.closeups, current: { ...cur, to } };
           if (p.fall) {
             p.fall.to = to;
@@ -433,6 +493,8 @@ export class GladeScene extends Phaser.Scene {
     this.placeSpot(s.group);
     const run: ShotRun = { group: s.group, phase: 'approach', timer: null, hurryBy: null };
     this.shot = run;
+    this.hush();
+    this.quietReset();
     const c = this.shotCenter(s.group);
     const cam = this.cameras.main;
     cam.pan(c.x, c.y, CAM_MS.approach, 'Sine.easeInOut', true);
@@ -442,6 +504,7 @@ export class GladeScene extends Phaser.Scene {
       const cur = this.closeups.current;
       if (!cur || cur.group !== s.group) return this.shotDone();
       this.shotFall(p, cur.from, cur.to);
+      this.speakShot(s.group, cur.from, cur.to);
       if (run.hurryBy !== null) this.hurryShot();
     });
     this.publish();
@@ -510,6 +573,7 @@ export class GladeScene extends Phaser.Scene {
     run?.timer?.remove();
     this.shot = null;
     this.stopSong();
+    this.quietReset();
     this.closeups = { current: null, waiting: this.closeups.waiting };
     this.pump();
     this.publish();
@@ -582,6 +646,7 @@ export class GladeScene extends Phaser.Scene {
     this.queuedFinal = null;
     this.finishFinal();
     this.resetShots();
+    this.hush();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
     const fin: Final = { view: f, done, timers: [], tweens: [], bits: [] };
     this.final = fin;
@@ -801,6 +866,7 @@ export class GladeScene extends Phaser.Scene {
     }
     if (changed) this.publish();
     for (const g of GROUPS) this.danceTick(this.spots[g]);
+    this.placeBubble();
     this.publishCam();
     this.publishDance();
   }
@@ -912,6 +978,7 @@ export class GladeScene extends Phaser.Scene {
       if (p.fall || p.dance || p.hop || p.react) return;
       p.mascot.setFrame((this.ticks + (i * 2) % 5) % (3 + (i % 3)) === 0 ? SNOW_POSE.idle : SNOW_POSE.stand);
     });
+    this.talkTick();
   }
 
   /** Кто танцует и какая часть — для проверок; пишется, только когда изменилось. */
@@ -968,8 +1035,186 @@ export class GladeScene extends Phaser.Scene {
     if (!this.ready) return;
     this.finishFinal();
     this.resetShots();
+    this.hush();
+    this.quietReset();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
     if (this.view) this.apply(this.view, []);
+  }
+
+  /** Диалог начала дня: начнётся, когда поляна свободна (спека части 4, раздел 9). */
+  greet(): void {
+    this.greetPending = true;
+  }
+
+  /** Факты говорящей по текущему виду: своя ли группа кабинета, конфет (= % плана) за неделю. */
+  private factsOf(g: GroupCode): LineFacts {
+    const gv = this.view?.groups.find((x) => x.group === g);
+    return { group: g, own: !!gv?.own, candies: gv?.candies ?? null };
+  }
+
+  /** Поляна свободна и на виду: нет финала, крупного плана, очереди, падений, облачка и диалога. */
+  private freeGlade(): boolean {
+    return this.ready && !!this.view && !this.final && !this.shot && !this.closeups.waiting.length && !this.holdQueue && !this.bubble
+      && !this.dialog && this.inView && this.game.loop.running && document.visibilityState === 'visible' && GROUPS.every((g) => !this.spots[g].fall);
+  }
+
+  private quietReset(): void {
+    this.quietLeft = this.quietMs ?? QUIET_MIN_MS + Math.random() * (QUIET_MAX_MS - QUIET_MIN_MS);
+  }
+
+  /** Такт покоя: ждущий диалог дня или реплика тишины на общем плане. */
+  private talkTick(): void {
+    if (!this.freeGlade()) return this.quietReset();
+    if (this.greetPending) return this.startGreet();
+    if (this.quietMs !== null) this.quietLeft = Math.min(this.quietLeft, this.quietMs);
+    this.quietLeft -= 1000;
+    if (this.quietLeft > 0) return;
+    for (const g of shuffled(GROUPS)) {
+      const line = pickLine('quiet', 'any', this.factsOf(g), this.recent, Math.random);
+      if (line) return this.say(g, line);
+    }
+    this.quietReset();
+  }
+
+  /** Диалог дня: одна начинает, одна или две отвечают — все разные. */
+  private startGreet(): void {
+    this.greetPending = false;
+    const picked: { g: GroupCode; line: Line }[] = [];
+    const used = [...this.recent];
+    const take = (role: LineRole): void => {
+      for (const g of shuffled(GROUPS)) {
+        if (picked.some((x) => x.g === g)) continue;
+        const line = pickLine('greet', role, this.factsOf(g), used, Math.random);
+        if (!line) continue;
+        picked.push({ g, line });
+        used.push(line.id);
+        return;
+      }
+    };
+    take('opener');
+    if (!picked.length) return;
+    take('reply');
+    if (Math.random() < 0.5) take('reply');
+    const step = (i: number): void => {
+      this.dialog = null;
+      this.say(picked[i].g, picked[i].line);
+      if (i + 1 < picked.length) this.dialog = this.time.delayedCall(LINE_MS + DIALOG_GAP_MS, () => step(i + 1));
+    };
+    step(0);
+  }
+
+  /** Начало падения в крупном плане: впервые за неделю 90 / 100 / 150 % — её реплика, иначе реплика начисления. */
+  private speakShot(g: GroupCode, from: number, to: number): void {
+    if (this.speakLevel(g, from, to)) return;
+    if (this.time.now - this.lastCharge < CHARGE_GAP_MS) return;
+    const near = this.inFrameOf(g);
+    const who = near.length && Math.random() < 0.5 ? near[Math.floor(Math.random() * near.length)] : g;
+    const role: LineRole = who === g ? 'self' : 'neighbor';
+    const line = pickLine('charge', role, this.factsOf(who), this.recent, Math.random);
+    if (!line) return;
+    this.lastCharge = this.time.now;
+    this.say(who, line);
+  }
+
+  /** Рост from → to перешёл порог, который группе на этой неделе ещё не звучал, — говорит сама. */
+  private speakLevel(g: GroupCode, from: number, to: number): boolean {
+    const kind = thresholdOf(from, to);
+    const week = this.view?.week ?? 0;
+    if (!kind || this.reached.has(`${week}:${g}:${kind}`)) return false;
+    for (const [t, k] of LEVELS) if (t <= to) this.reached.add(`${week}:${g}:${k}`);
+    const line = pickLine(kind, 'self', this.factsOf(g), this.recent, Math.random);
+    if (!line) return false;
+    this.lastCharge = this.time.now;
+    this.say(g, line);
+    return true;
+  }
+
+  /** Соседки в кадре крупного плана группы, которые не падают и не танцуют. */
+  private inFrameOf(g: GroupCode): GroupCode[] {
+    const { width: W, height: H } = this.scale;
+    const center = this.shotCenter(g);
+    return GROUPS.filter((n) => n !== g && !this.spots[n].fall && !this.spots[n].dance
+      && inFrame(center, W, H, CLOSEUP_ZOOM, { x: GLADE_SPOTS[n].x * W / 100, y: GLADE_SPOTS[n].y * H / 100 }));
+  }
+
+  /** Облачко с репликой над головой говорящей; прежнее облачко уходит. */
+  private say(g: GroupCode, line: Line): void {
+    this.unsay();
+    const c = this.cqw;
+    const text = this.add.text(0, 0, line.text, {
+      fontFamily: FONT, fontStyle: '800', color: '#24306e', align: 'center', wordWrap: { width: 20 * c },
+    }).setFontSize(Math.max(12, 1.5 * c)).setOrigin(0.5).setResolution(2).setDepth(211).setAlpha(0);
+    const gfx = this.add.graphics().setDepth(210).setAlpha(0);
+    const b: Bubble = { g, id: line.id, gfx, text, timer: null, fade: null, sig: '' };
+    this.bubble = b;
+    this.recent = [...this.recent, line.id].slice(-RECENT);
+    this.quietReset();
+    b.fade = this.tweens.add({ targets: [gfx, text], alpha: 1, duration: LINE_IN_MS });
+    b.timer = this.time.delayedCall(LINE_MS - LINE_OUT_MS, () => {
+      b.fade?.stop();
+      b.fade = this.tweens.add({ targets: [gfx, text], alpha: 0, duration: LINE_OUT_MS, onComplete: () => this.bubble === b && this.unsay() });
+    });
+    this.host.dataset.line = `${g}:${line.id}`;
+    this.placeBubble();
+  }
+
+  /** Облачко убрано (диалог — нет). */
+  private unsay(): void {
+    const b = this.bubble;
+    if (!b) return;
+    this.bubble = null;
+    b.timer?.remove();
+    b.fade?.stop();
+    b.gfx.destroy();
+    b.text.destroy();
+    this.host.dataset.line = '';
+    this.host.dataset.lineBox = '';
+  }
+
+  /** Облачко и остаток диалога убраны (крупный план, финал, свернули, вкладка скрыта). */
+  private hush(): void {
+    this.unsay();
+    this.dialog?.remove();
+    this.dialog = null;
+  }
+
+  /**
+   * Облачко над головой говорящей, размером как на общем плане при любом приближении (масштаб 1/zoom), целиком в
+   * видимом кадре камеры с отступом в сотую ширины; не влезает сверху — опускается, хвостик тянется к голове.
+   */
+  private placeBubble(): void {
+    const b = this.bubble;
+    if (!b) return;
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const k = 1 / cam.zoom;
+    const c = this.cqw * k;
+    const spot = GLADE_SPOTS[b.g];
+    const ax = this.spots[b.g].mascot.x;
+    const ay = spot.y * this.scale.height / 100 - figureHeight(spot.y, false) * this.cqw - 0.3 * this.cqw;
+    b.text.setScale(k);
+    const w = b.text.displayWidth + 1.8 * c;
+    const h = b.text.displayHeight + 1.1 * c;
+    const m = c;
+    const x = clampTo(ax - w / 2, v.x + m, v.x + v.width - m - w);
+    const y = clampTo(ay - 1.2 * c - h, v.y + m, v.y + v.height - m - h);
+    const sig = [x, y, w, h, ax, ay, k].map((n) => n.toFixed(1)).join(',');
+    if (sig === b.sig) return;
+    b.sig = sig;
+    const r = Math.min(h / 2, 0.9 * c);
+    const half = 0.7 * c;
+    const tx = clampTo(ax, x + r + half, x + w - r - half);
+    const g = b.gfx.clear();
+    g.lineStyle(2 * k, 0xc9d6f5, 1).fillStyle(0xffffff, 1);
+    const tail = ay > y + h + c * 0.3;
+    if (tail) {
+      g.fillTriangle(tx - half, y + h - k, tx + half, y + h - k, ax, ay);
+      g.strokeTriangle(tx - half, y + h - k, tx + half, y + h - k, ax, ay);
+    }
+    g.fillRoundedRect(x, y, w, h, r).strokeRoundedRect(x, y, w, h, r);
+    if (tail) g.fillRect(tx - half + 2 * k, y + h - 2 * k, 2 * half - 4 * k, 3 * k);
+    b.text.setPosition(x + w / 2, y + h / 2);
+    this.host.dataset.lineBox = [x, y, w, h].map((n) => n.toFixed(1)).join(',');
   }
 
   private bodies(): number {

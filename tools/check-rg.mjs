@@ -1252,6 +1252,116 @@ await scenario('крупный план: мок с задержкой ответ
   check(r.today !== null && r.closeup !== null && r.closeup - r.today <= 1500, `камера к своей через ${r.closeup === null || r.today === null ? '—' : Math.round(r.closeup - r.today)} мс после «Сегодня»`);
 }, { latencyMs: 800 });
 
+// ── Снегурочки, часть 4б: реплики ──
+const { LINES } = await server.ssrLoadModule('/src/snow/lines/lines.ts');
+/** id реплик, которые может сказать Снегурочка группы `g` по одному из поводов. */
+const lineIds = (triggers, g = null) => new Set(LINES.filter((l) => l.triggers.some((t) => triggers.includes(t)) && (!g || !l.group || l.group === g)).map((l) => l.id));
+/** Пишет в странице каждый кадр, пока видно облачко: реплика, её коробка в мире, камера, крупный план. */
+function recordLines(page) {
+  return page.evaluate(() => {
+    const rec = { frames: [], said: [] };
+    window.__lines = rec;
+    const t0 = performance.now();
+    const tick = () => {
+      const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+      const t = Math.round(performance.now() - t0);
+      if (d.line) {
+        rec.frames.push({ t, line: d.line, box: d.lineBox, cam: d.cam, zoom: Number(d.zoom), closeup: d.closeup ?? '' });
+        if (rec.said.at(-1)?.line !== d.line) rec.said.push({ t, line: d.line, closeup: d.closeup ?? '', zoom: Number(d.zoom) });
+      } else if (rec.said.length && rec.said.at(-1).line !== '') rec.said.push({ t, line: '' });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+const linesRec = (page) => page.evaluate(() => window.__lines);
+const spoken = (r) => r.said.filter((s) => s.line);
+const lineOf = (s) => ({ g: s.line.split(':')[0], id: Number(s.line.split(':')[1]) });
+/** Коробка облачка внутри видимого прямоугольника камеры (допуск 1 px). */
+function boxInside(f) {
+  const [x, y, w, h] = f.box.split(',').map(Number);
+  const [vx, vy, vw, vh] = f.cam.split(',').map(Number);
+  return x >= vx - 1 && y >= vy - 1 && x + w <= vx + vw + 1 && y + h <= vy + vh + 1;
+}
+
+await scenario('реплика: своя платёжка — облачко в начале крупного плана, целиком в кадре', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await recordOwn(page, 'СР1');
+  await recordLines(page);
+  await payFor(page, '20000');
+  await waitTrue(page, () => window.__rec?.zoom !== null, null, 15000);
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 4000);
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-реплика-крупный-план.png` }));
+  await waitTrue(page, () => !document.querySelector('[data-snow-glade]')?.dataset.line, null, 5000);
+  const r = await linesRec(page);
+  const first = spoken(r).find((s) => s.closeup === 'СР1');
+  check(got && first, `в крупном плане своей группы нет облачка: ${JSON.stringify(r.said)}`);
+  if (first) {
+    const { id } = lineOf(first);
+    check(lineIds(['charge', 'near', 'plan', 'over']).has(id), `в начале крупного плана не реплика начисления: № ${id}`);
+    const zoomed = r.frames.filter((f) => f.zoom >= 1.79 && f.closeup === 'СР1');
+    const out = zoomed.filter((f) => !boxInside(f));
+    check(zoomed.length > 10 && out.length === 0, `облачко вне кадра в ${out.length} из ${zoomed.length} кадров: ${JSON.stringify(out[0] ?? null)}`);
+  }
+});
+
+await scenario('реплика: платёжка через 150 % — перевыполнение; после «Убрать последнюю» и снова — не повторяется', async ({ check, open }) => {
+  const page = await openGlade(open);
+  const k0 = await cardCandies(page);
+  check(k0 < 150, `у СР1 в демо уже ${k0} конфет — порог 150 не пересечь`);
+  await recordLines(page);
+  await payFor(page, '9000000');
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line && s.closeup === 'СР1'), null, 15000);
+  const k1 = await cardCandies(page);
+  check(k1 >= 150, `после платёжки у СР1 ${k1} конфет — не 150`);
+  const first = spoken(await linesRec(page)).find((s) => s.closeup === 'СР1');
+  check(got && first && lineIds(['over'], 'СР1').has(lineOf(first).id), `в крупном плане не реплика перевыполнения: ${JSON.stringify(first ?? null)}`);
+  await settled(page).catch(() => {});
+  await page.waitForTimeout(4000);
+  await removeLast(page);
+  await page.waitForFunction((k) => Number((/🍬 (\d+)/.exec(document.querySelector('[data-snow-card]')?.textContent ?? '') ?? [])[1]) < k, k1, { timeout: 15000 });
+  await settled(page).catch(() => {});
+  await recordLines(page);
+  await payFor(page, '9000000');
+  await waitTrue(page, () => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, 15000);
+  await page.waitForTimeout(3000);
+  const again = spoken(await linesRec(page)).filter((s) => s.closeup === 'СР1').map((s) => lineOf(s).id);
+  check(!again.some((id) => lineIds(['over', 'plan', 'near']).has(id)), `порог прозвучал второй раз за неделю: ${again.join(', ')}`);
+});
+
+await scenario('реплика: тишина — одна реплика на общем плане', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await settled(page).catch(() => {});
+  await recordLines(page);
+  await page.evaluate(() => { window.__glade.quietMs = 1500; });
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line), null, 6000);
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-реплика-тишина.png` }));
+  const r = spoken(await linesRec(page));
+  check(got, 'тишина 1,5 с — облачка нет');
+  const quiet = lineIds(['quiet']);
+  for (const s of r) {
+    check(s.closeup === '' && s.zoom === 1, `реплика тишины не на общем плане: ${JSON.stringify(s)}`);
+    const { g, id } = lineOf(s);
+    check(quiet.has(id) || lineIds(['greet']).has(id), `не реплика тишины: № ${id}`);
+    const l = LINES[id - 1];
+    check(!l.group || l.group === g, `реплика № ${id} в характере ${l.group} — у ${g}`);
+  }
+});
+
+await scenario('реплика: «Свернуть» посреди облачка — после раскрытия облачка нет', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await settled(page).catch(() => {});
+  await page.evaluate(() => { window.__glade.quietMs = 1000; });
+  const got = await waitTrue(page, () => !!document.querySelector('[data-snow-glade]')?.dataset.line, null, 6000);
+  check(got, 'облачка не дождались');
+  await page.click('[data-glade-collapse]');
+  await page.waitForTimeout(800);
+  await expand(page);
+  await page.waitForTimeout(400);
+  const line = await page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.line ?? null);
+  check(line === '', `после «Свернуть» и «Развернуть» облачко: «${line}»`);
+});
+
 await browser.close();
 await server.close();
 if (failures.length) {

@@ -17,6 +17,8 @@ export interface GladeGame {
   cheer(g: GroupCode): void;
   /** Поляна видна или прокручена с глаз: новый крупный план начинается только на виду. */
   setInView(on: boolean): void;
+  /** Диалог Снегурочек в начале дня: начнётся, когда поляна свободна (после финала и крупных планов). */
+  greet(): void;
   destroy(): void;
 }
 
@@ -56,6 +58,7 @@ export function createGladeGame(parent: HTMLElement, o: { sound?: SnowSound } = 
       },
       cheer: (g) => scene.cheer(g),
       setInView: (on) => scene.setInView(on),
+      greet: () => scene.greet(),
       destroy: () => game.destroy(true),
     };
   });
