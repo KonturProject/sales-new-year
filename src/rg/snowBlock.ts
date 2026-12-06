@@ -1,11 +1,12 @@
 import { h } from '@/admin/dom';
-import type { Snapshot } from '@/data/api';
+import { serverToday, type Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { Currency } from '@/engine/catalog';
 import { formatRub, parseRub, RUB_HINT } from '@/engine/format';
 import { finalKey, pendingFinal, readClosed, snowEvents, type CandyEvent, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GroupCode } from '@/engine/types';
 import type { GladeGame } from '@/snow/glade/game';
+import { firstToday } from '@/snow/lines/memory';
 import { createMiniGlade } from '@/snow/mini';
 import { seenFinals } from '@/snow/seen';
 import { soundButton } from '@/snow/sound/button';
@@ -173,7 +174,8 @@ export function createSnowBlock(o: {
   let lastView: GladeView | null = null;
   let lastSnap: Snapshot | null = null;
   /** Финалы недель, которые этот браузер уже видел (замысел 4.3: каждый зритель — один раз). */
-  const seen = seenFinals({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
+  const store: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) };
+  const seen = seenFinals(store);
   let playing = false;
   /** Поляна на виду (не прокручена с глаз). */
   let inView = false;
@@ -228,6 +230,11 @@ export function createSnowBlock(o: {
   /** Прокрутка до раскрытия: «Свернуть» возвращает на это место. */
   let scrollBefore = 0;
 
+  /** Диалог Снегурочек — первый показ раскрытой поляны за день в этом браузере (спека части 4, раздел 9). */
+  function greetToday(): void {
+    if (game && expanded && lastSnap && firstToday(store, serverToday(lastSnap))) game.greet();
+  }
+
   function expand(): void {
     if (expanded) return;
     expanded = true;
@@ -243,6 +250,7 @@ export function createSnowBlock(o: {
       // неувиденный финал — первым; своё начисление встанет в очередь после него
       playPending();
       if (lastView) game.update(lastView, takePending());
+      greetToday();
       syncHush();
       return;
     }
@@ -261,6 +269,7 @@ export function createSnowBlock(o: {
         // неувиденный финал — первым; своя платёжка, пока грузилась поляна, — крупным планом сразу или после финала
         if (expanded) playPending();
         if (lastView) g.update(lastView, expanded ? takePending() : []);
+        greetToday();
         if (!expanded) g.sleep();
       })
       .catch(() => {
@@ -351,6 +360,7 @@ export function createSnowBlock(o: {
       if (game && expanded) {
         game.update(view, events);
         playPending();
+        greetToday();
       }
     },
   };

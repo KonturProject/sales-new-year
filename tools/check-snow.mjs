@@ -233,6 +233,51 @@ for (const [tag, viewport] of [['ноутбук', { width: 1366, height: 768 }],
   });
 }
 
+// ── часть 4б: реплики на странице руководства ──
+const { LINES } = await server.ssrLoadModule('/src/snow/lines/lines.ts');
+/** Записывает в странице сказанные реплики («группа:id») по порядку. */
+const recordLines = (page) => page.evaluate(() => {
+  const said = [];
+  window.__said = said;
+  const tick = () => {
+    const l = document.querySelector('[data-lead-glade]')?.dataset.line ?? '';
+    if (l && said.at(-1) !== l) said.push(l);
+    if (!l && said.length && said.at(-1) !== '') said.push('');
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+const saidLines = async (page) => (await page.evaluate(() => window.__said)).filter(Boolean).map((s) => ({ g: s.split(':')[0], id: Number(s.split(':')[1]) }));
+
+await scenario('страница руководства: диалог дня один раз; перезагрузка не повторяет; реплик «своя» нет', async ({ mock, check, open }) => {
+  const page = await open({ width: 1920, height: 1080 }, `#k=${MOCK_SCREEN_KEY}`, '&pollMs=1000');
+  await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await recordLines(page);
+  const got = await waitLead(page, () => window.__said.some(Boolean), null, 15000);
+  check(got, 'при открытии страницы диалога дня нет');
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.screenshot({ path: `${OUT}/snow-lead-диалог-дня.png` }));
+  await page.waitForTimeout(12500);
+  const dialog = await saidLines(page);
+  const openers = new Set(LINES.filter((l) => l.triggers.includes('greet') && l.role !== 'reply').map((l) => l.id));
+  const replies = new Set(LINES.filter((l) => l.triggers.includes('greet') && l.role !== 'opener').map((l) => l.id));
+  check(dialog.length >= 2 && dialog.length <= 3 && openers.has(dialog[0]?.id) && dialog.slice(1).every((l) => replies.has(l.id))
+    && new Set(dialog.map((l) => l.g)).size === dialog.length, `диалог дня: ${JSON.stringify(dialog)}`);
+  for (const [g, kop] of [['СР5', 20_000_000], ['СР9', 20_000_000], ['СР2', 20_000_000]]) {
+    pay(mock, g, kop);
+    await waitLead(page, (x) => document.querySelector('[data-lead-glade]')?.dataset.closeup === x, g, 30000);
+    await waitLead(page, () => document.querySelector('[data-lead-glade]')?.dataset.closeup === '', null, 30000);
+  }
+  const all = await saidLines(page);
+  check(all.length > dialog.length, `за три крупных плана ни одной реплики: ${JSON.stringify(all)}`);
+  check(!all.some((l) => l.id === 14 || l.id === 15), `на странице руководства реплика «своя»: ${JSON.stringify(all)}`);
+  await page.reload();
+  await page.waitForFunction(() => /СР1:/.test(document.querySelector('[data-lead-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
+  await recordLines(page);
+  await page.waitForTimeout(6000);
+  const again = await saidLines(page);
+  check(again.length === 0, `после перезагрузки снова реплики: ${JSON.stringify(again)}`);
+});
+
 await browser.close();
 await server.close();
 if (failures.length) {

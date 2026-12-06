@@ -6,6 +6,7 @@ import { api, resolvePollMs, screenKey, serverToday, type Snapshot } from '@/dat
 import { createStore } from '@/data/store';
 import { finalKey, pendingFinal, readClosed, snowEvents, type SnowFeed, type SnowWeekN } from '@/engine/snow';
 import type { GladeGame } from '../glade/game';
+import { firstToday } from '../lines/memory';
 import { resultsTable, startedWeeks } from '../results';
 import { seenFinals } from '../seen';
 import { soundButton } from '../sound/button';
@@ -47,7 +48,8 @@ async function start(): Promise<void> {
   let game: GladeGame | null = null;
   let prev: SnowFeed | null = null;
   let prevWeek: SnowWeekN | null = null;
-  const seen = seenFinals({ getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) });
+  const local: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) };
+  const seen = seenFinals(local);
   let playing = false;
 
   /** Финал на поляне; надпись сверху — «Итоги недели N», после — заголовок текущей недели. */
@@ -60,6 +62,11 @@ async function start(): Promise<void> {
       if (view) title.textContent = view.header;
       after();
     });
+  }
+
+  /** Диалог Снегурочек — первый показ поляны за день в этом браузере (спека части 4, раздел 9). */
+  function greetToday(): void {
+    if (game && last && firstToday(local, serverToday(last))) game.greet();
   }
 
   /** Неувиденный финал — при открытии страницы (замысел 4.3); после него — следующий неувиденный. */
@@ -133,6 +140,7 @@ async function start(): Promise<void> {
     game?.update(view, events);
     renderPanel();
     playPending();
+    greetToday();
   }
 
   const store = createStore({
@@ -160,6 +168,7 @@ async function start(): Promise<void> {
     game = await createGladeGame(gladeEl, { sound });
     if (view) game.update(view, []);
     playPending();
+    greetToday();
     renderPanel();
   } catch {
     gladeEl.replaceChildren(h('p', { class: 'lead-note' }, 'Поляну не удалось загрузить — обновите страницу'));

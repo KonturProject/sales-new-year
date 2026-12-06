@@ -1266,7 +1266,7 @@ function recordLines(page) {
       const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
       const t = Math.round(performance.now() - t0);
       if (d.line) {
-        rec.frames.push({ t, line: d.line, box: d.lineBox, cam: d.cam, zoom: Number(d.zoom), closeup: d.closeup ?? '' });
+        rec.frames.push({ t, line: d.line, box: d.lineBox, cam: d.cam, zoom: Number(d.zoom), closeup: d.closeup ?? '', final: d.final ?? '' });
         if (rec.said.at(-1)?.line !== d.line) rec.said.push({ t, line: d.line, closeup: d.closeup ?? '', zoom: Number(d.zoom) });
       } else if (rec.said.length && rec.said.at(-1).line !== '') rec.said.push({ t, line: '' });
       requestAnimationFrame(tick);
@@ -1361,6 +1361,51 @@ await scenario('реплика: «Свернуть» посреди облачк
   const line = await page.evaluate(() => document.querySelector('[data-snow-glade]')?.dataset.line ?? null);
   check(line === '', `после «Свернуть» и «Развернуть» облачко: «${line}»`);
 });
+
+/** Диалог дня из записи: 2–3 реплики разных Снегурочек, первая «начинает», остальные «отвечают». */
+function checkDialog(check, said, where) {
+  const lines = said.map(lineOf);
+  const openers = new Set(LINES.filter((l) => l.triggers.includes('greet') && l.role !== 'reply').map((l) => l.id));
+  const replies = new Set(LINES.filter((l) => l.triggers.includes('greet') && l.role !== 'opener').map((l) => l.id));
+  check(lines.length >= 2 && lines.length <= 3, `${where}: в диалоге ${lines.length} реплик: ${said.map((s) => s.line).join(', ')}`);
+  check(new Set(lines.map((l) => l.g)).size === lines.length, `${where}: говорят не разные Снегурочки: ${said.map((s) => s.line).join(', ')}`);
+  check(lines.length > 0 && openers.has(lines[0].id) && lines.slice(1).every((l) => replies.has(l.id)), `${where}: не диалог дня: ${said.map((s) => s.line).join(', ')}`);
+}
+await scenario('реплика: первое раскрытие за день — диалог 2–3 разных Снегурочек; второе — без диалога', async ({ check, open }) => {
+  const page = await open('СР1', LAPTOP);
+  await recordLines(page);
+  await expand(page);
+  const got = await waitTrue(page, () => window.__lines.said.filter((s) => s.line).length >= 1, null, 15000);
+  check(got, 'после первого раскрытия за день диалога нет');
+  if (OUT && got) await page.waitForTimeout(600).then(() => page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-диалог-дня.png` }));
+  await page.waitForTimeout(12500);
+  const said = spoken(await linesRec(page));
+  checkDialog(check, said, 'кабинет');
+  for (const s of said) check(s.closeup === '' && s.zoom === 1, `реплика диалога не на общем плане: ${JSON.stringify(s)}`);
+  await page.click('[data-glade-collapse]');
+  await page.waitForTimeout(500);
+  await recordLines(page);
+  await expand(page);
+  await page.waitForTimeout(6000);
+  const again = spoken(await linesRec(page));
+  check(again.length === 0, `второе раскрытие за день — снова реплики: ${again.map((s) => s.line).join(', ')}`);
+});
+
+await scenario('реплика: первый показ дня при неувиденном финале — диалог после финала', async ({ mock, check, open }) => {
+  closeWeek1(mock);
+  const page = await open('СР1', LAPTOP);
+  await recordLines(page);
+  await expand(page);
+  await waitFinal(page, 'award');
+  await waitFinal(page, '', 30000);
+  const got = await waitTrue(page, () => window.__lines.said.some((s) => s.line), null, 20000);
+  await page.waitForTimeout(8000);
+  const r = await linesRec(page);
+  const during = r.frames.filter((f) => f.final);
+  check(during.length === 0, `облачко во время финала: ${JSON.stringify(during[0] ?? null)}`);
+  check(got, 'после финала диалога дня нет');
+  checkDialog(check, spoken(r), 'после финала');
+}, { realClock: false });
 
 await browser.close();
 await server.close();
