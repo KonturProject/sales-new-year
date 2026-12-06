@@ -938,6 +938,51 @@ await scenario('крупный план: опрос без событий оче
   check(q0 === 'СР5,СР9' && g.queue === 'СР5,СР9' && g.closeup === 'СР2', `очередь: ${q0} → ${g.queue}, крупный план ${g.closeup}`);
 });
 
+// ── Снегурочки, часть 4а: танец и покой ──
+await scenario('танец: своя платёжка — начало, середина, концовка по порядку; фигура не дальше 1,5 сотых от места', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.evaluate(() => {
+    const m = window.__glade.spots['СР1'].mascot;
+    const r = { x0: m.x, y0: m.y, cqw: window.__glade.scale.width / 100, seq: [], dx: 0, dy: 0 };
+    window.__dance = r;
+    r.timer = setInterval(() => {
+      const part = (/СР1:(\w+)/.exec(document.querySelector('[data-snow-glade]')?.dataset.dance ?? '') ?? [])[1] ?? '';
+      if (r.seq.at(-1) !== part) r.seq.push(part);
+      r.dx = Math.max(r.dx, Math.abs(m.x - r.x0));
+      r.dy = Math.max(r.dy, Math.abs(m.y - r.y0));
+    }, 50);
+  });
+  await payFor(page, '280000');
+  await page.waitForFunction(() => window.__dance.seq.includes('outro'), null, { timeout: 40000 }).catch(() => {});
+  await settled(page).catch(() => {});
+  await page.waitForTimeout(400);
+  const r = await page.evaluate(() => {
+    clearInterval(window.__dance.timer);
+    const m = window.__glade.spots['СР1'].mascot;
+    return { ...window.__dance, timer: 0, x: m.x, y: m.y, angle: m.angle, dance: document.querySelector('[data-snow-glade]')?.dataset.dance ?? '' };
+  });
+  const parts = r.seq.filter(Boolean).join(',');
+  check(parts === 'intro,loop,outro', `части танца: ${parts || '—'}`);
+  check(r.dx <= 1.5 * r.cqw + 0.5 && r.dy <= 1.5 * r.cqw + 0.5, `фигура ушла от места: вбок ${(r.dx / r.cqw).toFixed(2)}, вверх ${(r.dy / r.cqw).toFixed(2)} сотых`);
+  check(r.dance === '' && Math.abs(r.x - r.x0) < 0.5 && Math.abs(r.y - r.y0) < 0.5 && Math.abs(r.angle) < 0.5, `после танца: «${r.dance}», сдвиг ${(r.x - r.x0).toFixed(1)}, ${(r.y - r.y0).toFixed(1)}, наклон ${r.angle}`);
+});
+
+await scenario('покой: раскрытая поляна — у каждой Снегурочки поза покоя хотя бы раз за 6 с', async ({ check, open }) => {
+  const page = await openGlade(open);
+  const seen = await page.evaluate(() => new Promise((done) => {
+    const s = {};
+    const t = setInterval(() => {
+      for (const [g, p] of Object.entries(window.__glade.spots)) (s[g] ??= new Set()).add(String(p.mascot.frame.name));
+    }, 100);
+    setTimeout(() => {
+      clearInterval(t);
+      done(Object.fromEntries(Object.entries(s).map(([g, v]) => [g, [...v]])));
+    }, 6000);
+  }));
+  const idle = Object.entries(seen).filter(([, v]) => !v.includes("1")).map(([g]) => g);
+  check(Object.keys(seen).length === 6 && idle.length === 0, `без позы покоя за 6 с: ${idle.join(', ') || '—'} (${JSON.stringify(seen)})`);
+});
+
 await browser.close();
 await server.close();
 if (failures.length) {
