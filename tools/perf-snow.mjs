@@ -3,7 +3,8 @@
 // (б) 20 раз «Развернуть/Свернуть» — один canvas; раскрыто — ≤ 31 к/с, при процессоре ×4 — ≥ 25;
 // (в) вкладка в фоне — ≤ 2 к/с; (г) раскрыто и идёт падение: ввод в поле суммы — до отрисовки < 100 мс;
 // (д) после финала недели все шесть групп падают с нуля разом: тел ≤ 40, при процессоре ×4 — ≥ 25 к/с, ввод < 100 мс;
-// (е) шесть чужих платёжек — очередь крупных планов: при процессоре ×4 — ≥ 25 к/с, тел ≤ 40, ввод < 100 мс; без звука и со звуком.
+// (е) шесть чужих платёжек — очередь крупных планов: при процессоре ×4 — ≥ 25 к/с, тел ≤ 40, ввод < 100 мс; без звука и со звуком;
+// (ж) свёрнутый кабинет в покое 10 с: снежинки падают, раскладок ≤ 3/с и пересчётов стилей ≤ 5/с.
 // Запуск: npm run perf:snow (SOAK_MIN=0 — без прогона).
 import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdtempSync, statSync } from 'node:fs';
@@ -18,7 +19,9 @@ const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Ap
   .find((p) => p && existsSync(p));
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
-const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05, bodies: 40 };
+const BUDGET = { capFps: 31, slowFps: 25, hiddenFps: 2, inputMs: 100, growth: 0.05, bodies: 40, idleLayouts: 3, idleStyles: 5 };
+/** Сколько секунд смотрим на свёрнутый кабинет в покое. */
+const IDLE_SEC = 10;
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg' };
 const failures = [];
@@ -83,6 +86,31 @@ const collapse = async (page) => {
 };
 
 try {
+  {
+    // (ж) свёрнутый кабинет в покое (07.12 у РГ лагала камера в Zoom): снежинки падают, а страница не пересчитывает
+    // раскладку и стили каждый кадр — движение только на видеокарте
+    const { page, errors } = await openCabinet();
+    await page.waitForTimeout(3000);
+    const tops = () => page.evaluate(() => [...document.querySelectorAll('[data-glade-mini] .flake')].map((f) => f.getBoundingClientRect().top));
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+    const t0 = await tops();
+    const m0 = await metrics();
+    await page.waitForTimeout(IDLE_SEC * 1000);
+    const m1 = await metrics();
+    const t1 = await tops();
+    const layouts = (m1.LayoutCount - m0.LayoutCount) / IDLE_SEC;
+    const styles = (m1.RecalcStyleCount - m0.RecalcStyleCount) / IDLE_SEC;
+    const moved = t0.filter((y, i) => Math.abs(t1[i] - y) > 0.5).length;
+    console.log(`свёрнуто в покое: раскладок ${layouts.toFixed(1)}/с, пересчётов стилей ${styles.toFixed(1)}/с, снежинок сдвинулось ${moved} из ${t0.length}`);
+    check(layouts <= BUDGET.idleLayouts, `свёрнуто в покое: раскладок ${layouts.toFixed(1)}/с (выше ${BUDGET.idleLayouts})`);
+    check(styles <= BUDGET.idleStyles, `свёрнуто в покое: пересчётов стилей ${styles.toFixed(1)}/с (выше ${BUDGET.idleStyles})`);
+    check(t0.length > 0 && moved === t0.length, `снежинки миниатюры стоят: сдвинулось ${moved} из ${t0.length}`);
+    check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+    await page.context().close();
+  }
+
   {
     const { page, errors } = await openCabinet();
     // (б) 20 раскрытий — один canvas; частота раскрытого вида

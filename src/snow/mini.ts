@@ -2,7 +2,7 @@ import { h } from '@/admin/dom';
 import type { CandyEvent } from '@/engine/snow';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { SACK_CELL, SNOW_ART, SNOW_CELL, SNOW_POSE } from './art';
-import { flakeStep } from './flakes';
+import { flakeMotion } from './flakes';
 import { figureHeight, figureWidth, GLADE_SPOTS, sackBottom, sackOffset, sackSize, spotScale } from './layout';
 import type { GladeView } from './view';
 import './mini.css';
@@ -54,10 +54,13 @@ export function createMiniGlade(o: { onExpand(): void }): {
 } {
   const title = h('p', { class: 'mini-title', 'data-glade-title': '' });
   const expand = h('button', { type: 'button', class: 'mini-expand', 'data-glade-expand': '', onclick: () => o.onExpand() }, '⤢ Развернуть');
+  // снежинки падают CSS-анимацией: такт их не трогает
   const flakes = Array.from({ length: FLAKES }, (_, i) => {
+    const m = flakeMotion(i);
     const f = h('i', { class: 'flake' });
-    f.style.left = `${(i * 37 + 11) % 100}%`;
-    f.style.top = `${(i * 53 + 7) % 100}%`;
+    f.style.left = `${m.left}%`;
+    f.style.animationDuration = `${m.dur}s`;
+    f.style.animationDelay = `${m.delay}s`;
     return f;
   });
   const badge = h('button', { type: 'button', class: 'mini-final', 'data-final-badge': '', hidden: true, onclick: () => o.onExpand() }, 'Итоги недели! ⤢');
@@ -112,11 +115,6 @@ export function createMiniGlade(o: { onExpand(): void }): {
     if (!active || document.visibilityState !== 'visible') return;
     ticks++;
     el.dataset.ticks = String(ticks);
-    flakes.forEach((f, i) => {
-      const step = flakeStep(parseFloat(f.style.top), i);
-      f.style.transition = step.wrap ? 'none' : '';
-      f.style.top = `${step.top}%`;
-    });
     for (const g of GROUPS) {
       const s = slots[g];
       pose(s.fig, (ticks + s.offset) % s.period === 0 ? SNOW_POSE.idle : SNOW_POSE.stand);

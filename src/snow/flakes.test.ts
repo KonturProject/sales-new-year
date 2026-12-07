@@ -1,18 +1,27 @@
 import { describe, expect, test } from 'vitest';
-import { flakeStep } from './flakes';
+import { flakeMotion } from './flakes';
 
-describe('flakeStep — снежинка миниатюры за такт', () => {
-  test('падает вниз на 2–4 % по номеру, без переноса', () => {
-    expect(flakeStep(10, 0)).toEqual({ top: 12, wrap: false });
-    expect(flakeStep(10, 2)).toEqual({ top: 14, wrap: false });
+describe('flakeMotion — снежинка миниатюры как CSS-анимация', () => {
+  test('скорость как раньше: 2, 3, 4 % высоты в секунду по номеру — путь от −2 % до 100 % за 51, 34, 25,5 с', () => {
+    expect(flakeMotion(0).dur).toBe(51);
+    expect(flakeMotion(1).dur).toBe(34);
+    expect(flakeMotion(2).dur).toBe(25.5);
+    expect(flakeMotion(3).dur).toBe(51);
   });
 
-  test('ушла за нижний край — переносится чуть выше верхнего края, и переход по top в этот такт не нужен', () => {
-    expect(flakeStep(99, 1)).toEqual({ top: -2, wrap: true });
-    expect(flakeStep(98, 0)).toEqual({ top: -2, wrap: true });
+  test('место по горизонтали прежнее: (i·37 + 11) % 100', () => {
+    for (let i = 0; i < 14; i++) expect(flakeMotion(i).left).toBe((i * 37 + 11) % 100);
   });
 
-  test('после переноса снова падает', () => {
-    expect(flakeStep(-2, 0)).toEqual({ top: 0, wrap: false });
+  test('стартует с прежней высоты (i·53 + 7) % 100: отрицательная задержка — уже пройденная часть пути', () => {
+    expect(flakeMotion(0).delay).toBeCloseTo(-4.5);
+    expect(flakeMotion(1).delay).toBeCloseTo(-62 / 3);
+    for (let i = 0; i < 14; i++) {
+      const m = flakeMotion(i);
+      const start = (i * 53 + 7) % 100;
+      expect(m.delay).toBeLessThanOrEqual(0);
+      expect(m.delay).toBeGreaterThan(-m.dur);
+      expect(-2 + (-m.delay / m.dur) * 102).toBeCloseTo(start);
+    }
   });
 });

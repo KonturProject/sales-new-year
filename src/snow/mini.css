@@ -5,10 +5,16 @@
   background: #1b2560 center / cover no-repeat;
   font-family: 'Nunito Variable', sans-serif;
 }
+/* Снежинка — колонна во всю высоту с точкой наверху: translateY в % колонны = % высоты поляны. Двигает видеокарта:
+   07.12 прежний переход по top (раскладка и перерисовка каждый кадр) грузил кабинет так, что лагал Zoom. */
 .glade-mini .flake {
-  position: absolute; width: .9cqw; height: .9cqw; border-radius: 50%; background: #eef3ffcc;
-  transition: top 1s linear; pointer-events: none; z-index: 200;
+  position: absolute; top: 0; width: .9cqw; height: 100%; pointer-events: none; z-index: 200;
+  animation: mini-flake linear infinite; will-change: transform;
 }
+.glade-mini .flake::before {
+  content: ''; position: absolute; left: 0; top: 0; width: .9cqw; height: .9cqw; border-radius: 50%; background: #eef3ffcc;
+}
+@keyframes mini-flake { from { transform: translateY(-2%); } to { transform: translateY(100%); } }
 .glade-mini .mini-title {
   position: absolute; left: 2.4cqw; top: 2.4cqw; margin: 0; z-index: 300;
   color: #fff3dc; font-weight: 800; font-size: 3.4cqw; text-shadow: 0 .3cqw .8cqw #0b0f2e;
