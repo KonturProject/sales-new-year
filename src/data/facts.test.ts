@@ -100,7 +100,19 @@ describe('домик, ёлка, недели', () => {
     const p = [pay('2026-12-01', 'Иванов Иван', '1')];
     expect(buildFacts(base({ payments: p, paymentsImportedThrough: '2026-12-03' }), '2026-12-04').litTiers).toEqual([]);
     const f = buildFacts(base({ payments: p, paymentsImportedThrough: '2026-12-04' }), '2026-12-07');
-    expect([f.litTiers, f.weeks[0]!.winners]).toEqual([[1], ['СР1']]);
+    expect([f.litTiers, f.weeks[0]!.winners]).toEqual([[{ tier: 1, at: '' }], ['СР1']]);
+  });
+
+  test('гирлянда помнит, когда её зажгли: загрузка, впервые покрывшая пятницу недели; без истории — давно', () => {
+    const p = [pay('2026-12-01', 'Иванов Иван', '1')];
+    const paymentImports = [
+      { from: '2026-12-02', through: '2026-12-03', at: '2026-12-04T10:05:00+03:00' },
+      { from: '2026-12-03', through: '2026-12-04', at: '2026-12-07T14:30:00+03:00' },
+      { from: '2026-12-04', through: '2026-12-07', at: '2026-12-08T10:00:00+03:00' },
+    ];
+    expect(buildFacts(base({ payments: p, paymentsImportedThrough: '2026-12-07', paymentImports }), '2026-12-08').litTiers).toEqual([{ tier: 1, at: '2026-12-07T14:30:00+03:00' }]);
+    // история началась позже: неделя была подведена ещё до неё — горит давно
+    expect(buildFacts(base({ payments: p, paymentsImportedThrough: '2026-12-07', paymentImports: paymentImports.slice(2) }), '2026-12-08').litTiers).toEqual([{ tier: 1, at: '' }]);
   });
 
   test('итог филиала', () => {
@@ -120,6 +132,17 @@ describe('Гринч', () => {
     const f = buildFacts(s, '2026-12-10');
     expect(grinchOf(s, f, '2026-12-10T11:59:00+03:00').pranks).toBe(0);
     expect(grinchOf(s, f, '2026-12-10T12:00:00+03:00').stolen).toEqual([1]);
+  });
+
+  test('понедельник 07.12: файл за пятницу загрузили в 14:30, после второй пакости, — две игрушки украдены, гирлянда горит', () => {
+    const s = base({
+      payments: [pay('2026-12-01', 'Иванов Иван', '1')], paymentsImportedThrough: '2026-12-04',
+      paymentImports: [{ from: '2026-12-03', through: '2026-12-04', at: '2026-12-07T14:30:00+03:00' }],
+      purchases: [1, 2, 3].map((id) => buy(id, 'СР1', 1, id, { at: '2026-12-02T12:00:00+03:00' })),
+    });
+    const f = buildFacts(s, '2026-12-07');
+    const g = grinchOf(s, f, '2026-12-07T15:00:00+03:00');
+    expect([g.stolen.length, g.garlandOff]).toEqual([2, null]);
   });
 
   test('в выходной спит', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Snapshot } from '@/data/api';
 import { emptySnapshot } from '@/data/testkit';
-import { buy, fillAll } from '@/engine/testkit';
+import { buy, fillAll, person } from '@/engine/testkit';
 import type { GroupCode } from '@/engine/types';
 import { diff, viewOf } from './events';
 
@@ -99,6 +99,17 @@ describe('diff: новый снимок', () => {
     const next = { ...s, version: 2, finale: { cutoff: '2026-12-09', at: at('2026-12-10', '13:00') }, commands: [{ id: 3, at: at('2026-12-10', '13:00'), kind: 'salute' as const, group: null }] };
     expect(diff(viewOf(s, at('2026-12-10', '13:00')), viewOf(next, at('2026-12-10', '13:00')), none))
       .toEqual([{ kind: 'finale' }, { kind: 'command', command: 'salute', group: null }]);
+  });
+
+  test('неделю подвели в том же снимке, где Гринч гасит её гирлянду, — сначала гирлянда загорается, потом гаснет', () => {
+    // понедельник 07.12, 14:30: две пакости уже были; днём загрузили файл за пятницу 04.12 — неделя 1 подведена
+    const staff = [person({ id: 'a', name: 'Тест Один', group: 'СР9', paymentPlan: 11 })];
+    const s = base({ serverNow: at('2026-12-07', '14:30'), staff, paymentsImportedThrough: '2026-12-03', payments: [{ date: '2026-12-02', group: 'СР9', author: 'Тест Один', invoice: 'I1' }] });
+    const next = { ...s, version: 2, paymentsImportedThrough: '2026-12-04' };
+    const k = kinds(diff(viewOf(s, at('2026-12-07', '14:30')), viewOf(next, at('2026-12-07', '14:30')), none));
+    expect(k).toContain('week');
+    expect(k).toContain('grinchGarland');
+    expect(k.indexOf('week')).toBeLessThan(k.indexOf('grinchGarland'));
   });
 
   test('заполнился ярус — событие яруса', () => {

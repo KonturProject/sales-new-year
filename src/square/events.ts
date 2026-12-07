@@ -90,20 +90,21 @@ export function diff(prev: View | null, next: View, seen: { purchaseId: number |
     }
   }
 
-  // Гринч: новые кражи и гирлянда; всё вернулось — возврат (герой — группа платёжки, иначе часы или админ)
-  for (const id of next.grinch.stolen) if (!prev.grinch.stolen.includes(id)) events.push({ kind: 'grinchSteal', purchaseId: id });
-  if (prev.grinch.garlandOff === null && next.grinch.garlandOff !== null) events.push({ kind: 'grinchGarland', tier: next.grinch.garlandOff });
-  if (pranked(prev.grinch) && !pranked(next.grinch)) {
-    const paymentMoved = (b.lastPaymentAt ?? '') > (a.lastPaymentAt ?? '');
-    events.push({ kind: 'grinchReturn', hero: paymentMoved ? paid[0] ?? null : null });
-  }
-
   const wasFull = fullTiers(prev.facts);
   for (const t of fullTiers(next.facts)) if (!wasFull.includes(t)) events.push({ kind: 'tier', tier: t });
 
   for (const w of next.facts.weeks) {
     const old = prev.facts.weeks.find((x) => x.n === w.n);
     if (w.decided && !old?.decided && w.winners.length) events.push({ kind: 'week', n: w.n, winners: w.winners });
+  }
+
+  // Гринч — после итогов недели: гирлянда сначала загорается в сцене недели, потом он её гасит (07.12 было наоборот).
+  // Новые кражи и гирлянда; всё вернулось — возврат (герой — группа платёжки, иначе часы или админ)
+  for (const id of next.grinch.stolen) if (!prev.grinch.stolen.includes(id)) events.push({ kind: 'grinchSteal', purchaseId: id });
+  if (prev.grinch.garlandOff === null && next.grinch.garlandOff !== null) events.push({ kind: 'grinchGarland', tier: next.grinch.garlandOff });
+  if (pranked(prev.grinch) && !pranked(next.grinch)) {
+    const paymentMoved = (b.lastPaymentAt ?? '') > (a.lastPaymentAt ?? '');
+    events.push({ kind: 'grinchReturn', hero: paymentMoved ? paid[0] ?? null : null });
   }
 
   if (b.funnelThrough !== a.funnelThrough) {

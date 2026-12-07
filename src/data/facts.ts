@@ -30,8 +30,8 @@ export interface Facts {
   groups: Record<GroupCode, GroupView>;
   tree: TreeState;
   weeks: WeekResult[];
-  /** ярусы с зажжённой гирляндой недели */
-  litTiers: number[];
+  /** ярусы с зажжённой гирляндой недели и когда её зажгли ('' — неизвестно, горит давно) */
+  litTiers: { tier: number; at: string }[];
   branch: { paid: number; gameCents: number };
   rank: RankData;
   /** Авторы оплат, которых нет в штате: оплата засчитана группе, в рейтинг не попала. */
@@ -223,7 +223,7 @@ function compute(s: Snapshot, asOf: DateStr): Facts {
     groups,
     tree: treeState(purchases),
     weeks,
-    litTiers: weeks.filter((w) => w.decided && w.winners.length).map((w) => w.n),
+    litTiers: weeks.filter((w) => w.decided && w.winners.length).map((w) => ({ tier: w.n, at: litAt(w.to, s, w.n === weeks.length) })),
     branch: { paid: paidAll, gameCents: centsAll },
     rank: {
       staff: s.staff, absences: s.absences, payments: eff.rankPayments, funnel, cfg, cfgOn: timeline.at,
@@ -231,6 +231,16 @@ function compute(s: Snapshot, asOf: DateStr): Facts {
     },
     unmatchedAuthors: eff.unmatchedAuthors,
   };
+}
+
+/**
+ * Когда загорелась гирлянда недели, кончившейся `weekTo`: загрузка файла оплат, впервые покрывшая этот день (история
+ * сервера с 08.12); последняя неделя — не раньше финала. Неделя подведена до начала истории — '' (горит давно).
+ */
+function litAt(weekTo: DateStr, s: Snapshot, last: boolean): string {
+  const first = (s.paymentImports ?? []).find((e) => (e.from ?? '') < weekTo && e.through >= weekTo)?.at ?? '';
+  const finale = last ? s.finale?.at ?? '' : '';
+  return finale > first ? finale : first;
 }
 
 /** Что Гринч натворил к моменту `nowIso` (часы сервера). */

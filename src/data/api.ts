@@ -51,6 +51,11 @@ export interface Snapshot {
   serverNow: string;
   funnelThrough: DateStr | null;
   paymentsImportedThrough: DateStr | null;
+  /**
+   * Загрузки файла оплат, сдвинувшие `paymentsImportedThrough` (`from` — прежняя дата), и когда: по ним видно, когда
+   * загорелась гирлянда недели. У сервера до 08.12 поля нет.
+   */
+  paymentImports?: { from: DateStr | null; through: DateStr; at: string }[];
   config: SnapshotConfig;
   /** Правки по датам поверх `config`; у бэкенда без этой возможности поля нет (читать через `timelineOf`). */
   configChanges: ConfigChange[];

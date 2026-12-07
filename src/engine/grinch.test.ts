@@ -3,10 +3,12 @@ import { grinchState, type GrinchCommand, type GrinchInput } from './grinch';
 
 const at = (time: string, day = '2026-12-10') => `${day}T${time}:00+03:00`;
 const toy = (purchaseId: number, when = at('12:00', '2026-12-02')) => ({ purchaseId, at: when });
+/** Горящие ярусы; время зажжения неизвестно ('') — горят давно. */
+const lit = (...tiers: number[]) => tiers.map((tier) => ({ tier, at: '' }));
 const run = (over: Partial<GrinchInput> & { time?: string } = {}) =>
   grinchState({
     now: at(over.time ?? '12:00'), workingDay: true, lastPaymentAt: at('10:00'), settings: { auto: true, quietMin: 120 },
-    commands: [], hung: [toy(1), toy(2), toy(3)], litTiers: [1], ...over,
+    commands: [], hung: [toy(1), toy(2), toy(3)], litTiers: lit(1), ...over,
   });
 const cmd = (id: number, kind: GrinchCommand['kind'], time: string): GrinchCommand => ({ id, kind, at: at(time) });
 
@@ -18,12 +20,22 @@ describe('сам по себе', () => {
   test('первая пакость — игрушка, вторая — гирлянда верхнего горящего яруса', () => {
     const one = run({ time: '12:00' });
     expect([one.stolen.length, one.garlandOff]).toEqual([1, null]);
-    const two = run({ time: '14:00', litTiers: [1, 2] });
+    const two = run({ time: '14:00', litTiers: lit(1, 2) });
     expect([two.stolen.length, two.garlandOff]).toEqual([1, 2]);
   });
 
+  test('гирлянду зажгли после второй пакости — Гринч не передумывает: вторая игрушка так и украдена (07.12)', () => {
+    const s = run({ time: '15:00', litTiers: [{ tier: 1, at: at('14:30') }] });
+    expect([new Set(s.stolen).size, s.garlandOff]).toEqual([2, null]);
+  });
+
+  test('гирлянду зажгли до второй пакости — он её гасит; гасит только то, что уже горело', () => {
+    expect(run({ time: '14:00', litTiers: [{ tier: 1, at: at('13:00') }] })).toMatchObject({ garlandOff: 1 });
+    expect(run({ time: '15:00', litTiers: [{ tier: 1, at: at('09:00') }, { tier: 2, at: at('14:30') }] }).garlandOff).toBe(1);
+  });
+
   test('гирлянды нет — вторая игрушка, другая', () => {
-    const s = run({ time: '14:00', litTiers: [] });
+    const s = run({ time: '14:00', litTiers: lit() });
     expect([new Set(s.stolen).size, s.garlandOff]).toEqual([2, null]);
   });
 
@@ -100,7 +112,12 @@ describe('команды админа', () => {
   });
 
   test('погасить гирлянду', () => {
-    expect(run({ time: '10:30', commands: [cmd(1, 'garland', '10:20')], litTiers: [1, 2, 3] }).garlandOff).toBe(3);
+    expect(run({ time: '10:30', commands: [cmd(1, 'garland', '10:20')], litTiers: lit(1, 2, 3) }).garlandOff).toBe(3);
+  });
+
+  test('погасить гирлянду, которую ещё не зажгли, — ничего; зажгли позже — команда задним числом не гасит', () => {
+    expect(run({ time: '11:30', commands: [cmd(1, 'garland', '10:20')], litTiers: [{ tier: 1, at: at('11:00') }] }).garlandOff).toBeNull();
+    expect(run({ time: '11:30', commands: [cmd(1, 'garland', '10:20')], litTiers: [{ tier: 1, at: at('10:00') }] }).garlandOff).toBe(1);
   });
 
   test('вернуть всё: и ручное, и автоматику; отсчёт заново', () => {

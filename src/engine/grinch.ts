@@ -20,8 +20,12 @@ export interface GrinchInput {
   settings: GrinchSettings;
   commands: readonly GrinchCommand[];
   hung: readonly { purchaseId: number; at: string }[];
-  /** ярусы с зажжённой гирляндой */
-  litTiers: readonly number[];
+  /**
+   * Ярусы с зажжённой гирляндой и когда её зажгли (ISO +03:00; '' — неизвестно, горит давно). Гринч гасит только ту,
+   * что уже горела в момент пакости: иначе подведённая днём неделя задним числом превращала украденную игрушку в
+   * погашенную гирлянду (07.12).
+   */
+  litTiers: readonly { tier: number; at: string }[];
 }
 
 export interface GrinchState {
@@ -85,18 +89,21 @@ export function grinchState(i: GrinchInput): GrinchState {
     const pick = old.length ? old[hash(key) % old.length] : left.find((h) => h.at <= prankAt);
     if (pick) stolen.push(pick.purchaseId);
   };
-  const darken = () => {
-    if (!i.litTiers.length || garlandOff !== null) return false;
-    garlandOff = Math.max(...i.litTiers);
+  /** Гасит верхнюю гирлянду из горевших к моменту `at`. */
+  const darken = (at: string) => {
+    const burning = i.litTiers.filter((t) => t.at <= at).map((t) => t.tier);
+    if (!burning.length || garlandOff !== null) return false;
+    garlandOff = Math.max(...burning);
     return true;
   };
 
   for (let n = 1; n <= pranks; n++) {
-    if (n === 2 && darken()) continue;
-    steal(`${since}#${n}`, plusMinutes(since, n * i.settings.quietMin), since);
+    const prankAt = plusMinutes(since, n * i.settings.quietMin);
+    if (n === 2 && darken(prankAt)) continue;
+    steal(`${since}#${n}`, prankAt, since);
   }
   for (const c of manual) {
-    if (c.kind === 'garland') darken();
+    if (c.kind === 'garland') darken(c.at);
     else steal(`${c.at}#${c.id}`, c.at, c.at);
   }
   return { since, pranks, stolen, garlandOff, asleep: !awake && manual.length === 0 };
