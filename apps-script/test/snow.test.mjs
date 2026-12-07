@@ -44,9 +44,12 @@ describe('импорт оплат с суммами', () => {
     pay(100_000);
     load([row('A-1', 'СР1'), row('B-1', 'СР5')]);
     const a = b.get();
+    b.advance(60 * 60_000);
     load([row('A-1', 'СР1', 150_000), row('B-1', 'СР5', 20_000)]);
     const c = b.get();
-    expect([c.payments, c.provisional, c.lastPaymentAt]).toEqual([a.payments, a.provisional, a.lastPaymentAt]);
+    // время загрузки (когда загорелась гирлянда) повтор не сдвигает: иначе Гринч передумал бы задним числом
+    expect([c.payments, c.provisional, c.lastPaymentAt, c.paymentImports]).toEqual([a.payments, a.provisional, a.lastPaymentAt, a.paymentImports]);
+    expect(a.paymentImports).toHaveLength(1);
     expect(a.money[0].unknown).toBeGreaterThan(0);
     expect(c.money.some((m) => 'unknown' in m)).toBe(false);
   });

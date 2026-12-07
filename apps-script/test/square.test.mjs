@@ -135,17 +135,27 @@ describe('платёжки РГ', () => {
 });
 
 describe('последняя платёжка (для Гринча)', () => {
-  test('растёт только при новом максимуме дня: +1, −1, +1 — один раз', () => {
+  test('любая новая платёжка прогоняет Гринча, и после «Убрать последнюю» (07.12: платёжка СР5 не вернула игрушки); −1 — нет', () => {
     const { b, rg } = setup();
     expect(b.get().lastPaymentAt).toBeNull();
     rg('СР1', 'addPayment', { delta: 1, ref: ref() });
     expect(b.get().lastPaymentAt).toBe(`${DAY}T10:00:00+03:00`);
     b.advance(30 * MIN);
     rg('СР1', 'addPayment', { delta: -1, ref: ref() });
-    rg('СР1', 'addPayment', { delta: 1, ref: ref() });
     expect(b.get().lastPaymentAt).toBe(`${DAY}T10:00:00+03:00`);
     rg('СР5', 'addPayment', { delta: 1, ref: ref() });
     expect(b.get().lastPaymentAt).toBe(`${DAY}T10:30:00+03:00`);
+  });
+
+  test('координатор поправил число вниз — следующая платёжка всё равно прогоняет', () => {
+    const { b, rg } = setup();
+    admin(b, 'setProvisional', { date: DAY, group: 'СР1', count: 3 });
+    b.advance(30 * MIN);
+    admin(b, 'setProvisional', { date: DAY, group: 'СР1', count: 1 });
+    expect(b.get().lastPaymentAt).toBe(`${DAY}T10:00:00+03:00`);
+    b.advance(30 * MIN);
+    rg('СР5', 'addPayment', { delta: 1, ref: ref() });
+    expect(b.get().lastPaymentAt).toBe(`${DAY}T11:00:00+03:00`);
   });
 
   test('внесение админа тоже считается, правка прошлого дня — нет', () => {
@@ -156,7 +166,7 @@ describe('последняя платёжка (для Гринча)', () => {
     expect(b.get().lastPaymentAt).toBe(`${DAY}T10:00:00+03:00`);
   });
 
-  test('утренний импорт не трогает; новый день начинает максимум заново', () => {
+  test('утренний импорт не трогает; на следующий день — как обычно', () => {
     const { b, rg } = setup();
     for (let i = 0; i < 3; i++) rg('СР1', 'addPayment', { delta: 1, ref: ref() });
     const before = b.get().lastPaymentAt;
@@ -165,6 +175,28 @@ describe('последняя платёжка (для Гринча)', () => {
     expect([b.get().lastPaymentAt, b.get().provisional]).toEqual([before, []]);
     rg('СР1', 'addPayment', { delta: 1, ref: ref() });
     expect(b.get().lastPaymentAt).toBe('2026-12-11T10:00:00+03:00');
+  });
+});
+
+describe('загрузки оплат (когда загорелась гирлянда недели)', () => {
+  test('загрузка, сдвинувшая дату, запоминает время; повтор и более ранний период — нет', () => {
+    const { b } = setup();
+    expect(b.get().paymentImports).toEqual([]);
+    admin(b, 'importPayments', { from: '2026-12-08', to: '2026-12-09', rows: [] });
+    expect(b.get().paymentImports).toEqual([{ from: null, through: '2026-12-09', at: `${DAY}T10:00:00+03:00` }]);
+    b.advance(60 * MIN);
+    admin(b, 'importPayments', { from: '2026-12-08', to: '2026-12-09', rows: [] });
+    admin(b, 'importPayments', { from: '2026-12-07', to: '2026-12-07', rows: [] });
+    expect(b.get().paymentImports).toHaveLength(1);
+    b.advance(24 * 60 * MIN);
+    admin(b, 'importPayments', { from: DAY, to: DAY, rows: [] });
+    expect(b.get().paymentImports.at(-1)).toEqual({ from: '2026-12-09', through: DAY, at: '2026-12-11T11:00:00+03:00' });
+  });
+
+  test('пробная загрузка (dryRun) историю не пишет', () => {
+    const { b } = setup();
+    admin(b, 'importPayments', { from: '2026-12-09', to: '2026-12-09', rows: [], dryRun: true });
+    expect(b.get().paymentImports).toEqual([]);
   });
 });
 

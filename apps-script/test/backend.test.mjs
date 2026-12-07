@@ -171,6 +171,7 @@ describe('GET', () => {
       serverNow: '2026-12-12T10:00:00+03:00',
       funnelThrough: null,
       paymentsImportedThrough: null,
+      paymentImports: [],
       config: {},
       configChanges: [],
       staff: [],
@@ -375,7 +376,9 @@ describe('importPayments', () => {
     ];
     for (const body of bad) expect(admin(b, 'importPayments', body), JSON.stringify(body)).toEqual({ ok: false, error: 'bad_request' });
     expect(admin(b, 'importPayments', { from: '2026-12-09', to: '2026-12-11', rows: [] }).ok).toBe(true);
-    expect({ ...b.get(), version: 0, paymentsImportedThrough: null }).toEqual({ ...before, version: 0 });
+    // удачная загрузка сдвинула дату и записала время загрузки; остальное — как было
+    expect(b.get().paymentImports).toHaveLength(1);
+    expect({ ...b.get(), version: 0, paymentsImportedThrough: null, paymentImports: [] }).toEqual({ ...before, version: 0 });
   });
 });
 

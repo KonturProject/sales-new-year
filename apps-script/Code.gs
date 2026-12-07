@@ -390,6 +390,12 @@ function parseJson_(text, fallback) {
   }
 }
 
+/** Загрузки файла оплат, сдвинувшие дату: `{from, through, at}` по порядку. */
+function readPaymentImports_(settings) {
+  const v = parseJson_(settings.paymentImports, []);
+  return Array.isArray(v) ? v : [];
+}
+
 /** Гринч: сам по себе ли, сколько минут тишины терпит, последние команды админа. */
 function readGrinch_(settings) {
   const g = parseJson_(settings.grinch, {});
@@ -787,8 +793,9 @@ function removableEntries_(stack) {
 
 /**
  * Пишет число предварительных оплат группы за день и его рубли (копейки); разницы — в журнал, если изменилось число
- * или рубли. Последняя платёжка (по ней просыпается Гринч) двигается, только когда сумма филиала за сегодня превысила
- * прежний максимум дня: «+1 и сразу −1» его не прогоняет.
+ * или рубли. Последняя платёжка (по ней Гринч уходит и возвращает всё) двигается при любом росте числа за сегодня;
+ * −1 и правка вниз её не трогают. Прежнее правило «только выше максимума дня» после «Убрать последнюю» отнимало
+ * у следующей настоящей платёжки возврат игрушек (07.12, решение владельца).
  */
 function writeProvisional_(date, group, count, kop, source, ref) {
   const rows = readRows_('Provisional');
@@ -809,17 +816,7 @@ function writeProvisional_(date, group, count, kop, source, ref) {
     writeRows_('PaymentLog', log);
   }
   const patch = {};
-  if (date === today_()) {
-    const total = rows.reduce(function (sum, r) {
-      return r[0] === date ? sum + (Number(r[2]) || 0) : sum;
-    }, 0);
-    const seen = parseJson_(readSettings_().payMax, {});
-    const max = seen.date === date ? Number(seen.max) || 0 : 0;
-    if (total > max) {
-      patch.payMax = JSON.stringify({ date: date, max: total });
-      patch.lastPaymentAt = now_();
-    }
-  }
+  if (date === today_() && count > before) patch.lastPaymentAt = now_();
   return bump_(patch);
 }
 
@@ -926,6 +923,13 @@ function importPaymentsAction_(body) {
   const previous = settings.paymentsImportedThrough;
   const through = previous && previous > to ? previous : to;
   const patch = { paymentsImportedThrough: through };
+  // Когда загорелась гирлянда недели: время загрузки, впервые сдвинувшей дату. Повтор периода время не трогает —
+  // иначе Гринч задним числом передумал бы, что натворил (07.12).
+  if (through !== previous) {
+    const imports = readPaymentImports_(settings);
+    imports.push({ from: previous || null, through: through, at: now_() });
+    patch.paymentImports = JSON.stringify(imports);
+  }
   // Снегурочки: загрузка покрыла воскресенье неподведённой недели — её итог замораживается; поздние правки его не меняют
   const snow = readSnow_(settings);
   const money = readMoney_(payments, provisionalKept);
@@ -1611,6 +1615,7 @@ function doGet(e) {
       serverNow: serverNow,
       funnelThrough: settings.funnelThrough || null,
       paymentsImportedThrough: settings.paymentsImportedThrough || null,
+      paymentImports: readPaymentImports_(settings),
       config: parseConfig_(settings.config),
       configChanges: parseConfigChanges_(settings.configChanges),
       staff: readStaff_().map(publicStaff_),

@@ -15,7 +15,7 @@ export interface GrinchInput {
   /** время сервера, ISO +03:00 */
   now: string;
   workingDay: boolean;
-  /** последняя новая платёжка филиала (рост числа оплат выше прежнего максимума дня) */
+  /** последняя новая платёжка филиала: рост числа оплат группы за сегодня (−1 не в счёт) */
   lastPaymentAt: string | null;
   settings: GrinchSettings;
   commands: readonly GrinchCommand[];
