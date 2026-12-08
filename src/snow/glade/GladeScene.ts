@@ -1121,12 +1121,17 @@ export class GladeScene extends Phaser.Scene {
     if (this.speakLevel(g, from, to)) return;
     if (this.time.now - this.lastCharge < CHARGE_GAP_MS) return;
     const near = this.inFrameOf(g);
-    const who = near.length && Math.random() < 0.5 ? near[Math.floor(Math.random() * near.length)] : g;
-    const role: LineRole = who === g ? 'self' : 'neighbor';
-    const line = pickLine('charge', role, this.factsOf(who), this.recent, Math.random);
-    if (!line) return;
-    this.charged();
-    this.say(who, line);
+    const first = near.length && Math.random() < 0.5 ? near[Math.floor(Math.random() * near.length)] : g;
+    // облачко должно целиком встать над головой: на телефоне оно в 3–4 строки, а у заднего ряда камера упирается
+    // в верх поляны — тогда говорит следующая, у кого помещается; ни у кого — крупный план без реплики
+    for (const who of [first, ...shuffled([g, ...near].filter((n) => n !== first))]) {
+      const role: LineRole = who === g ? 'self' : 'neighbor';
+      const line = pickLine('charge', role, this.factsOf(who), this.recent, Math.random);
+      if (!line || !this.fitsAbove(g, who, line)) continue;
+      this.charged();
+      this.say(who, line, CLOSEUP_ZOOM);
+      return;
+    }
   }
 
   /** Рост from → to перешёл порог, который группе на этой неделе ещё не звучал, — говорит сама. */
@@ -1136,9 +1141,10 @@ export class GladeScene extends Phaser.Scene {
     if (!kind || this.reached.has(`${week}:${g}:${kind}`)) return false;
     for (const [t, k] of LEVELS) if (t <= to) this.reached.add(`${week}:${g}:${k}`);
     const line = pickLine(kind, 'self', this.factsOf(g), this.recent, Math.random);
-    if (!line) return false;
+    // облачко порога над её головой не помещается в кадре (телефон, задний ряд) — пусть скажет реплику начисления
+    if (!line || !this.fitsAbove(g, g, line)) return false;
     this.charged();
-    this.say(g, line);
+    this.say(g, line, CLOSEUP_ZOOM);
     return true;
   }
 
@@ -1167,13 +1173,33 @@ export class GladeScene extends Phaser.Scene {
     });
   }
 
-  /** Облачко с репликой над головой говорящей; прежнее облачко уходит. */
-  private say(g: GroupCode, line: Line): void {
-    this.unsay();
+  /**
+   * Текст облачка: в 20 сотых ширины кадра, на экране не мельче 12 px при приближении `zoom`. Облачко живёт в мире и
+   * растёт с камерой: в крупном плане телефона прежние 12 px мира становились 22 px экрана и 3–4 строками, которым
+   * у заднего ряда не хватало места над головой.
+   */
+  private bubbleText(text: string, zoom: number): Phaser.GameObjects.Text {
     const c = this.cqw;
-    const text = this.add.text(0, 0, line.text, {
+    return this.add.text(0, 0, text, {
       fontFamily: FONT, fontStyle: '800', color: '#24306e', align: 'center', wordWrap: { width: 20 * c },
-    }).setFontSize(Math.max(12, 1.5 * c)).setOrigin(0.5).setResolution(2).setDepth(211).setAlpha(0);
+    }).setFontSize(Math.max(12 / zoom, 1.5 * c)).setOrigin(0.5).setResolution(2);
+  }
+
+  /** Облачко реплики целиком над головой `n` (с хвостиком и отступом) в кадре крупного плана группы `g`. */
+  private fitsAbove(g: GroupCode, n: GroupCode, line: Line): boolean {
+    const { width: W, height: H } = this.scale;
+    const c = this.cqw;
+    const probe = this.bubbleText(line.text, CLOSEUP_ZOOM);
+    const room = probe.displayHeight + 1.1 * c + 1.2 * c + c;
+    probe.destroy();
+    const head = this.headOf(n);
+    return inFrame(this.shotCenter(g), W, H, CLOSEUP_ZOOM, { x: head.x, y: head.y - room });
+  }
+
+  /** Облачко с репликой над головой говорящей; прежнее облачко уходит. `zoom` — приближение, при котором его читают. */
+  private say(g: GroupCode, line: Line, zoom = 1): void {
+    this.unsay();
+    const text = this.bubbleText(line.text, zoom).setDepth(211).setAlpha(0);
     const gfx = this.add.graphics().setDepth(210).setAlpha(0);
     const b: Bubble = { g, id: line.id, gfx, text, timer: null, fade: null, sig: '' };
     this.bubble = b;
