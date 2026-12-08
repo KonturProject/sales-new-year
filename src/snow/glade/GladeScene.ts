@@ -6,6 +6,7 @@ import { figureHeight, figureWidth, GLADE_SPOTS, GLADE_STAGE, sackBottom, sackOf
 import type { FinalView, GladeGroupView, GladeView } from '../view';
 import { CAM_MS, CLOSEUP_ZOOM, closeupCenter, inFrame } from './camera';
 import { enqueue, nextShot, NO_CLOSEUPS, syncWaiting, type Closeups, type Shot } from './closeup';
+import { BREATH, breathScale } from './breath';
 import { DANCE_OF, danceBeatMs, danceSteps, type Dance, type Move } from './dance';
 import { finalSteps, type FinalStep } from './final';
 import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate, HURRY_MAX, HURRY_MS, hurryFall } from './fall';
@@ -23,6 +24,19 @@ const SWEET_PX = 64;
 /** Горка рассчитана на самый большой мешок: текстура меняется только при раскладке (resize её очищает). */
 const PILE_FOR = 130;
 const FLAKES = 40;
+/**
+ * Растворение прежней позы поверх новой: за сколько мс, с какой прозрачности начинает призрак и как тает.
+ * В покое позы почти совпадают — медленно и целиком; в танце позы разные — призрак слабее и уходит быстро,
+ * иначе две головы видны дольше кадра.
+ */
+interface Fade { ms: number; alpha: number; ease: string }
+const FADE = {
+  idle: { ms: 320, alpha: 1, ease: 'Sine.easeInOut' },
+  react: { ms: 150, alpha: 0.8, ease: 'Quad.easeOut' },
+  dance: { ms: 70, alpha: 0.5, ease: 'Quad.easeOut' },
+} as const satisfies Record<string, Fade>;
+/** Разворот в танце: фигура сужается в профиль, на середине — поза в другую сторону; не дольше `share` шага. */
+const TURN = { ms: 200, narrow: 0.2, share: 0.7 } as const;
 
 interface Candy {
   img: Phaser.Physics.Matter.Image;
@@ -47,6 +61,12 @@ interface Fall {
 interface Spot {
   g: GroupCode;
   mascot: Phaser.GameObjects.Sprite;
+  /** Прежняя поза поверх новой тает за доли секунды: смена кадра без рывка. Ходит за фигурой каждый кадр. */
+  ghost: Phaser.GameObjects.Sprite;
+  ghostFade: Phaser.Tweens.Tween | null;
+  /** Обычный масштаб фигуры (раскладка) и сила дыхания 0…1: после танца дыхание набирает силу плавно. */
+  base: number;
+  breath: number;
   sack: Phaser.GameObjects.Sprite;
   pile: Phaser.GameObjects.RenderTexture;
   num: Phaser.GameObjects.Text;
@@ -86,6 +106,8 @@ interface DanceRun {
   introMs: number;
   idx: number;
   tween: Phaser.Tweens.Tween | null;
+  /** Идущий разворот (отражение позы) — сужение и раскрытие по ширине. */
+  turn: Phaser.Tweens.Tween | null;
 }
 
 /** Идущий финал недели: таймеры шагов, твины и временные картинки (корона, вылетающие конфеты, «Фух!»). */
@@ -236,6 +258,8 @@ export class GladeScene extends Phaser.Scene {
         sack: this.add.sprite(0, 0, 'sack', 0).setOrigin(0.5, 1).setDepth(depth - 0.2),
         pile: this.add.renderTexture(0, 0, 8, 8).setOrigin(0.5, 1).setDepth(depth - 0.1),
         mascot: this.add.sprite(0, 0, `m-${g}`, SNOW_POSE.stand).setOrigin(0.5, SNOW_CELL.foot / SNOW_CELL.h).setFlipX(spot.right).setDepth(depth),
+        ghost: this.add.sprite(0, 0, `m-${g}`, SNOW_POSE.stand).setOrigin(0.5, SNOW_CELL.foot / SNOW_CELL.h).setVisible(false),
+        ghostFade: null, base: 1, breath: 0,
         num: this.add.text(0, 0, '', { fontFamily: FONT, fontStyle: '900', color: '#4a2a0c' }).setOrigin(0.5).setDepth(depth + 0.1),
         plate: this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 0).setDepth(depth + 0.2),
         title: '', plateSig: '', plateKey: null,
@@ -328,7 +352,9 @@ export class GladeScene extends Phaser.Scene {
     const figH = figureHeight(spot.y, false) * c;
     // танцующую ведут твины от её места: перестановка по опросу не дёргает её назад
     if (!p.dance) p.mascot.setPosition(x, y);
-    p.mascot.setScale(figH / SNOW_CELL.tall);
+    // опрос перестраивает места каждый раз: дышащую не сбиваем — масштаб с дыханием поставит следующий кадр
+    p.base = figH / SNOW_CELL.tall;
+    if (p.breath === 0) p.mascot.setScale(p.base);
     const half = figureWidth(spot.y, false) * c / 2;
     p.oval.setPosition(x, y + 0.2 * c).setSize(half * 3, 2.8 * c);
     p.plate.setPosition(x, y + 0.8 * c);
@@ -460,12 +486,13 @@ export class GladeScene extends Phaser.Scene {
     const p = this.spots[g];
     if (p.fall || p.dance || this.shot?.group === g) return;
     p.hop?.stop();
-    p.mascot.setFrame(SNOW_POSE.joy);
+    this.setPose(p, SNOW_POSE.joy, p.mascot.flipX, FADE.react);
     const y = GLADE_SPOTS[g].y * this.scale.height / 100;
     p.hop = this.tweens.add({
       targets: p.mascot, y: y - this.cqw * 0.8, yoyo: true, duration: 150, repeat: 1,
       onComplete: () => {
-        p.mascot.setY(y).setFrame(SNOW_POSE.stand);
+        p.mascot.setY(y);
+        this.setPose(p, SNOW_POSE.stand, p.mascot.flipX, FADE.react);
         p.hop = null;
       },
     });
@@ -811,7 +838,7 @@ export class GladeScene extends Phaser.Scene {
     if (this.shot?.group === p.g) this.startDance(p);
     else {
       // общий план (после финала): коротко радуется
-      p.mascot.setFrame(SNOW_POSE.joy);
+      this.setPose(p, SNOW_POSE.joy, p.mascot.flipX, FADE.react);
       p.hop = this.tweens.add({ targets: p.mascot, y: p.mascot.y - this.cqw * 0.8, yoyo: true, duration: 220, repeat: 3 });
     }
     const fall: Fall = { queue: plan.count, timer: null, deadline: null, from, to, hits: 0, total: plan.count, candies: [], hurried: false };
@@ -843,7 +870,7 @@ export class GladeScene extends Phaser.Scene {
   }
 
   /** Попадания, осадка в горку, конец падения. */
-  update(time: number): void {
+  update(time: number, delta: number): void {
     this.frames++;
     for (const f of this.flakes) {
       f.y += this.cqw * 0.06;
@@ -879,6 +906,8 @@ export class GladeScene extends Phaser.Scene {
     }
     if (changed) this.publish();
     for (const g of GROUPS) this.danceTick(this.spots[g]);
+    GROUPS.forEach((g, i) => this.breathe(this.spots[g], i, delta));
+    for (const g of GROUPS) if (this.spots[g].ghost.visible) this.followGhost(this.spots[g]);
     this.placeBubble();
     this.publishCam();
     this.publishDance();
@@ -899,7 +928,7 @@ export class GladeScene extends Phaser.Scene {
     p.react = null;
     const beat = danceBeatMs(TRACKS[p.g].bpm);
     const steps = danceSteps(DANCE_OF[p.g], beat);
-    p.dance = { steps, part: 'intro', t0: now, introMs: Math.ceil(steps.introMs / beat) * beat, idx: -1, tween: null };
+    p.dance = { steps, part: 'intro', t0: now, introMs: Math.ceil(steps.introMs / beat) * beat, idx: -1, tween: null, turn: null };
     this.neighbours(p);
   }
 
@@ -929,12 +958,30 @@ export class GladeScene extends Phaser.Scene {
     const c = this.cqw;
     // «к середине круга» — туда, куда Снегурочка смотрит обычно
     const side = spot.right ? -1 : 1;
-    p.mascot.setFrame(m.frame).setFlipX(spot.right !== m.flip);
+    const flip = spot.right !== m.flip;
+    this.endTurn(p, d);
+    if (flip !== p.mascot.flipX) {
+      // смена стороны растворением — две фигуры сразу; поворот через профиль читается как кружение
+      this.unghost(p);
+      d.turn = this.tweens.add({
+        targets: p.mascot, scaleX: p.base * TURN.narrow, duration: Math.min(TURN.ms, ms * TURN.share) / 2, ease: 'Quad.easeIn', yoyo: true,
+        onYoyo: () => p.mascot.setFrame(m.frame).setFlipX(flip),
+        onComplete: () => { d.turn = null; },
+      });
+    } else this.setPose(p, m.frame, flip, FADE.dance, Math.min(FADE.dance.ms, ms / 2));
     d.tween?.stop();
     d.tween = this.tweens.add({
       targets: p.mascot, x: spot.x * this.scale.width / 100 + side * m.dx * c, y: spot.y * this.scale.height / 100 - m.hop * c,
       angle: side * m.angle, duration: ms, ease: 'Sine.easeInOut',
     });
+  }
+
+  /** Прерванный разворот: ширина обычная, поза — какая успела встать. */
+  private endTurn(p: Spot, d: DanceRun): void {
+    if (!d.turn) return;
+    d.turn.stop();
+    d.turn = null;
+    p.mascot.setScale(p.base);
   }
 
   /** Последняя конфета легла: концовка танца. */
@@ -948,14 +995,17 @@ export class GladeScene extends Phaser.Scene {
     const d = p.dance;
     if (!d) return;
     d.tween?.stop();
+    this.endTurn(p, d);
     p.dance = null;
-    p.mascot.setFrame(SNOW_POSE.stand).setFlipX(GLADE_SPOTS[p.g].right).setAngle(0);
+    this.setPose(p, SNOW_POSE.stand, GLADE_SPOTS[p.g].right, FADE.react);
+    p.mascot.setAngle(0);
     this.placeSpot(p.g);
   }
 
   /** Танец и радость соседей прерваны (свернули, вкладка скрыта, финал). */
   private calm(p: Spot): void {
     this.stopDance(p);
+    this.unghost(p);
     if (!p.react) return;
     p.react.remove();
     p.react = null;
@@ -973,25 +1023,69 @@ export class GladeScene extends Phaser.Scene {
       const at = { x: GLADE_SPOTS[g].x * W / 100, y: GLADE_SPOTS[g].y * H / 100 };
       if (!inFrame(center, W, H, CLOSEUP_ZOOM, at)) continue;
       n.react?.remove();
-      n.mascot.setFrame(SNOW_POSE.joy).setFlipX(x < at.x);
+      this.setPose(n, SNOW_POSE.joy, x < at.x, FADE.react);
       n.react = this.time.delayedCall(600, () => {
         n.react = null;
         if (n.dance || n.fall || this.final) return;
-        n.mascot.setFrame(SNOW_POSE.stand).setFlipX(GLADE_SPOTS[g].right);
+        this.setPose(n, SNOW_POSE.stand, GLADE_SPOTS[g].right, FADE.react);
       });
     }
   }
 
-  /** Раз в секунду: кто не танцует и не радуется, стоит в позе покоя в свой такт (период 3–5, как в миниатюре). */
+  /**
+   * Раз в секунду: кто не танцует и не радуется, на секунду прикрывает глаза в свой такт (период 3–5 с). Поза
+   * перетекает за треть секунды — прежняя тает поверх новой; само дыхание — в `breathe`.
+   */
   private idleTick(): void {
     this.ticks++;
     if (!this.ready || this.final) return;
     GROUPS.forEach((g, i) => {
       const p = this.spots[g];
       if (p.fall || p.dance || p.hop || p.react) return;
-      p.mascot.setFrame((this.ticks + (i * 2) % 5) % (3 + (i % 3)) === 0 ? SNOW_POSE.idle : SNOW_POSE.stand);
+      const frame = (this.ticks + (i * 2) % 5) % (3 + (i % 3)) === 0 ? SNOW_POSE.idle : SNOW_POSE.stand;
+      this.setPose(p, frame, p.mascot.flipX, FADE.idle);
     });
     this.talkTick();
+  }
+
+  /** Новая поза сразу на фигуре (её читают проверки и танец), прежняя — призраком поверх, тает за `ms` (по умолчанию `fade.ms`). */
+  private setPose(p: Spot, frame: number, flipX: boolean, fade: Fade, ms = fade.ms): void {
+    const m = p.mascot;
+    if (String(m.frame.name) === String(frame) && m.flipX === flipX) return;
+    this.unghost(p);
+    if (ms >= 16 && this.game.loop.running && document.visibilityState === 'visible') {
+      p.ghost.setFrame(m.frame.name).setFlipX(m.flipX).setAlpha(fade.alpha).setVisible(true);
+      this.followGhost(p);
+      p.ghostFade = this.tweens.add({ targets: p.ghost, alpha: 0, duration: ms, ease: fade.ease, onComplete: () => this.unghost(p) });
+    }
+    m.setFrame(frame).setFlipX(flipX);
+  }
+
+  private followGhost(p: Spot): void {
+    const m = p.mascot;
+    p.ghost.setPosition(m.x, m.y).setScale(m.scaleX, m.scaleY).setAngle(m.angle).setDepth(m.depth + 0.01);
+  }
+
+  private unghost(p: Spot): void {
+    p.ghostFade?.stop();
+    p.ghostFade = null;
+    p.ghost.setVisible(false);
+  }
+
+  /**
+   * Дыхание в покое (`breath.ts`): кто не занят, плавно вытягивается от ног. Занятая стоит в обычном размере;
+   * в финале масштаб ведут его твины — их не трогаем. После занятости дыхание набирает силу за `BREATH.inMs`.
+   */
+  private breathe(p: Spot, i: number, delta: number): void {
+    const free = !this.final && !p.fall && !p.dance && !p.hop && !p.react && !this.tweens.isTweening(p.mascot);
+    if (!free) {
+      if (p.breath > 0 && !this.final) p.mascot.setScale(p.base);
+      p.breath = 0;
+      return;
+    }
+    p.breath = Math.min(1, p.breath + delta / BREATH.inMs);
+    const b = breathScale(this.time.now, i, p.breath);
+    p.mascot.setScale(p.base * b.sx, p.base * b.sy);
   }
 
   /** Кто танцует и какая часть — для проверок; пишется, только когда изменилось. */
@@ -1037,7 +1131,7 @@ export class GladeScene extends Phaser.Scene {
     p.hop = null;
     p.jingle.setVisible(false);
     if (p.dance) this.danceOutro(p);
-    else p.mascot.setFrame(SNOW_POSE.stand);
+    else this.setPose(p, SNOW_POSE.stand, p.mascot.flipX, FADE.react);
     this.show(p, fall.to);
     this.placeSpot(p.g);
     if (this.shot?.group === p.g) this.afterShotFall();
@@ -1051,6 +1145,7 @@ export class GladeScene extends Phaser.Scene {
     this.hush();
     this.quietReset();
     for (const g of GROUPS) this.finishFall(this.spots[g]);
+    for (const g of GROUPS) this.unghost(this.spots[g]);
     if (this.view) this.apply(this.view, []);
   }
 

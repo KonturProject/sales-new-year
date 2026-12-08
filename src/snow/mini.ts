@@ -21,9 +21,6 @@ interface Slot {
   plate: HTMLElement;
   sad: HTMLElement;
   oval: HTMLElement;
-  /** Свой сдвиг фазы моргания: кадр покоя раз в `period` тактов. */
-  period: number;
-  offset: number;
   shown: number | null;
   run: { from: number; to: number; step: number } | null;
   plusLeft: number;
@@ -69,7 +66,7 @@ export function createMiniGlade(o: { onExpand(): void }): {
   el.style.backgroundImage = `url(${SNOW_ART.gladeSmall})`;
 
   const slots = {} as Record<GroupCode, Slot>;
-  GROUPS.forEach((g, i) => {
+  GROUPS.forEach((g) => {
     const spot = GLADE_SPOTS[g];
     const cellH = figureHeight(spot.y, true) * SNOW_CELL.h / SNOW_CELL.tall;
     const cellW = cellH * SNOW_CELL.w / SNOW_CELL.h;
@@ -90,7 +87,7 @@ export function createMiniGlade(o: { onExpand(): void }): {
     const slotEl = h('div', { class: 'gslot', 'data-glade-group': g }, oval, sack, fig, h('div', { class: 'under' }, plate));
     slotEl.style.cssText = `left:${spot.x}%;top:${spot.y}%;z-index:${Math.round(spot.y)}`;
     el.append(slotEl);
-    slots[g] = { el: slotEl, fig, sack, num, plus, plate, sad, oval, period: 3 + (i % 3), offset: (i * 2) % 5, shown: null, run: null, plusLeft: 0 };
+    slots[g] = { el: slotEl, fig, sack, num, plus, plate, sad, oval, shown: null, run: null, plusLeft: 0 };
   });
 
   /** Мешок по числу конфет: размер (CSS-переход 1 с), кадр и место за спиной. */
@@ -117,7 +114,6 @@ export function createMiniGlade(o: { onExpand(): void }): {
     el.dataset.ticks = String(ticks);
     for (const g of GROUPS) {
       const s = slots[g];
-      pose(s.fig, (ticks + s.offset) % s.period === 0 ? SNOW_POSE.idle : SNOW_POSE.stand);
       if (s.run) {
         s.run.step++;
         const v = s.run.step >= RUN_TICKS ? s.run.to : s.run.from + Math.round((s.run.to - s.run.from) * s.run.step / RUN_TICKS);
