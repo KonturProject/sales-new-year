@@ -205,7 +205,9 @@ await scenario('страница руководства: финал без оч�
   check(first !== null && first.closeup === '', `после финала падение: ${JSON.stringify(first)}`);
   const shot = r.after.find((a) => a.closeup === 'СР9') ?? null;
   check(shot !== null, 'платёжка во время финала не показана крупным планом после него');
-  check(shot === null || shot.falling === '', `крупный план начался посреди общего падения: ${JSON.stringify(shot)}`);
+  // свой мешок СР9 просвечивает с первого кадра крупного плана (08.12) — общего падения других групп быть не должно
+  const others = shot === null ? [] : shot.falling.split(',').filter((g) => g && g !== 'СР9');
+  check(others.length === 0, `крупный план начался посреди общего падения: ${JSON.stringify(shot)}`);
 }, null, { realClock: false });
 
 for (const [tag, viewport] of [['ноутбук', { width: 1366, height: 768 }], ['ТВ', { width: 1920, height: 1080 }]]) {

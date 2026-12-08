@@ -4,26 +4,43 @@ import { GROUPS, type GroupCode } from '@/engine/types';
 import { SACK_CELL, SNOW_ART, SNOW_CELL, SNOW_POSE } from '../art';
 import { figureHeight, figureWidth, GLADE_SPOTS, GLADE_STAGE, sackBottom, sackOffset, sackSize, spotScale } from '../layout';
 import type { FinalView, GladeGroupView, GladeView } from '../view';
-import { CAM_MS, CLOSEUP_ZOOM, closeupCenter, inFrame } from './camera';
+import { CAM_MS, CLOSEUP_ZOOM, closeupCenter, inFrame, sackCenter, sackZoom } from './camera';
 import { enqueue, nextShot, NO_CLOSEUPS, syncWaiting, type Closeups, type Shot } from './closeup';
 import { BREATH, breathScale } from './breath';
-import { DANCE_OF, danceBeatMs, danceSteps, type Dance, type Move } from './dance';
+import { DANCE_OF, danceBeatMs, danceIntroMs, danceLoops, danceSteps, type Dance, type Move } from './dance';
 import { finalSteps, type FinalStep } from './final';
-import { candyStep, fallDeadlineMs, fallPlan, fallShown, fallUpdate, HURRY_MAX, HURRY_MS, hurryFall } from './fall';
+import { fallShown, fallUpdate, HURRY_MAX, HURRY_MS, hurryFall } from './fall';
+import { candyPath, POUR, pourPlan, pourSlots, spawnOf, type Slot } from './pour';
 import type { SnowSound } from '../sound/engine';
 import { TRACKS } from '../sound/tracks';
 import { PLATE, plateCanvas } from './plate';
 import type { Line, LineRole } from '../lines/lines';
 import { pickLine, RECENT, thresholdOf, type LineFacts } from '../lines/pick';
 
-/** Активных тел Matter не больше — следующая конфета ждёт. */
+/** Конфет в полёте на всей поляне не больше — следующая ждёт такт. */
 const MAX_BODIES = 40;
 const SWEETS = 12;
-/** Сторона кадра конфеты в атласе: круг тела задаём в пикселях кадра, `setDisplaySize` масштабирует его вместе с картинкой. */
+/** Сторона кадра конфеты в атласе. */
 const SWEET_PX = 64;
-/** Горка рассчитана на самый большой мешок: текстура меняется только при раскладке (resize её очищает). */
-const PILE_FOR = 130;
 const FLAKES = 40;
+/**
+ * Мешок «просвечивает» (08.12): сзади открытый мешок (кадр 5) тёмным нутром, внутри конфеты, поверх тот же мешок
+ * на 30 %. Прежняя картинка мешка тает за 0,4 с.
+ */
+const SEE = { inside: 0x4a3a2a, front: 0.3, openMs: 400 } as const;
+/**
+ * Рост мешка после танца: за первые 250 мс из 800 плотнеет, потом картинка — по новому числу, ширина растёт с
+ * пружинкой. Без камеры (общий план после финала) — пауза перед ростом. Своя платёжка ждёт — рост сразу.
+ */
+const GROW = { ms: 800, opaqueMs: 250, pauseMs: 500 } as const;
+/** После роста мешка камера ещё стоит. */
+const HOLD_MS = 300;
+/** Полёт конфеты, когда досыпаем быстро. */
+const HURRY_FLIGHT_MS = 250;
+const backOut = (k: number) => {
+  const c = 1.70158;
+  return 1 + (c + 1) * (k - 1) ** 3 + c * (k - 1) ** 2;
+};
 /**
  * Растворение прежней позы поверх новой: за сколько мс, с какой прозрачности начинает призрак и как тает.
  * В покое позы почти совпадают — медленно и целиком; в танце позы разные — призрак слабее и уходит быстро,
@@ -38,24 +55,41 @@ const FADE = {
 /** Разворот в танце: фигура сужается в профиль, на середине — поза в другую сторону; не дольше `share` шага. */
 const TURN = { ms: 200, narrow: 0.2, share: 0.7 } as const;
 
+/** Конфета в полёте: её место, откуда вылетела (доли ширины мешка), когда и сколько летит. */
 interface Candy {
-  img: Phaser.Physics.Matter.Image;
+  img: Phaser.GameObjects.Image;
+  slot: number;
+  from: { x: number; y: number };
   born: number;
-  hitAt: number | null;
+  ms: number;
 }
 
+/**
+ * Начисление в мешок (08.12): `open` — мешок просвечивает, видно, что уже лежит; `pour` — конфеты по одной летят в
+ * свои места (`pour.ts`), число растёт на каждой; `full` — легли, мешок ждёт роста (в крупном плане — танца);
+ * `grow` — мешок плотнеет и растёт до размера по `to`. Пока начисление идёт, мешок — размера по `from`.
+ */
 interface Fall {
-  queue: number;
-  timer: Phaser.Time.TimerEvent | null;
-  /** Жёсткий конец: что бы ни случилось с телами, праздник кончается и число встаёт на цель. */
-  deadline: Phaser.Time.TimerEvent | null;
   from: number;
   to: number;
-  hits: number;
+  stage: 'open' | 'pour' | 'full' | 'grow';
+  seed: number;
+  slots: Slot[];
+  /** Занятых мест: лежали до начисления и уже легли. */
+  landed: number;
+  queue: number;
   total: number;
+  hits: number;
+  intervalMs: number;
+  timer: Phaser.Time.TimerEvent | null;
   candies: Candy[];
   /** Досыпается быстро (своя платёжка ждёт за чужим крупным планом). */
   hurried: boolean;
+  /** Сам ведёт себя до роста (общий план после финала); в крупном плане шаги задаёт сцена. */
+  auto: boolean;
+  pause: Phaser.Time.TimerEvent | null;
+  growAt: number;
+  growMs: number;
 }
 
 interface Spot {
@@ -78,13 +112,19 @@ interface Spot {
   sad: Phaser.GameObjects.Text;
   oval: Phaser.GameObjects.Ellipse;
   jingle: Phaser.GameObjects.Text;
-  bowl: MatterJS.BodyType[];
-  /** Пол чаши: попадание считается, когда конфета до него долетела. */
+  /** Мешок поверх конфет, пока он просвечивает, и прежняя картинка мешка, тающая при «просвете». */
+  front: Phaser.GameObjects.Sprite;
+  sackGhost: Phaser.GameObjects.Sprite;
+  seeFade: Phaser.Tweens.Tween | null;
+  /** Мешок просвечивает: сзади нутро, внутри горка `pile`, поверх `front`. */
+  open: boolean;
+  /** Горло мешка (откуда вылетают конфеты «Фух!») и середина кадра крупного плана. */
   floorY: number;
   mouthX: number;
   mouthW: number;
-  /** Толщина стенок чаши. */
-  wallT: number;
+  /** Мешок: середина, низ клетки листа и ширина — места конфет считаются от них. */
+  sackX: number;
+  sackBottom: number;
   sackW: number;
   shown: number | null;
   target: number | null;
@@ -108,6 +148,8 @@ interface DanceRun {
   tween: Phaser.Tweens.Tween | null;
   /** Идущий разворот (отражение позы) — сужение и раскрытие по ширине. */
   turn: Phaser.Tweens.Tween | null;
+  /** Сколько кругов середины осталось (с текущим). */
+  loops: number;
 }
 
 /** Идущий финал недели: таймеры шагов, твины и временные картинки (корона, вылетающие конфеты, «Фух!»). */
@@ -119,13 +161,19 @@ interface Final {
   bits: Phaser.GameObjects.GameObject[];
 }
 
-/** Идущий крупный план (спека части 4, раздел 4): подъезд, падение, концовка. `hurry` — досыпать быстро, без концовки. */
+/**
+ * Идущий крупный план (08.12, порядок владельца): камера к мешку, мешок просвечивает → конфеты внутрь → камера
+ * отъезжает к кадру «Снегурочка и мешок» → танец → мешок растёт. `hurryBy` — своя платёжка ждёт: досыпать быстро,
+ * без отъезда и танца.
+ */
 interface ShotRun {
   group: GroupCode;
-  phase: 'approach' | 'fall' | 'outro';
+  phase: 'approach' | 'pour' | 'back' | 'dance' | 'grow';
   timer: Phaser.Time.TimerEvent | null;
   /** Своя платёжка ждёт: к этому времени сцены (мс) крупный план должен кончиться — не позже 1,5 с после её прихода. */
   hurryBy: number | null;
+  /** До какого числа насыпали: платёжка той же группы после насыпания — новый крупный план на остаток. */
+  poured: number | null;
 }
 
 /** Облачко реплики над головой говорящей (спека части 4, раздел 9). */
@@ -165,7 +213,7 @@ const shuffled = <T>(a: readonly T[]): T[] => {
   return r;
 };
 
-/** Пустой осевший мешок после «Фух!» (кадр 5 листа мешка). */
+/** Пустой открытый мешок (кадр 5 листа): после «Фух!» и сзади, пока мешок просвечивает. */
 const SACK_EMPTY = 5;
 const PHEW_TITLE = 'Фух! На этой неделе я поработала на максимум!';
 
@@ -174,7 +222,7 @@ const numText = (n: number | null) => (n === null ? '—' : String(n));
 
 /**
  * Поляна Снегурочек: фон, шестеро в кругу, мешки с числами, таблички, лёгкий снег. Начисление от платёжки РГ —
- * конфеты по `fallPlan` падают телами Matter в чашу над горлом мешка, каждое попадание прибавляет к числу.
+ * мешок просвечивает, конфеты по `pourPlan` падают внутрь, каждая прибавляет к числу; потом мешок растёт.
  */
 export class GladeScene extends Phaser.Scene {
   private spots = {} as Record<GroupCode, Spot>;
@@ -188,8 +236,6 @@ export class GladeScene extends Phaser.Scene {
   /** Сколько раз сцена обновилась — для замера частоты (tools/perf-snow.mjs). */
   frames = 0;
   private plateGen = 0;
-  /** Конфеты, вылетевшие из чаши мимо мешка, — для проверок. */
-  private spilled = 0;
   private final: Final | null = null;
   private queuedFinal: { f: FinalView; done: () => void } | null = null;
   private banner!: Phaser.GameObjects.Text;
@@ -202,8 +248,9 @@ export class GladeScene extends Phaser.Scene {
   private danceSig = '';
   /** Такт покоя (раз в секунду), как у миниатюры. */
   private ticks = 0;
-  /** Чья песня сейчас звучит из сцены (крупный план или награждение). */
+  /** Чья песня сейчас звучит из сцены (крупный план или награждение) и с какого времени сцены: танец — в её такт. */
   private songOf: GroupCode | null = null;
+  private songAt = 0;
   /** Облачко реплики: на поляне одно (часть 4б). */
   private bubble: Bubble | null = null;
   /** Следующая реплика диалога начала дня. */
@@ -264,8 +311,11 @@ export class GladeScene extends Phaser.Scene {
         plate: this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, 0).setDepth(depth + 0.2),
         title: '', plateSig: '', plateKey: null,
         sad: this.add.text(0, 0, 'Пусто, грустно', { fontFamily: FONT, fontStyle: '800', color: '#5b6aa6' }).setOrigin(0.5, 0).setDepth(depth + 0.2).setVisible(false),
+        front: this.add.sprite(0, 0, 'sack', SACK_EMPTY).setOrigin(0.5, 1).setDepth(depth - 0.03).setAlpha(SEE.front).setVisible(false),
+        sackGhost: this.add.sprite(0, 0, 'sack', 0).setOrigin(0.5, 1).setDepth(depth - 0.02).setVisible(false),
+        seeFade: null, open: false,
         jingle: this.add.text(0, 0, 'Полный Jingle Bells', { fontFamily: 'Marmelad, serif', color: '#ffe27a', stroke: '#2a1a08', strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(200).setVisible(false),
-        bowl: [], floorY: 0, mouthX: 0, mouthW: 0, wallT: 0, sackW: 0, shown: null, target: null, own: false, fall: null, hop: null, dance: null, react: null,
+        floorY: 0, mouthX: 0, mouthW: 0, sackX: 0, sackBottom: 0, sackW: 0, shown: null, target: null, own: false, fall: null, hop: null, dance: null, react: null,
       };
     }
     for (let i = 0; i < FLAKES; i++) this.flakes.push(this.add.circle(0, 0, 2, 0xeef3ff, 0.8).setDepth(150));
@@ -316,19 +366,14 @@ export class GladeScene extends Phaser.Scene {
       this.bubble.text.setFontSize(Math.max(12, 1.5 * this.cqw)).setWordWrapWidth(20 * this.cqw);
       this.bubble.sig = '';
     }
-    for (const g of GROUPS) {
-      const p = this.spots[g];
-      const maxW = sackSize(PILE_FOR, GLADE_SPOTS[g].y, false).w * this.cqw;
-      p.pile.resize(Math.ceil(maxW * 0.8), Math.ceil(maxW * 0.5) + Math.ceil(this.candyR() * 2));
-      this.placeSpot(g);
-    }
+    for (const g of GROUPS) this.placeSpot(g);
     // новый размер посреди крупного плана: та же группа в кадре, без рывка и без края фона
     const cam = this.cameras.main;
     if (this.shot) {
       cam.panEffect.reset();
       cam.zoomEffect.reset();
-      const c = this.shotCenter(this.shot.group);
-      cam.setZoom(CLOSEUP_ZOOM).centerOn(c.x, c.y);
+      const f = this.shotFrame(this.shot);
+      cam.setZoom(f.zoom).centerOn(f.x, f.y);
     } else if (cam.zoom !== 1) {
       cam.panEffect.reset();
       cam.zoomEffect.reset();
@@ -336,7 +381,7 @@ export class GladeScene extends Phaser.Scene {
     }
   }
 
-  /** Радиус тела конфеты в пикселях кадра поляны. */
+  /** Радиус конфеты «Фух!» в пикселях кадра поляны. */
   private candyR(): number {
     return Math.max(5, this.cqw * 0.8);
   }
@@ -348,7 +393,6 @@ export class GladeScene extends Phaser.Scene {
     const c = this.cqw;
     const x = spot.x * this.scale.width / 100;
     const y = spot.y * this.scale.height / 100;
-    const s = spotScale(spot.y);
     const figH = figureHeight(spot.y, false) * c;
     // танцующую ведут твины от её места: перестановка по опросу не дёргает её назад
     if (!p.dance) p.mascot.setPosition(x, y);
@@ -359,12 +403,44 @@ export class GladeScene extends Phaser.Scene {
     p.oval.setPosition(x, y + 0.2 * c).setSize(half * 3, 2.8 * c);
     p.plate.setPosition(x, y + 0.8 * c);
     this.paintPlate(p);
-    const w = sackSize(p.target, spot.y, false).w * c;
+    this.placeSack(p);
+  }
+
+  /**
+   * Ширина мешка: пока идёт начисление — по числу до него (мешок растёт только в конце), при росте — от него к цели
+   * с пружинкой, иначе — по цели.
+   */
+  private sackWidth(p: Spot): number {
+    const y = GLADE_SPOTS[p.g].y;
+    const f = p.fall;
+    if (!f) return sackSize(p.target, y, false).w * this.cqw;
+    const a = sackSize(f.from, y, false).w * this.cqw;
+    if (f.stage !== 'grow') return a;
+    const solid = f.growMs * GROW.opaqueMs / GROW.ms;
+    const k = Math.min(1, Math.max(0, (this.time.now - f.growAt - solid) / Math.max(1, f.growMs - solid)));
+    return a + (sackSize(f.to, y, false).w * this.cqw - a) * backOut(k);
+  }
+
+  /** Мешок, число и надписи при нём; горка внутри просвечивающего мешка — по его ширине. */
+  private placeSack(p: Spot): void {
+    const spot = GLADE_SPOTS[p.g];
+    const c = this.cqw;
+    const x = spot.x * this.scale.width / 100;
+    const y = spot.y * this.scale.height / 100;
+    const s = spotScale(spot.y);
+    const half = figureWidth(spot.y, false) * c / 2;
+    const w = this.sackWidth(p);
     const left = spot.right ? x + half + sackOffset(w) + w * 0.48 : x - half + sackOffset(w);
     const cx = left + w / 2;
     const bottom = y - sackBottom(spot.y) * c;
+    const h = w * SACK_CELL.h / SACK_CELL.w;
+    const resized = Math.abs(w - p.sackW) > 0.5;
     p.sackW = w;
-    p.sack.setPosition(cx, bottom).setDisplaySize(w, w * SACK_CELL.h / SACK_CELL.w);
+    p.sackX = cx;
+    p.sackBottom = bottom;
+    p.sack.setPosition(cx, bottom).setDisplaySize(w, h);
+    p.front.setPosition(cx, bottom).setDisplaySize(w, h);
+    p.sackGhost.setPosition(cx, bottom).setDisplaySize(w, h);
     // «Пусто, грустно» — под самим мешком и наружу, от фигурки: пустой мешок узкий, надпись шире
     p.sad.setOrigin(spot.right ? 0 : 1, 0).setPosition(spot.right ? left : left + w, bottom + 0.1 * c).setFontSize(Math.max(9, 1.25 * c));
     p.num.setPosition(cx, bottom - w * 0.38).setFontSize(Math.max(10, 1.6 * s * c));
@@ -372,19 +448,8 @@ export class GladeScene extends Phaser.Scene {
     p.mouthX = cx;
     p.mouthW = w * 0.5;
     p.floorY = bottom - w * 0.45;
-    // низ горки чуть ниже пола чаши: конфета, лежащая на полу, впечатывается целиком
-    p.pile.setPosition(cx, p.floorY + this.candyR());
-    for (const b of p.bowl) this.matter.world.remove(b);
-    const t = Math.max(4, w * 0.06);
-    p.wallT = t;
-    // стенки выше точки появления конфет, дно толще: быстрая конфета не проскакивает и не вылетает через край
-    const wallH = w * 1.25;
-    const floorT = Math.max(8, w * 0.15);
-    p.bowl = [
-      this.matter.add.rectangle(cx, p.floorY + floorT / 2, p.mouthW + t * 2, floorT, { isStatic: true }),
-      this.matter.add.rectangle(cx - p.mouthW / 2 - t / 2, p.floorY - wallH / 2, t, wallH, { isStatic: true }),
-      this.matter.add.rectangle(cx + p.mouthW / 2 + t / 2, p.floorY - wallH / 2, t, wallH, { isStatic: true }),
-    ];
+    p.pile.setPosition(cx, bottom);
+    if (p.open && resized) this.paintPile(p);
   }
 
   /**
@@ -436,22 +501,17 @@ export class GladeScene extends Phaser.Scene {
         if (fallUpdate(cur.to, gv.candies) === 'finish') {
           // платёжку сняли посреди крупного плана (или плана больше нет) — он кончается сразу, число как в карточке
           this.abortShot();
-          if ((gv.candies ?? 0) < (p.shown ?? 0)) {
-            p.pile.clear();
-            p.pile.render();
-          }
           p.target = gv.candies;
           this.show(p, gv.candies);
         } else {
-          // новое начисление посреди крупного плана — досыпаем до числа в карточке
+          // новое начисление посреди крупного плана: пока конфеты сыплются — досыпаем до числа в карточке; после —
+          // сцена доигрывает, остаток — следующим крупным планом той же группы (`shotDone`)
           const to = gv.candies!;
-          if (to > cur.to && this.shot?.phase !== 'approach') this.speakLevel(gv.group, cur.to, to);
+          if (to > cur.to && this.shot?.phase === 'dance') this.speakLevel(gv.group, cur.to, to);
           this.closeups = { ...this.closeups, current: { ...cur, to } };
-          if (p.fall) {
+          if (p.fall && (p.fall.stage === 'open' || p.fall.stage === 'pour')) {
             p.fall.to = to;
             p.target = to;
-          } else if (this.shot?.phase === 'outro' && to > (p.shown ?? 0)) {
-            this.shotFall(p, p.shown ?? 0, to);
           }
         }
       } else if (p.fall && gv.candies !== null && fallUpdate(p.fall.to, gv.candies) === 'retarget') {
@@ -460,10 +520,6 @@ export class GladeScene extends Phaser.Scene {
       } else {
         // платёжку сняли во время падения (или плана больше нет) — праздник кончается сразу, число как в карточке
         this.finishFall(p);
-        if ((gv.candies ?? 0) < (p.shown ?? 0)) {
-          p.pile.clear();
-          p.pile.render();
-        }
         p.target = gv.candies;
         this.show(p, gv.candies);
       }
@@ -507,6 +563,23 @@ export class GladeScene extends Phaser.Scene {
     return closeupCenter({ ...home, h: figH }, { x: p.mouthX, top }, this.scale.width, this.scale.height, CLOSEUP_ZOOM);
   }
 
+  /** Кадр крупного плана по его шагу: пока конфеты сыплются — у мешка (2,6–3,4), потом — Снегурочка и мешок (1,8). */
+  private shotFrame(run: ShotRun): { x: number; y: number; zoom: number } {
+    const p = this.spots[run.group];
+    if (run.phase === 'approach' || run.phase === 'pour') {
+      const zoom = sackZoom(p.sackW, this.scale.height);
+      return { ...sackCenter({ x: p.sackX, bottom: p.sackBottom, w: p.sackW }, this.scale.width, this.scale.height, zoom), zoom };
+    }
+    return { ...this.shotCenter(run.group), zoom: CLOSEUP_ZOOM };
+  }
+
+  private moveCam(run: ShotRun, ms: number): void {
+    const f = this.shotFrame(run);
+    const cam = this.cameras.main;
+    cam.pan(f.x, f.y, ms, 'Sine.easeInOut', true);
+    cam.zoomTo(f.zoom, ms, 'Sine.easeInOut', true);
+  }
+
   /** Нет крупного плана — начать следующий из очереди; очередь пуста — камера на общий план. */
   private pump(): void {
     if (this.shot || !this.ready || this.final || this.holdQueue) return;
@@ -523,48 +596,44 @@ export class GladeScene extends Phaser.Scene {
     }
   }
 
-  /** Подъезд к группе, потом падение до текущей цели очереди. */
+  /** Камера к мешку группы, мешок просвечивает; подъехала — конфеты внутрь до текущей цели очереди. */
   private startShot(s: Shot): void {
     const p = this.spots[s.group];
     if (p.fall) this.finishFall(p);
     p.target = s.from;
     this.show(p, s.from);
     this.placeSpot(s.group);
-    const run: ShotRun = { group: s.group, phase: 'approach', timer: null, hurryBy: null };
+    const run: ShotRun = { group: s.group, phase: 'approach', timer: null, hurryBy: null, poured: null };
     this.shot = run;
     this.hush();
     this.quietReset();
-    const c = this.shotCenter(s.group);
-    const cam = this.cameras.main;
-    cam.pan(c.x, c.y, CAM_MS.approach, 'Sine.easeInOut', true);
-    cam.zoomTo(CLOSEUP_ZOOM, CAM_MS.approach, 'Sine.easeInOut', true);
+    this.startFall(p, s.from, s.to, false);
+    this.moveCam(run, CAM_MS.approach);
     run.timer = this.time.delayedCall(CAM_MS.approach, () => {
       if (this.shot !== run) return;
+      run.timer = null;
       const cur = this.closeups.current;
-      if (!cur || cur.group !== s.group) return this.shotDone();
-      this.shotFall(p, cur.from, cur.to);
-      // своя платёжка уже ждёт: этот крупный план досыпается быстро и без реплики
-      if (run.hurryBy === null) this.speakShot(s.group, cur.from, cur.to);
+      if (!cur || cur.group !== s.group || !p.fall) {
+        this.finishFall(p);
+        return this.shotDone();
+      }
+      run.phase = 'pour';
+      p.fall.to = cur.to;
+      p.target = cur.to;
+      // песня группы — с начала насыпания; танец потом вступит в её такт
+      this.startSong(p.g);
+      this.pourNow(p);
       if (run.hurryBy !== null) this.hurryShot();
+      this.publish();
     });
     this.publish();
   }
 
-  private shotFall(p: Spot, from: number, to: number): void {
-    if (this.shot) {
-      // новое начисление в концовке: её таймер больше не кончает крупный план
-      this.shot.timer?.remove();
-      this.shot.timer = null;
-      this.shot.phase = 'fall';
-    }
-    p.target = to;
-    // песня группы — с начала падения; продление на концовке песню не начинает заново
-    if (this.songOf !== p.g) {
-      this.songOf = p.g;
-      this.music?.song(p.g, performance.now());
-    }
-    this.startFall(p, from, to);
-    this.placeSpot(p.g);
+  private startSong(g: GroupCode): void {
+    if (this.songOf === g) return;
+    this.songOf = g;
+    this.songAt = this.time.now;
+    this.music?.song(g, performance.now());
   }
 
   private stopSong(): void {
@@ -573,38 +642,66 @@ export class GladeScene extends Phaser.Scene {
     this.music?.stop(600);
   }
 
-  /** Своя платёжка ждёт за чужим крупным планом: досыпать за 1,5 с, концовку пропустить. */
+  /** Своя платёжка ждёт за чужим крупным планом: досыпать за 1,5 с; после насыпания — без отъезда и танца, мешок сразу. */
   private hurryShot(): void {
     const run = this.shot;
-    if (!run || run.hurryBy === null) return;
-    if (run.phase === 'outro') return this.shotDone();
-    const fall = this.spots[run.group].fall;
-    if (run.phase !== 'fall' || !fall || fall.hurried) return;
+    if (!run || run.hurryBy === null || run.phase === 'approach') return;
+    const p = this.spots[run.group];
+    if (run.phase !== 'pour') {
+      this.stopDance(p);
+      this.finishFall(p);
+      return this.shotDone();
+    }
+    const fall = p.fall;
+    if (!fall || fall.hurried) return;
     fall.hurried = true;
     this.stopSong();
     const h = hurryFall({ queue: fall.queue, total: fall.total });
     fall.queue = h.queue;
     fall.total = h.total;
     fall.timer?.remove();
-    fall.timer = this.time.addEvent({ delay: h.intervalMs, loop: true, callback: () => this.dropCandy(this.spots[run.group], fall) });
-    fall.deadline?.remove();
-    // подъезд к чужой мог съесть часть срока: падение кончается к сроку, число встаёт на цель
-    fall.deadline = this.time.delayedCall(Math.max(0, run.hurryBy - this.time.now), () => {
-      if (this.spots[run.group].fall !== fall) return;
-      this.finishFall(this.spots[run.group]);
-      this.publish();
+    fall.timer = this.time.addEvent({ delay: h.intervalMs, loop: true, callback: () => this.dropCandy(p, fall) });
+    // подъезд к чужой мог съесть часть срока: к сроку всё встаёт на место, камера едет к своей
+    run.timer?.remove();
+    run.timer = this.time.delayedCall(Math.max(0, run.hurryBy - this.time.now), () => {
+      if (this.shot !== run) return;
+      this.finishFall(p);
+      this.shotDone();
     });
   }
 
-  /** Последняя конфета легла: концовка (или сразу дальше, если своя ждёт). */
-  private afterShotFall(): void {
+  /** Конфеты легли: камера отъезжает к кадру «Снегурочка и мешок», потом танец. Своя ждёт — мешок сразу и дальше. */
+  private afterPour(): void {
     const run = this.shot;
-    if (!run || run.phase !== 'fall') return;
-    if (run.hurryBy !== null) return this.shotDone();
-    run.phase = 'outro';
-    run.timer = this.time.delayedCall(CAM_MS.outro, () => {
-      if (this.shot === run) this.shotDone();
+    if (!run || run.phase !== 'pour') return;
+    const p = this.spots[run.group];
+    run.poured = p.fall?.to ?? null;
+    if (run.hurryBy !== null) {
+      this.finishFall(p);
+      return this.shotDone();
+    }
+    run.phase = 'back';
+    this.moveCam(run, CAM_MS.back);
+    run.timer = this.time.delayedCall(CAM_MS.back, () => {
+      if (this.shot !== run) return;
+      run.timer = null;
+      run.phase = 'dance';
+      this.startDance(p);
+      const cur = this.closeups.current;
+      if (cur?.group === run.group) this.speakShot(run.group, cur.from, run.poured ?? cur.to);
+      this.publish();
     });
+    this.publish();
+  }
+
+  /** Танец кончился: мешок растёт (`endGrow` — пауза и дальше). */
+  private afterDance(p: Spot): void {
+    const run = this.shot;
+    if (!run || run.group !== p.g || run.phase !== 'dance') return;
+    run.phase = 'grow';
+    if (p.fall) this.growSack(p, GROW.ms);
+    else this.shotDone();
+    this.publish();
   }
 
   /** Крупный план кончился: камера едет к следующему в очереди или на общий план. */
@@ -614,7 +711,15 @@ export class GladeScene extends Phaser.Scene {
     this.shot = null;
     this.stopSong();
     this.quietReset();
-    this.closeups = { current: null, waiting: this.closeups.waiting };
+    // платёжка той же группы после насыпания — остаток следующим крупным планом (своя ждёт — после своей)
+    const cur = this.closeups.current;
+    let waiting = this.closeups.waiting;
+    if (run && cur?.group === run.group && run.poured !== null && cur.to > run.poured) {
+      const at = run.hurryBy !== null && waiting.length ? 1 : 0;
+      const rest = waiting.filter((w) => w.group !== run.group);
+      waiting = [...rest.slice(0, at), { group: run.group, from: run.poured, to: cur.to }, ...rest.slice(at)];
+    }
+    this.closeups = { current: null, waiting };
     this.pump();
     this.publish();
   }
@@ -670,8 +775,8 @@ export class GladeScene extends Phaser.Scene {
   private show(p: Spot, n: number | null): void {
     p.shown = n;
     p.num.setText(numText(n));
-    p.sad.setVisible(n === 0 && !this.final);
-    p.sack.setFrame(sackStage(n));
+    p.sad.setVisible(n === 0 && !this.final && !p.open);
+    if (!p.open) p.sack.setFrame(sackStage(n));
   }
 
   /**
@@ -823,7 +928,7 @@ export class GladeScene extends Phaser.Scene {
         if (to <= 0) continue;
         const p = this.spots[gv.group];
         p.target = to;
-        this.startFall(p, 0, to);
+        this.startFall(p, 0, to, true);
         this.holdQueue = true;
       }
     }
@@ -831,72 +936,213 @@ export class GladeScene extends Phaser.Scene {
     fin.done();
   }
 
-  private startFall(p: Spot, from: number, to: number): void {
-    const plan = fallPlan(to - from);
-    this.show(p, from);
-    p.jingle.setVisible(true);
-    if (this.shot?.group === p.g) this.startDance(p);
-    else {
-      // общий план (после финала): коротко радуется
-      this.setPose(p, SNOW_POSE.joy, p.mascot.flipX, FADE.react);
-      p.hop = this.tweens.add({ targets: p.mascot, y: p.mascot.y - this.cqw * 0.8, yoyo: true, duration: 220, repeat: 3 });
-    }
-    const fall: Fall = { queue: plan.count, timer: null, deadline: null, from, to, hits: 0, total: plan.count, candies: [], hurried: false };
+  /**
+   * Начисление в мешок: мешок просвечивает (видно, что уже лежит), число — `from`, размер мешка — по `from`.
+   * Конфеты — с `pourNow`: в крупном плане, когда камера подъехала; на общем плане — сами, через 0,4 с.
+   */
+  private startFall(p: Spot, from: number, to: number, auto: boolean): void {
+    if (p.fall) this.finishFall(p);
+    const plan = pourPlan(from, to);
+    const seed = Math.floor(Math.random() * 1e9);
+    const fall: Fall = {
+      from, to, stage: 'open', seed, slots: pourSlots(seed), landed: plan.prefill, queue: plan.count, total: plan.count, hits: 0,
+      intervalMs: plan.intervalMs, timer: null, candies: [], hurried: false, auto, pause: null, growAt: 0, growMs: GROW.ms,
+    };
     p.fall = fall;
-    fall.deadline = this.time.delayedCall(fallDeadlineMs(to - from), () => {
-      if (p.fall !== fall) return;
-      this.finishFall(p);
-      this.publish();
-    });
-    fall.timer = this.time.addEvent({ delay: plan.intervalMs, loop: true, callback: () => this.dropCandy(p, fall) });
+    p.target = to;
+    this.show(p, from);
+    this.openSack(p);
+    if (auto) fall.pause = this.time.delayedCall(SEE.openMs, () => this.pourNow(p));
   }
 
-  /** Следующая конфета начисления — если тел не слишком много и место появления свободно. */
+  /** Конфеты пошли: первая сразу, дальше — через `intervalMs`. На общем плане Снегурочка коротко радуется. */
+  private pourNow(p: Spot): void {
+    const fall = p.fall;
+    if (!fall || fall.stage !== 'open') return;
+    fall.stage = 'pour';
+    fall.pause = null;
+    p.jingle.setVisible(true);
+    if (fall.auto) {
+      this.setPose(p, SNOW_POSE.joy, p.mascot.flipX, FADE.react);
+      const y = p.mascot.y;
+      p.hop = this.tweens.add({
+        targets: p.mascot, y: y - this.cqw * 0.8, yoyo: true, duration: 220, repeat: 3,
+        onComplete: () => {
+          p.mascot.setY(y);
+          p.hop = null;
+          this.setPose(p, SNOW_POSE.stand, p.mascot.flipX, FADE.react);
+        },
+      });
+    }
+    this.dropCandy(p, fall);
+    fall.timer = this.time.addEvent({ delay: fall.intervalMs, loop: true, callback: () => this.dropCandy(p, fall) });
+  }
+
+  /** Следующая конфета — в следующее свободное место; на поляне в полёте не больше `MAX_BODIES`. */
   private dropCandy(p: Spot, fall: Fall): void {
-    if (fall.queue <= 0) return;
+    if (fall.stage !== 'pour' || fall.queue <= 0) return;
     if (this.bodies() >= MAX_BODIES) return;
-    const r = this.candyR();
-    const x = p.mouthX + (Math.random() - 0.5) * p.mouthW * 0.6;
-    const y = p.floorY - p.sackW * 1.1;
-    // место появления занято предыдущей конфетой — ждём такт: наложенные тела Matter расталкивает рывком через край
-    if (fall.candies.some((c) => Math.hypot(c.img.x - x, c.img.y - y) < r * 2.2)) return;
     fall.queue--;
-    const img = this.matter.add.image(x, y, 'sweets', `sweet-${Math.floor(Math.random() * SWEETS)}`, {
-      shape: { type: 'circle', radius: SWEET_PX / 2.2 }, restitution: 0.25, friction: 0.2, frictionAir: 0.01,
+    const slot = Math.min(fall.landed + fall.candies.length, fall.slots.length - 1);
+    const img = this.add.image(0, 0, 'sweets', `sweet-${fall.slots[slot].sweet % SWEETS}`).setDepth(p.sack.depth + 0.15);
+    const c: Candy = { img, slot, from: spawnOf(fall.seed, slot), born: this.time.now, ms: fall.hurried ? HURRY_FLIGHT_MS : POUR.flightMs };
+    fall.candies.push(c);
+    this.flyCandy(p, fall, c, 0);
+  }
+
+  /** Конфета в доле `t` полёта — в мире поляны: места считаются от нынешнего мешка (окно могло смениться). */
+  private flyCandy(p: Spot, fall: Fall, c: Candy, t: number): void {
+    const s = fall.slots[c.slot];
+    const at = candyPath(t, c.from, s);
+    const w = p.sackW;
+    c.img.setPosition(p.sackX + at.x * w, p.sackBottom - at.y * w).setDisplaySize(POUR.candy * w, POUR.candy * w).setRotation(s.rot * Math.min(1, t));
+  }
+
+  /** Мешок просвечивает: сзади открытый мешок тёмным нутром, внутри — что уже лежит, поверх — ткань на 30 %. */
+  private openSack(p: Spot): void {
+    p.seeFade?.stop();
+    // прежняя картинка мешка тает поверх: форма меняется без рывка
+    p.sackGhost.setFrame(p.sack.frame.name).setAlpha(1).setVisible(true);
+    p.open = true;
+    p.sack.setFrame(SACK_EMPTY).setTint(SEE.inside);
+    p.front.setFrame(SACK_EMPTY).setAlpha(SEE.front).setVisible(true);
+    // тёмное число на тёмном нутре не читается
+    p.num.setColor('#fff4dc').setStroke('#3a2410', Math.max(2, Number.parseFloat(String(p.num.style.fontSize)) * 0.2));
+    p.sad.setVisible(false);
+    this.placeSack(p);
+    this.paintPile(p);
+    p.seeFade = this.tweens.add({
+      targets: p.sackGhost, alpha: 0, duration: SEE.openMs, ease: 'Sine.easeInOut',
+      onComplete: () => {
+        p.sackGhost.setVisible(false);
+        p.seeFade = null;
+      },
     });
-    // картинка 2,2r, тело после масштаба — ровно r
-    img.setDisplaySize(r * 2.2, r * 2.2).setDepth(p.sack.depth + 0.15).setVelocity(0, 4);
-    fall.candies.push({ img, born: this.game.loop.time, hitAt: null });
+  }
+
+  /** Мешок снова плотный, картинка — по числу; горка внутри не видна. */
+  private solidify(p: Spot): void {
+    p.open = false;
+    p.seeFade?.stop();
+    p.seeFade = null;
+    p.sackGhost.setVisible(false);
+    p.sack.clearTint();
+    p.pile.clear();
+    p.pile.render();
+    p.num.setColor('#4a2a0c').setStroke('#4a2a0c', 0);
+    this.show(p, p.shown);
+  }
+
+  /** Горка внутри просвечивающего мешка: занятые места впечатаны в текстуру размером с открытый мешок. */
+  private paintPile(p: Spot): void {
+    const fall = p.fall;
+    if (!fall || !p.open) return;
+    const pw = Math.max(8, Math.ceil(p.sackW));
+    const ph = Math.max(8, Math.ceil(p.sackW * 1.1));
+    if (p.pile.width !== pw || p.pile.height !== ph) p.pile.resize(pw, ph);
+    p.pile.clear();
+    for (let i = 0; i < fall.landed; i++) this.stampSlot(p, fall.slots[i]);
+    p.pile.render();
+  }
+
+  private stampSlot(p: Spot, s: Slot): void {
+    const w = p.sackW;
+    p.pile.stamp('sweets', `sweet-${s.sweet % SWEETS}`, (0.5 + s.x) * w, p.pile.height - s.y * w, { scale: (POUR.candy * w) / SWEET_PX, rotation: s.rot });
+  }
+
+  /** Конфета легла в своё место: впечатана в горку, число растёт. */
+  private land(p: Spot, fall: Fall, c: Candy): void {
+    fall.candies.splice(fall.candies.indexOf(c), 1);
+    c.img.destroy();
+    fall.landed++;
+    fall.hits++;
+    if (p.open) {
+      this.stampSlot(p, fall.slots[c.slot]);
+      p.pile.render();
+    }
+    this.show(p, fallShown(fall.from, fall.to, fall.hits, fall.total));
+  }
+
+  /** Все легли: мешок полон и ждёт роста — в крупном плане после танца, на общем плане — через паузу. */
+  private pourDone(p: Spot): void {
+    const fall = p.fall;
+    if (!fall) return;
+    fall.timer?.remove();
+    fall.timer = null;
+    fall.stage = 'full';
+    p.jingle.setVisible(false);
+    if (this.shot?.group === p.g && !fall.auto) this.afterPour();
+    // общий план — сам, через паузу; крупного плана этой группы уже нет — тоже сам, мешок не остаётся открытым
+    else fall.pause = this.time.delayedCall(GROW.pauseMs, () => this.growSack(p, GROW.ms));
+  }
+
+  private growSack(p: Spot, ms: number): void {
+    const fall = p.fall;
+    if (!fall) return;
+    fall.pause = null;
+    fall.stage = 'grow';
+    fall.growAt = this.time.now;
+    fall.growMs = ms;
+  }
+
+  /** Рост: ткань плотнеет, потом картинка — по новому числу и ширина с пружинкой; кончился — начисление позади. */
+  private growTick(p: Spot, fall: Fall): boolean {
+    const el = this.time.now - fall.growAt;
+    const solid = fall.growMs * GROW.opaqueMs / GROW.ms;
+    if (el < solid) p.front.setAlpha(SEE.front + (1 - SEE.front) * el / solid);
+    else {
+      if (p.open) this.solidify(p);
+      p.front.setAlpha(Math.max(0, 1 - (el - solid) / Math.max(1, (fall.growMs - solid) * 0.5)));
+    }
+    this.placeSack(p);
+    if (el < fall.growMs) return false;
+    this.endGrow(p);
+    return true;
+  }
+
+  private endGrow(p: Spot): void {
+    const fall = p.fall;
+    if (!fall) return;
+    p.front.setVisible(false);
+    p.fall = null;
+    this.show(p, fall.to);
+    this.placeSpot(p.g);
+    const run = this.shot;
+    if (run?.group === p.g && run.phase === 'grow') {
+      run.timer = this.time.delayedCall(HOLD_MS, () => {
+        if (this.shot === run) this.shotDone();
+      });
+    }
   }
 
   /** Попадания, осадка в горку, конец падения. */
-  update(time: number, delta: number): void {
+  update(_time: number, delta: number): void {
     this.frames++;
     for (const f of this.flakes) {
       f.y += this.cqw * 0.06;
       if (f.y > this.scale.height) f.y = -4;
     }
     let changed = false;
+    const now = this.time.now;
     for (const g of GROUPS) {
       const p = this.spots[g];
       const fall = p.fall;
       if (!fall) continue;
+      // у мешка камера ближе, чем в крупном плане: надпись на экране — того же размера, что в нём (на телефоне не за краем)
+      if (p.jingle.visible) p.jingle.setScale(Math.min(1, CLOSEUP_ZOOM / this.cameras.main.zoom));
       for (const c of [...fall.candies]) {
-        const body = c.img.body as MatterJS.BodyType | null;
-        const step = candyStep({ born: c.born, hitAt: c.hitAt, sleeping: !!body?.isSleeping, below: c.img.y >= p.floorY - p.sackW * 0.12 }, time);
-        if (step.hit) {
-          if (Math.abs(c.img.x - p.mouthX) > p.mouthW / 2 + p.wallT) this.spilled++;
-          c.hitAt = time;
-          fall.hits++;
-          this.show(p, fallShown(fall.from, fall.to, fall.hits, fall.total));
+        const t = (now - c.born) / c.ms;
+        if (t < 1) this.flyCandy(p, fall, c, t);
+        else {
+          this.land(p, fall, c);
           changed = true;
         }
-        if (step.stamp) this.stamp(p, c);
       }
-      if (fall.queue === 0 && fall.candies.length === 0) {
-        this.finishFall(p);
+      if (fall.stage === 'pour' && fall.queue === 0 && fall.candies.length === 0) {
+        this.pourDone(p);
         changed = true;
       }
+      if (p.fall === fall && fall.stage === 'grow' && this.growTick(p, fall)) changed = true;
     }
     // общее падение после финала кончилось: очередь крупных планов пошла
     if (this.holdQueue && GROUPS.every((g) => !this.spots[g].fall)) {
@@ -913,22 +1159,20 @@ export class GladeScene extends Phaser.Scene {
     this.publishDance();
   }
 
-  /** Танец в крупном плане: начало (радость), середина в такт песни до последней конфеты, концовка. */
+  /** Танец в крупном плане после конфет: начало (радость), середина в такт песни ≈3,5 с, концовка. */
   private startDance(p: Spot): void {
     const now = this.time.now;
-    const d = p.dance;
-    if (d) {
-      // новое начисление на концовке — снова середина, без начала
-      if (d.part === 'outro') Object.assign(d, { part: 'loop', t0: now, idx: -1 });
-      return;
-    }
+    if (p.dance) return;
     p.hop?.stop();
     p.hop = null;
     p.react?.remove();
     p.react = null;
     const beat = danceBeatMs(TRACKS[p.g].bpm);
     const steps = danceSteps(DANCE_OF[p.g], beat);
-    p.dance = { steps, part: 'intro', t0: now, introMs: Math.ceil(steps.introMs / beat) * beat, idx: -1, tween: null, turn: null };
+    p.dance = {
+      steps, part: 'intro', t0: now, introMs: danceIntroMs(now, this.songOf === p.g ? this.songAt : now, steps.introMs, beat),
+      idx: -1, tween: null, turn: null, loops: danceLoops(steps),
+    };
     this.neighbours(p);
   }
 
@@ -939,10 +1183,16 @@ export class GladeScene extends Phaser.Scene {
     const now = this.time.now;
     if (d.part === 'intro' && now - d.t0 >= d.introMs) Object.assign(d, { part: 'loop', t0: d.t0 + d.introMs, idx: -1 });
     if (d.part === 'loop' && now - d.t0 >= d.steps.loopMs) {
-      d.t0 += Math.floor((now - d.t0) / d.steps.loopMs) * d.steps.loopMs;
+      const n = Math.floor((now - d.t0) / d.steps.loopMs);
+      d.loops -= n;
+      d.t0 += n * d.steps.loopMs;
       d.idx = -1;
+      if (d.loops <= 0) d.part = 'outro';
     }
-    if (d.part === 'outro' && now - d.t0 >= d.steps.outroMs) return this.stopDance(p);
+    if (d.part === 'outro' && now - d.t0 >= d.steps.outroMs) {
+      this.stopDance(p);
+      return this.afterDance(p);
+    }
     const el = now - d.t0;
     const [moves, partMs] = d.part === 'intro' ? [d.steps.intro, d.introMs] : d.part === 'loop' ? [d.steps.loop, d.steps.loopMs] : [d.steps.outro, d.steps.outroMs];
     let i = -1;
@@ -982,12 +1232,6 @@ export class GladeScene extends Phaser.Scene {
     d.turn.stop();
     d.turn = null;
     p.mascot.setScale(p.base);
-  }
-
-  /** Последняя конфета легла: концовка танца. */
-  private danceOutro(p: Spot): void {
-    const d = p.dance;
-    if (d && d.part !== 'outro') Object.assign(d, { part: 'outro', t0: this.time.now, idx: -1 });
   }
 
   /** Танец окончен или прерван: стоит на своём месте, как обычно. */
@@ -1108,33 +1352,22 @@ export class GladeScene extends Phaser.Scene {
     this.host.dataset.cam = rect;
   }
 
-  /** Конфета впечатывается в горку мешка, тело убирается. */
-  private stamp(p: Spot, c: Candy): void {
-    const fall = p.fall;
-    if (fall) fall.candies.splice(fall.candies.indexOf(c), 1);
-    const px = c.img.x - (p.pile.x - p.pile.width / 2);
-    const py = c.img.y - (p.pile.y - p.pile.height);
-    p.pile.stamp('sweets', c.img.frame.name, px, py, { scale: c.img.scaleX, rotation: c.img.rotation });
-    p.pile.render();
-    c.img.destroy();
-  }
-
-  /** Довести падение сразу: число — цель, тела убраны, праздник окончен. */
+  /** Довести начисление сразу: число — цель, конфеты убраны, мешок плотный и нужного размера. */
   private finishFall(p: Spot): void {
     const fall = p.fall;
     if (!fall) return;
     fall.timer?.remove();
-    fall.deadline?.remove();
+    fall.pause?.remove();
     for (const c of fall.candies) c.img.destroy();
     p.fall = null;
     p.hop?.stop();
     p.hop = null;
     p.jingle.setVisible(false);
-    if (p.dance) this.danceOutro(p);
-    else this.setPose(p, SNOW_POSE.stand, p.mascot.flipX, FADE.react);
+    p.front.setVisible(false);
+    if (p.open) this.solidify(p);
+    if (!p.dance) this.setPose(p, SNOW_POSE.stand, p.mascot.flipX, FADE.react);
     this.show(p, fall.to);
     this.placeSpot(p.g);
-    if (this.shot?.group === p.g) this.afterShotFall();
   }
 
   /** После скрытой вкладки или сна — без догоняющей симуляции. */
@@ -1376,8 +1609,8 @@ export class GladeScene extends Phaser.Scene {
     this.host.dataset.numbers = GROUPS.map((g) => `${g}:${this.spots[g].shown === null ? '-' : this.spots[g].shown}`).join(',');
     this.host.dataset.bodies = String(this.bodies());
     this.host.dataset.falling = GROUPS.filter((g) => this.spots[g].fall).join(',');
-    this.host.dataset.spilled = String(this.spilled);
     this.host.dataset.closeup = this.shot?.group ?? '';
+    this.host.dataset.shot = this.shot?.phase ?? '';
     this.host.dataset.queue = this.closeups.waiting.map((w) => w.group).join(',');
   }
 }

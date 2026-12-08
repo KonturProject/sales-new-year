@@ -23,8 +23,9 @@ export interface GladeGame {
 }
 
 /**
- * Поляна на Phaser в `parent`: 30 к/с, Matter из сборки Phaser, размер — по коробке. Отдельный чанк: грузится по
- * первому «Развернуть» и сразу — на странице руководства. Ошибка загрузки картинок — отказ промиса.
+ * Поляна на Phaser в `parent`: 30 к/с, без физики (конфеты летят по заданному пути — `pour.ts`), размер — по коробке.
+ * Отдельный чанк: грузится по первому «Развернуть» и сразу — на странице руководства. Ошибка загрузки картинок — отказ
+ * промиса.
  */
 export function createGladeGame(parent: HTMLElement, o: { sound?: SnowSound } = {}): Promise<GladeGame> {
   return new Promise((resolve, reject) => {
@@ -37,7 +38,6 @@ export function createGladeGame(parent: HTMLElement, o: { sound?: SnowSound } = 
       type: Phaser.AUTO, parent, banner: false, backgroundColor: '#1b2560', audio: { noAudio: true },
       scale: { mode: Phaser.Scale.RESIZE, width: parent.clientWidth || 960, height: parent.clientHeight || 540 },
       fps: { target: 30, limit: 30 },
-      physics: { default: 'matter', matter: { gravity: { x: 0, y: 1.2 }, enableSleeping: true } },
       render: { antialias: true, powerPreference: 'low-power' },
       scene,
     });

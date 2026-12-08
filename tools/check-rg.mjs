@@ -605,17 +605,16 @@ await scenario('поляна: горка конфет в мешке после �
   const pile = await page.evaluate(() => { const p = window.__glade.spots['СР1'].pile; return [p.texture.width, p.texture.height]; });
   check(pile[0] >= 40 && pile[1] >= 20, `текстура горки ${pile.join('×')}`);
   if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-горка.png` });
-  // большое начисление: конфеты остаются в чаше над мешком, мимо не летят (снимки — с OUT)
+  // большое начисление: конфеты падают внутрь просвечивающего мешка (снимки — с OUT); мимо мешка не летят по
+  // построению — места внутри силуэта проверяет pour.test.ts
   await payFor(page, '280000');
-  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 0, null, { timeout: 30000 });
   for (const t of [1000, 2500, 5000]) {
     await page.waitForTimeout(t === 1000 ? 1000 : t === 2500 ? 1500 : 2500);
     if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-падение-${t}.png` });
   }
   await page.waitForFunction(() => !(document.querySelector('[data-snow-glade]')?.dataset.falling ?? '').includes('СР1'), null, { timeout: 20000 });
   if (OUT) await page.locator('[data-snow-glade]').screenshot({ path: `${OUT}/rg-поляна-горка-большая.png` });
-  const spilled = await page.evaluate(() => Number(document.querySelector('[data-snow-glade]')?.dataset.spilled ?? NaN));
-  check(spilled === 0, `мимо мешка вылетело конфет: ${spilled}`);
 });
 
 await scenario('поляна: «Убрать последнюю» во время падения — праздник кончается, число как в карточке', async ({ check, open }) => {
@@ -623,7 +622,7 @@ await scenario('поляна: «Убрать последнюю» во врем�
   await expand(page);
   await page.waitForFunction(() => /СР1:\d+/.test(document.querySelector('[data-snow-glade]')?.dataset.numbers ?? ''), null, { timeout: 30000 });
   await payFor(page, '280000');
-  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30000 });
+  await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 0, null, { timeout: 30000 });
   await removeLast(page);
   await page.waitForFunction(() => !/280\s000/.test(document.querySelector('[data-pay-today]')?.textContent ?? ''), null, { timeout: 30000 });
   await page.waitForTimeout(1500);
@@ -997,6 +996,71 @@ await scenario('танец: своя платёжка — начало, сере
   check(parts === 'intro,loop,outro', `части танца: ${parts || '—'}`);
   check(r.dx <= 1.5 * r.cqw + 0.5 && r.dy <= 1.5 * r.cqw + 0.5, `фигура ушла от места: вбок ${(r.dx / r.cqw).toFixed(2)}, вверх ${(r.dy / r.cqw).toFixed(2)} сотых`);
   check(r.dance === '' && Math.abs(r.x - r.x0) < 0.5 && Math.abs(r.y - r.y0) < 0.5 && Math.abs(r.angle) < 0.5, `после танца: «${r.dance}», сдвиг ${(r.x - r.x0).toFixed(1)}, ${(r.y - r.y0).toFixed(1)}, наклон ${r.angle}`);
+});
+
+await scenario('мешок: просвет → конфеты внутрь → отъезд → танец → мешок растёт (порядок владельца 08.12)', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.evaluate(() => {
+    const p = window.__glade.spots['СР1'];
+    const r = { phases: [], w0: p.sack.displayWidth, wBefore: [], wAfter: 0, open: false, numAtPourEnd: '' };
+    window.__sack = r;
+    const tick = () => {
+      const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+      const ph = d.shot ?? '';
+      if (r.phases.at(-1) !== ph) {
+        if (r.phases.at(-1) === 'pour') r.numAtPourEnd = d.numbers ?? '';
+        r.phases.push(ph);
+      }
+      if (p.open) r.open = true;
+      if (['approach', 'pour', 'back', 'dance'].includes(ph)) r.wBefore.push(p.sack.displayWidth);
+      if (ph === '' && r.phases.includes('grow')) r.wAfter = p.sack.displayWidth;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await payFor(page, '280000');
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.closeup === 'СР1', null, { timeout: 15000 });
+  await settled(page).catch(() => {});
+  const r = await page.evaluate(() => window.__sack);
+  const order = r.phases.filter(Boolean).join(',');
+  check(order === 'approach,pour,back,dance,grow', `шаги крупного плана: ${order || '—'}`);
+  check(r.open, 'мешок не просвечивал');
+  const spread = r.wBefore.length ? Math.max(...r.wBefore) - Math.min(...r.wBefore) : NaN;
+  check(spread < 0.5 && Math.abs(r.wBefore[0] - r.w0) < 0.5, `до конца танца ширина мешка менялась: ${r.w0.toFixed(1)}, разброс ${spread.toFixed(1)}`);
+  check(r.wAfter > r.w0 + 0.5, `мешок не вырос: ${r.w0.toFixed(1)} → ${r.wAfter.toFixed(1)}`);
+  const k = await cardCandies(page);
+  check(new RegExp(`СР1:${k}(,|$)`).test(r.numAtPourEnd), `к концу насыпания на поляне ${r.numAtPourEnd || '—'}, в карточке ${k}`);
+});
+
+await scenario('мешок: своя платёжка во время танца — сцена доигрывает, остаток — вторым крупным планом с числа после первого', async ({ check, open }) => {
+  const page = await openGlade(open);
+  await page.evaluate(() => {
+    const r = { phases: [], nums: [] };
+    window.__again = r;
+    const tick = () => {
+      const d = document.querySelector('[data-snow-glade]')?.dataset ?? {};
+      const ph = d.shot ?? '';
+      if (r.phases.at(-1) !== ph) {
+        r.phases.push(ph);
+        r.nums.push(/СР1:(\d+)/.exec(d.numbers ?? '')?.[1] ?? '');
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await payFor(page, '280000');
+  await page.waitForFunction(() => document.querySelector('[data-snow-glade]')?.dataset.shot === 'dance', null, { timeout: 20000 });
+  const first = await cardCandies(page);
+  await payFor(page, '20000');
+  await settled(page);
+  const r = await page.evaluate(() => window.__again);
+  const order = r.phases.filter(Boolean).join(',');
+  check(order === 'approach,pour,back,dance,grow,approach,pour,back,dance,grow', `шаги: ${order || '—'}`);
+  // второй крупный план начинается с числа после первого, а не с карточки и не с нуля
+  const second = r.phases.indexOf('approach', 2);
+  check(second > 0 && Number(r.nums[second]) === first, `второй крупный план начался с ${r.nums[second] ?? '—'}, после первого — ${first}`);
+  const k = await cardCandies(page);
+  check(k > first && new RegExp(`СР1:${k}(,|$)`).test((await glade(page)).numbers), `число на поляне ${(await glade(page)).numbers}, в карточке ${k} (после первой ${first})`);
 });
 
 await scenario('покой: раскрытая поляна — у каждой Снегурочки поза покоя хотя бы раз за 6 с', async ({ check, open }) => {

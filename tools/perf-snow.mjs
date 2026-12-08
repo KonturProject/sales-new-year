@@ -137,7 +137,7 @@ try {
     // (г) раскрыто и идёт падение: от нажатия до ближайшей отрисовки
     await page.fill('[data-pay-amount]', '280000');
     await page.click('[data-pay-form] button[type=submit]');
-    await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 5, null, { timeout: 30_000 });
+    await page.waitForFunction(() => Number(document.querySelector('[data-snow-glade]')?.dataset.bodies ?? 0) > 0, null, { timeout: 30_000 });
     const lag = await inputLag(page);
     console.log(`ввод во время падения: до ${lag.toFixed(0)} мс`);
     check(lag < BUDGET.inputMs, `ввод во время падения: ${lag.toFixed(0)} мс (≥ ${BUDGET.inputMs})`);

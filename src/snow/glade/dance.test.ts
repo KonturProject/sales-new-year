@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GROUPS } from '@/engine/types';
 import { SNOW_POSE } from '../art';
-import { DANCE_OF, danceBeatMs, danceSteps, type DanceId, type Move } from './dance';
+import { DANCE_MIN_MS, DANCE_OF, danceBeatMs, danceIntroMs, danceLoops, danceSteps, type DanceId, type Move } from './dance';
 
 const IDS: DanceId[] = ['jig', 'maracas', 'twist', 'snow', 'tango', 'disco'];
 const FRAMES = new Set<number>([SNOW_POSE.stand, SNOW_POSE.idle, SNOW_POSE.joy, SNOW_POSE.phew, SNOW_POSE.step, ...SNOW_POSE.dance]);
@@ -70,4 +70,26 @@ test('danceBeatMs: доля песни ×2 или ÷2 — ближе всего 
   expect(danceBeatMs(150)).toBe(400);
   expect(danceBeatMs(75)).toBe(400);
   expect(danceBeatMs(100)).toBe(600);
+});
+
+test('danceIntroMs: песня началась вместе с танцем — начало до первой доли после 400 мс, как раньше', () => {
+  expect(danceIntroMs(1000, 1000, 400, 450)).toBe(450);
+  expect(danceIntroMs(0, 0, 400, 400)).toBe(400);
+});
+
+test('danceIntroMs: песня играет давно — начало кончается на доле песни, не короче 400 мс и короче 400 мс + доли', () => {
+  expect(danceIntroMs(5000, 1000, 400, 450)).toBe(500);
+  for (const now of [1234, 2000, 3999.5, 7777]) {
+    const ms = danceIntroMs(now, 1000, 400, 450);
+    expect(ms).toBeGreaterThanOrEqual(400);
+    expect(ms).toBeLessThan(400 + 450);
+    expect(((now + ms - 1000) / 450) % 1).toBeCloseTo(0, 6);
+  }
+});
+
+test('danceLoops: середина танца — не короче 3,5 с целыми кругами', () => {
+  expect(DANCE_MIN_MS).toBe(3500);
+  expect(danceLoops(danceSteps('jig', 450))).toBe(2);
+  expect(danceLoops(danceSteps('tango', 450))).toBe(1);
+  for (const id of IDS) expect(danceLoops(danceSteps(id, 400)) * danceSteps(id, 400).loopMs).toBeGreaterThanOrEqual(3200);
 });

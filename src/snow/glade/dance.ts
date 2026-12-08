@@ -83,6 +83,23 @@ export function danceSteps(d: DanceId, beatMs: number): Dance {
   };
 }
 
+/** Середина танца после конфет (08.12) — целыми кругами, не короче этого. */
+export const DANCE_MIN_MS = 3500;
+
+/** Сколько кругов середины: не короче `DANCE_MIN_MS`. */
+export function danceLoops(d: Dance): number {
+  return Math.max(1, Math.ceil(DANCE_MIN_MS / d.loopMs));
+}
+
+/**
+ * Длина начала танца, начатого в `now`, когда песня играет с `songT0`: не короче `introMs`, и середина вступает
+ * на долю песни. Песня с началом танца — как раньше: до первой доли после `introMs`.
+ */
+export function danceIntroMs(now: number, songT0: number, introMs: number, beatMs: number): number {
+  const end = songT0 + Math.ceil((now + introMs - songT0) / beatMs - 1e-9) * beatMs;
+  return end - now;
+}
+
 /** Стоять после танца. */
 export const DANCE_REST = stand;
 
