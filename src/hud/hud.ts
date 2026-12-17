@@ -1,4 +1,5 @@
 import type { DateStr } from '@/engine/types';
+import { createCeremonyHud, type CeremonyHud } from './ceremony';
 import { createHonor } from './honor';
 import { createRoomOverlay } from './room';
 import { createShopPanel } from './shop';
@@ -35,6 +36,8 @@ export interface Hud {
   room: ReturnType<typeof createRoomOverlay>;
   /** «Сегодня в лавке» — часовой показ */
   shop: ReturnType<typeof createShopPanel>;
+  /** надписи церемонии финала */
+  ceremony: CeremonyHud;
 }
 
 /** Слой поверх площади: вывеска с ярусами, строка свежести, надпись состояния, пометка «нет связи». */
@@ -64,12 +67,14 @@ export function createHud(root: HTMLElement): Hud {
   const honor = createHonor(root);
   const room = createRoomOverlay(root);
   const shop = createShopPanel(root);
+  const ceremony = createCeremonyHud(root);
 
   return {
     scroll,
     honor,
     room,
     shop,
+    ceremony,
     sign(today, fill) {
       const s = signLines(today);
       title.textContent = s.title;

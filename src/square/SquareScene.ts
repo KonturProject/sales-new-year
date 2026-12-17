@@ -13,7 +13,7 @@ import { SKY, skyAt } from './daytime';
 import { Director } from './Director';
 import { diff, viewOf, type SceneEvent, type View } from './events';
 import { House } from './House';
-import { DEPTH, GROUP_STYLE, H, K, W } from './layout';
+import { DEPTH, GROUP_STYLE, H, K, TREE, W, type Pt } from './layout';
 import { houseAt } from './houseHit';
 import { roomViewShown } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
@@ -26,7 +26,10 @@ import { Rig } from './rig';
 import { Lead, type SceneKit } from './scenes/kit';
 import { openingScene, replayScene, saluteScene } from './scenes/commands';
 import { garlandOffScene, returnScene, snowballScene, stealScene } from './scenes/grinch';
-import { finaleScene } from './scenes/finale';
+import { allGarlands, ceremonyScene, PICTURE_CAM } from './scenes/ceremony';
+import { finalePhrase } from './finale/phrase';
+import { finalSpots } from './finale/picture';
+import { People } from './People';
 import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
 import { purchaseScene } from './scenes/purchase';
@@ -117,6 +120,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig.snap();
     this.kit = {
       scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low, tree.image), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
+      people: new People(this), ceremony: this.hud.ceremony, stage: { lastGarland: false },
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
@@ -129,7 +133,8 @@ export class SquareScene extends Phaser.Scene {
       },
       shop: (ms) => this.hud.shop.show(shopLines(this.prev!.snapshot, this.prev!.facts, this.waiting()), ms),
     };
-    this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null);
+    // после финала площадь стоит картиной: каток, гости и снежки не начинаются
+    this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null && !this.snapshot?.finale);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
     this.director = new Director((p) => this.play(p), () => this.settle());
     reloadLost(this, (keys) => {
@@ -156,7 +161,7 @@ export class SquareScene extends Phaser.Scene {
   /** Новый снимок, связь или тик часов: пересчитать вид и поставить сцены разницы в очередь. */
   /** Для проверок: сцен нет, каждый маскот дома или занят жизнью площади (каток, гости, снежки). */
   get settledForChecks(): boolean {
-    return !this.director.busy && Object.values(this.kit.mascots).every((m) => m.atHome || this.life.holds(m));
+    return !this.director.busy && Object.values(this.kit.mascots).every((m) => this.atRest(m) || this.life.holds(m));
   }
 
   private refresh(): void {
@@ -169,7 +174,8 @@ export class SquareScene extends Phaser.Scene {
     const dayChanged = this.prev !== null && this.prev.today !== view.today;
     if (dayChanged) {
       this.director.clear();
-      for (const m of Object.values(this.kit.mascots)) m.reset();
+      // финальная картина стоит и через смену дня (31.12, 01.01): маскоты не убегают домой
+      if (!this.snapshot.finale) for (const m of Object.values(this.kit.mascots)) m.reset();
     }
     const first = this.prev === null;
     // до открытия и в смену дня — базовая линия, сцен нет
@@ -179,7 +185,8 @@ export class SquareScene extends Phaser.Scene {
       events.push({ kind: 'command', command: 'opening', group: null });
     }
     // Гринч на экране: пока его сцены впереди — прежний, иначе — по фактам
-    if (!this.director.busy) this.grinchShown = events.some((e) => GRINCH_KINDS.includes(e.kind)) ? this.prev?.grinch ?? view.grinch : view.grinch;
+    // финал: украденное возвращает Гринч в шаге 4 церемонии — до того игрушки ещё у него
+    if (!this.director.busy) this.grinchShown = events.some((e) => GRINCH_KINDS.includes(e.kind) || e.kind === 'finale') ? this.prev?.grinch ?? view.grinch : view.grinch;
     if (events.length) this.hideScroll();
     // часовой показ — только когда площадь свободна; ставим один раз: час запомнен в момент постановки
     if (first) this.lastShowAt = now;
@@ -196,7 +203,7 @@ export class SquareScene extends Phaser.Scene {
     }
     this.director.push(plan(events));
     this.syncWorld(null);
-    if (!this.director.busy) this.settle();
+    if (!this.director.busy) this.settle(first);
   }
 
   /** Домик под курсором — только когда площадь свободна (сцена важнее просмотра). */
@@ -233,9 +240,12 @@ export class SquareScene extends Phaser.Scene {
     if (played !== null) pending.delete(played);
     // гирлянда недели, чья сцена впереди, загорится в сцене
     const waiting = new Set(this.director.upcoming().flatMap((e) => (e.kind === 'week' ? [e.n] : [])));
-    const garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
     // звезда — после финала, когда её надели (сцена впереди или идёт — пока без звезды)
     const putting = [this.director.playing(), ...this.director.upcoming()].some((e) => e?.kind === 'finale' || (e?.kind === 'command' && e.command === 'finale'));
+    const finale = !!v.snapshot.finale;
+    let garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
+    // после финала горят все гирлянды (без победителя недели — во всех цветах); последняя — с шага 4 церемонии
+    if (finale) garlands = allGarlands(v.facts).filter((g) => !putting || this.kit.stage.lastGarland || g.tier !== v.facts.weeks.length);
     const staffName = new Map(v.snapshot.staff.map((e) => [e.id, e.name]));
     this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
     this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
@@ -243,7 +253,40 @@ export class SquareScene extends Phaser.Scene {
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
     const now = this.feed.now() ?? v.snapshot.serverNow;
-    this.kit.weather.setSky(this.kind === 'rest' ? SKY.ночь : skyAt(now.slice(11, 16)));
+    // финал — ночь до января; церемония сама уводит небо в ночь
+    this.kit.weather.setSky(finale || this.kind === 'rest' ? SKY.ночь : skyAt(now.slice(11, 16)));
+    if (finale && !putting) this.picture(v);
+    else if (!finale) this.unpicture();
+  }
+
+  /** Финальная картина без сцены (перезагрузка, после церемонии, до января): четверо, фраза, кадр. */
+  private picture(v: View): void {
+    const { people, lead, ceremony } = this.kit;
+    people.placeAll(finalSpots().people);
+    lead.hide(true);
+    ceremony.phrase(finalePhrase(v.snapshot.finaleText));
+    ceremony.act('picture');
+    if (!this.director.busy) this.rig.look(PICTURE_CAM.x, PICTURE_CAM.y, PICTURE_CAM.zoom, 2);
+  }
+
+  /** Финал отменили: картина уходит, Круэлла снова у прилавка. */
+  private unpicture(): void {
+    const { people, lead, ceremony } = this.kit;
+    if (!people.visible && !document.body.dataset.finaleAct) return;
+    people.hideAll();
+    lead.hide(false);
+    ceremony.clear();
+    this.rig.wide();
+  }
+
+  /** Где маскоту стоять в покое: дома, после финала — на месте полукруга. */
+  private restOf(m: Mascot): Pt {
+    return this.snapshot?.finale ? finalSpots().mascots[m.group] : m.home;
+  }
+
+  private atRest(m: Mascot): boolean {
+    const p = this.restOf(m);
+    return Math.hypot(m.x - p.x, m.y - p.y) < 4 && m.lift === 0;
   }
 
   /** Витрина Круэллы: игрушка дня в продаже — на витрине; покупка, чья сцена впереди, витрину ещё не опустошает. */
@@ -262,20 +305,33 @@ export class SquareScene extends Phaser.Scene {
   /** Для проверок: витрина Круэллы. */
   get showcase(): Showcase { return this.kit.showcase; }
 
-  /** Очередь пуста: таблички и всё остальное — ровно по фактам. */
-  private settle(): void {
+  /**
+   * Очередь пуста: таблички и всё остальное — ровно по фактам. `instant` — базовая линия (первый снимок): после финала
+   * маскоты сразу на местах картины, без пробежки.
+   */
+  private settle(instant = false): void {
     const v = this.prev;
     if (!v) return;
     this.grinchShown = v.grinch;
     this.syncWorld(null);
-    // страховка: очередь пуста, а кто-то не дома (его сцену прервали) — идёт домой сам
+    // страховка: очередь пуста, а кто-то не на месте (его сцену прервали) — идёт туда сам: домой, после финала — в полукруг
     for (const m of Object.values(this.kit.mascots)) {
       // за делом жизни площади (каток, гости, снежки) — не гоним: дело само вернёт его домой
-      if (m.atHome || this.life?.holds(m)) continue;
+      if (this.atRest(m) || this.life?.holds(m)) continue;
+      const to = this.restOf(m);
+      const face = () => { if (v.snapshot.finale) m.face(to.x < TREE.cx * K ? 1 : -1); };
       const t = m.own();
       m.depthOverride = null;
       m.lift = 0;
-      void m.go([m.home], 420, t).then(() => { if (m.owns(t)) m.idle(); });
+      if (instant && v.snapshot.finale) {
+        m.x = to.x;
+        m.y = to.y;
+        m.idle();
+        face();
+        m.sync();
+        continue;
+      }
+      void m.go([to], 420, t).then(() => { if (m.owns(t)) { m.idle(); face(); } });
     }
     for (const g of GROUPS) this.kit.houses[g].syncPlate(v.facts.groups[g].balance.coins, v.facts.groups[g].wallet.percent);
   }
@@ -301,15 +357,14 @@ export class SquareScene extends Phaser.Scene {
       else if (e.command === 'salute') await saluteScene(this.kit);
       else if (e.command === 'snowball') await snowballScene(this.kit, e.group);
       else if (e.command === 'opening') await openingScene(this.kit);
-      else if (e.command === 'finale') await finaleScene(this.kit, true);
+      else if (e.command === 'finale') await ceremonyScene(this.kit, true);
       // пульт: показ по кнопке — её части при любых флажках расписания
       else if (e.command === 'showAll' || e.command === 'showRooms' || e.command === 'showTour') {
         await showScene(this.kit, this.tourStops(), showParts(showConfig(this.prev!.snapshot.show), e.command), this.showSpeed);
       }
-    } else if (e.kind === 'finale') await finaleScene(this.kit, false);
+    } else if (e.kind === 'finale') await ceremonyScene(this.kit, false);
     // часовой показ не прерывается: сцены, вставшие в очередь, играют после него
     else if (e.kind === 'show') await showScene(this.kit, this.tourStops(), showParts(showConfig(this.prev!.snapshot.show)), this.showSpeed);
-    // полная церемония (ночь, номинации) — отдельный план после старта
     this.syncWorld(e.kind === 'purchase' ? e.purchase.id : null);
   }
 

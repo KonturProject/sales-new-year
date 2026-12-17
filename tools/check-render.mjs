@@ -568,6 +568,121 @@ try {
     check(outside.length === 0, `запросы мимо сайта: ${outside.slice(0, 3).join(', ')}`);
   });
 
+  // ── церемония финала (спека финала, раздел 5): всё — при ?speed=8 ──
+  /** Записывать шаги церемонии (`data-finale-act`) по кадрам: [шаг, время мс]. */
+  const recordActs = (page) => page.evaluate(() => {
+    const r = { acts: [] };
+    window.__acts = r;
+    const tick = () => {
+      const a = document.body.dataset.finaleAct ?? '';
+      if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, performance.now()]);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const acts = (page) => page.evaluate(() => window.__acts.acts.map((a) => a[0]).filter(Boolean));
+  const pushFinale = (page, extra = {}) => page.evaluate((extra) => {
+    const s = window.__square.prev.snapshot;
+    window.__push({ ...s, version: s.version + 1, finale: { cutoff: s.paymentsImportedThrough ?? '2026-12-23', at: s.serverNow }, ...extra });
+  }, extra);
+  const ORDER = 'night,branch,best,grinch,nominations,star,people,picture';
+  const pictureOk = (page) => page.evaluate(() => {
+    const sq = window.__square;
+    const phrase = document.querySelector('[data-finale-phrase]');
+    return { act: document.body.dataset.finaleAct, people: sq.kit.people.visible, phrase: phrase?.classList.contains('on') ? phrase.textContent : null, rest: sq.settledForChecks };
+  });
+
+  await scenario('церемония: семь шагов по порядку и финальная картина, ≈ 3 мин', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordActs(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    check((await acts(page)).join(',') === ORDER, `шаги: ${(await acts(page)).join(',')}`);
+    const ms = await page.evaluate(() => { const a = window.__acts.acts.filter((x) => x[0]); return (a.at(-1)[1] - a[0][1]) * 8; });
+    check(ms >= 120_000 && ms <= 260_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с`);
+    await page.waitForTimeout(1500);
+    const p = await pictureOk(page);
+    check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: люди ${p.people}, фраза ${p.phrase}`);
+  });
+
+  await scenario('финальная картина: перезагрузка — сразу картина, церемония сама не играет; смена дня и 31.12 — картина та же', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await recordActs(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture' && window.__square.settledForChecks, null, { timeout: 20_000 });
+    await page.waitForTimeout(10_000);
+    check((await acts(page)).join(',') === 'picture', `после перезагрузки шаги: ${(await acts(page)).join(',')}`);
+    let p = await pictureOk(page);
+    check(p.people && p.phrase && p.rest, `картина: ${JSON.stringify(p)}`);
+    const spots = () => page.evaluate(() => Object.values(window.__square.kit.mascots).map((m) => `${Math.round(m.x)},${Math.round(m.y)}`).join(' '));
+    const before = await spots();
+    await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, serverNow: '2026-12-31T10:00:00+03:00' }); });
+    await page.waitForTimeout(15_000);
+    p = await pictureOk(page);
+    check(p.act === 'picture' && p.people && p.phrase && p.rest, `после смены дня: ${JSON.stringify(p)}`);
+    check(await spots() === before, 'после смены дня маскоты ушли с мест (каток, гости, домой)');
+    check(await page.evaluate(() => document.querySelector('.state')?.hidden !== false), 'поверх картины надпись состояния');
+  });
+
+  await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до трёх строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {
+    const text = `Спасибо <b>всем</b> & "каждому"!\n${'Отличный год. '.repeat(9).trim()}\nДо встречи!\nЛишняя строка`.slice(0, 220);
+    for (const [w, h, q] of [[1280, 720, ''], [1920, 1080, ''], [1366, 768, '&quality=low']]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`${base}?demo=finale&speed=8${q}`, { waitUntil: 'load' });
+      await ready(page);
+      await page.evaluate((t) => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finaleText: t }); }, text);
+      await page.waitForTimeout(1200);
+      const r = await page.evaluate(() => {
+        const e = document.querySelector('[data-finale-phrase]');
+        const b = e.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(e).lineHeight);
+        const pad = parseFloat(getComputedStyle(e).paddingTop) + parseFloat(getComputedStyle(e).paddingBottom);
+        return { text: e.textContent, html: e.innerHTML.includes('<b>'), lines: Math.round((b.height - pad) / lh), inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight };
+      });
+      check(r.text.includes('<b>всем</b>') && !r.html, `${w}×${h}${q}: фраза не текстом`);
+      check(r.lines <= 3, `${w}×${h}${q}: строк ${r.lines}`);
+      check(r.inside, `${w}×${h}${q}: фраза за краем окна`);
+    }
+  });
+
+  await scenario('финал отменили: люди и фраза убраны, маскоты домой, Круэлла у прилавка', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
+    await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finale: null }); });
+    await settled(page);
+    const p = await pictureOk(page);
+    check(!p.people && p.phrase === null && !p.act, `после отмены: ${JSON.stringify(p)}`);
+    check(await page.evaluate(() => Object.values(window.__square.kit.mascots).every((m) => m.atHome)), 'маскоты не дома');
+  });
+
+  await scenario('церемония: платёжка посреди — шаги не прерываются; «Повторить церемонию» из картины — снова все шаги', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordActs(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'best', null, { timeout: 30_000 });
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      const day = s.serverNow.slice(0, 10);
+      window.__push({ ...s, version: s.version + 1, provisional: [...s.provisional.filter((p) => !(p.date === day && p.group === 'СР5')), { date: day, group: 'СР5', count: 99 }] });
+    });
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    check((await acts(page)).join(',') === ORDER, `шаги с платёжкой: ${(await acts(page)).join(',')}`);
+    await settled(page, 60_000);
+    await recordActs(page);
+    await page.evaluate(() => {
+      const s = window.__square.prev.snapshot;
+      window.__push({ ...s, version: s.version + 1, commands: [...s.commands, { id: 9100, at: s.serverNow, kind: 'finale', group: null }] });
+    });
+    await page.waitForFunction(() => window.__acts.acts.length > 2 && document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    // запись начинается после команды: повтор стартует сразу, «picture» до него не попадает
+    check((await acts(page)).join(',') === ORDER, `повтор: ${(await acts(page)).join(',')}`);
+  });
+
   await scenario('предпросмотр финала: прямая ссылка без админки — надпись, ни одного запроса к серверу', { width: 1280, height: 720 }, async ({ page, check }) => {
     const outside = foreign(page);
     await page.goto(`${base}?preview=finale`, { waitUntil: 'load' });

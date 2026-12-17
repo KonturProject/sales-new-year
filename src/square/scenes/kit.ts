@@ -13,6 +13,8 @@ import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
 import type { Showcase } from '../Showcase';
 import type { SkyFx } from '../SkyFx';
+import type { People } from '../People';
+import type { CeremonyHud } from '@/hud/ceremony';
 import { hasFrame, TEX, TEXEL } from '../textures';
 import type { Tree } from '../Tree';
 import type { Weather } from '../Weather';
@@ -25,6 +27,12 @@ export interface SceneKit {
   weather: Weather;
   /** салют, сияние и конфетти финала (pixelfx) */
   sky: SkyFx;
+  /** четверо людей финала */
+  people: People;
+  /** надписи церемонии финала поверх площади */
+  ceremony: CeremonyHud;
+  /** что церемония уже показала: гирлянда последней недели загорается в шаге 4 */
+  stage: { lastGarland: boolean };
   lead: Lead;
   /** витрина Круэллы с игрушкой дня (волна 2а) */
   showcase: Showcase;
@@ -53,13 +61,20 @@ export const tween = (scene: Phaser.Scene, cfg: Phaser.Types.Tweens.TweenBuilder
 /** Круэлла у прилавка: стоит, встречает покупателя, отдаёт коробку, радуется. */
 export class Lead {
   private readonly sprite: Phaser.GameObjects.Sprite | null;
+  private readonly shadow: Phaser.GameObjects.Image | null = null;
 
   constructor(private readonly scene: Phaser.Scene) {
     const p = P(...SHOP.lead);
     this.sprite = hasFrame(scene, TEX.lead, LEAD_POSE.stand)
       ? scene.add.sprite(p.x, p.y, TEX.lead, LEAD_POSE.stand).setOrigin(0.5, CELL.foot / CELL.h).setScale(0.7).setDepth(p.y)
       : null;
-    if (this.sprite) scene.add.image(p.x, p.y - 3, 'shadow').setDepth(DEPTH.pool).setAlpha(0.3).setScale(0.95 * TEXEL.shadow, 0.6 * TEXEL.shadow);
+    if (this.sprite) this.shadow = scene.add.image(p.x, p.y - 3, 'shadow').setDepth(DEPTH.pool).setAlpha(0.3).setScale(0.95 * TEXEL.shadow, 0.6 * TEXEL.shadow);
+  }
+
+  /** Финал: Круэлла вышла из-за прилавка в центр (её ведёт `People`) — у прилавка её нет. */
+  hide(on: boolean): void {
+    this.sprite?.setVisible(!on);
+    this.shadow?.setVisible(!on);
   }
 
   pose(name: keyof typeof LEAD_POSE): void { this.sprite?.setFrame(LEAD_POSE[name]); }
