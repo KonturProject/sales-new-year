@@ -116,7 +116,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig = new Rig(this.cameras.main.setRoundPixels(false), () => this.scale);
     this.rig.snap();
     this.kit = {
-      scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
+      scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low, tree.image), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },

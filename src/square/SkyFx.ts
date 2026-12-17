@@ -10,7 +10,10 @@ import { DEPTH, H, W } from './layout';
 /** Ракета взлетает на 192 px кадра за 1,05 с, разрыв поднимается 0,42 с: старт — раньше залпа на это время. */
 const ROCKET = { rise: 192, leadMs: 1050 } as const;
 const BURST_LEAD_MS = 420;
-/** Сияние — во всю ширину верхней части площади (над лесом), полупрозрачное. */
+/**
+ * Сияние — во всю ширину верхней части площади (над лесом), полупрозрачное, **за ёлкой** (правка владельца 17.12):
+ * слой выше ночной тонировки (цвет не гаснет), а силуэт ёлки из него вырезан маской.
+ */
 const AURORA = { w: 320, h: 180, share: 0.55, alpha: 0.8 } as const;
 
 interface Live { fx: Fx; startAt: number }
@@ -58,10 +61,12 @@ export class SkyFx {
   private now = 0;
   private auroraFx: Fx | null = null;
 
-  constructor(scene: Phaser.Scene, readonly low: boolean) {
+  /** `tree` — картинка ёлки: её силуэт вырезан из сияния (в лёгком режиме сияния нет). */
+  constructor(scene: Phaser.Scene, readonly low: boolean, tree: Phaser.GameObjects.Image | null) {
     const [fw, fh] = low ? [480, 270] : [640, 360];
     this.glow = new Layer(scene, 'skyfx-aurora', AURORA.w, AURORA.h, W, H * AURORA.share, DEPTH.fx - 2);
     this.glow.img.setAlpha(AURORA.alpha);
+    if (tree && !low) this.glow.img.enableFilters().filters?.external.addMask(tree, true);
     this.sky = new Layer(scene, 'skyfx-sky', fw, fh, W, H, DEPTH.fx - 1);
   }
 
@@ -89,6 +94,7 @@ export class SkyFx {
 
   /** Северное сияние над лесом: включить — плавно появляется; выключить — тает. */
   aurora(on: boolean): void {
+    if (this.low) return;
     if (on && !this.auroraFx) {
       this.auroraFx = createFx(aurora as FxModule, { x: AURORA.w / 2, y: AURORA.h });
       this.glow.live.push({ fx: this.auroraFx, startAt: this.now });
