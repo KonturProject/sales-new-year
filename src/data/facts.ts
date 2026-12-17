@@ -245,6 +245,8 @@ function litAt(weekTo: DateStr, s: Snapshot, last: boolean): string {
 
 /** Что Гринч натворил к моменту `nowIso` (часы сервера). */
 export function grinchOf(s: Snapshot, f: Facts, nowIso: string): GrinchState {
+  // после финала Гринч помирился (шаг 4 церемонии): не ворует и не гасит, украденное на месте
+  if (s.finale) return { since: s.finale.at, pranks: 0, stolen: [], garlandOff: null, asleep: true };
   const at = new Map((s.purchases ?? []).map((p) => [p.id, p.at]));
   return grinchState({
     now: nowIso,

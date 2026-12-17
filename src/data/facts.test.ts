@@ -149,4 +149,14 @@ describe('Гринч', () => {
     const s = base();
     expect(grinchOf(s, buildFacts(s, '2026-12-12'), '2026-12-12T14:00:00+03:00').asleep).toBe(true);
   });
+
+  test('после финала: ни краж, ни гашения — Гринч помирился в церемонии (спека финала, шаг 4)', () => {
+    const purchases = [1, 2].map((id) => buy(id, 'СР1', 1, id, { at: '2026-12-29T12:00:00+03:00' }));
+    const before = base({ purchases, lastPaymentAt: '2026-12-30T09:00:00+03:00' });
+    const f = buildFacts(before, '2026-12-30');
+    expect(grinchOf(before, f, '2026-12-30T16:00:00+03:00').stolen.length).toBeGreaterThan(0);
+    const after = { ...before, finale: { cutoff: '2026-12-29', at: '2026-12-30T13:00:00+03:00' } };
+    const g = grinchOf(after, buildFacts(after, '2026-12-30'), '2026-12-30T16:00:00+03:00');
+    expect([g.stolen, g.garlandOff, g.pranks]).toEqual([[], null, 0]);
+  });
 });

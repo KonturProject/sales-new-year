@@ -101,6 +101,33 @@ describe('diff: новый снимок', () => {
       .toEqual([{ kind: 'finale' }, { kind: 'command', command: 'salute', group: null }]);
   });
 
+  test('финал после кражи: возврата Гринча отдельной сценой нет — он мирится в церемонии', () => {
+    const s = base();
+    const prev = viewOf(s, at('2026-12-10', '13:00'));
+    expect(prev.grinch.stolen.length).toBe(1);
+    const next = { ...s, version: 2, finale: { cutoff: '2026-12-09', at: at('2026-12-10', '13:00') } };
+    expect(kinds(diff(prev, viewOf(next, at('2026-12-10', '13:00')), none))).toEqual(['finale']);
+  });
+
+  test('финал решает последнюю неделю: сцены гирлянды недели нет — гирлянда загорается в церемонии', () => {
+    const staff = [person({ id: 'a', name: 'Тест Один', group: 'СР9', paymentPlan: 11 })];
+    const s = base({
+      serverNow: at('2026-12-30', '12:00'), staff, paymentsImportedThrough: '2026-12-29', lastPaymentAt: at('2026-12-30', '12:00'),
+      payments: [{ date: '2026-12-28', group: 'СР9', author: 'Тест Один', invoice: 'I1' }],
+    });
+    const prev = viewOf(s, at('2026-12-30', '13:00'));
+    expect(prev.facts.weeks.at(-1)!.decided).toBe(false);
+    const next = viewOf({ ...s, version: 2, finale: { cutoff: '2026-12-29', at: at('2026-12-30', '13:00') } }, at('2026-12-30', '13:00'));
+    expect(next.facts.weeks.at(-1)!.decided).toBe(true);
+    expect(kinds(diff(prev, next, none))).toEqual(['finale']);
+  });
+
+  test('финал отменили днём: краж задним числом нет — Гринч просто снова по часам', () => {
+    const s = base({ finale: { cutoff: '2026-12-09', at: at('2026-12-10', '13:00') } });
+    const next = { ...s, version: 2, finale: null };
+    expect(diff(viewOf(s, at('2026-12-10', '16:00')), viewOf(next, at('2026-12-10', '16:00')), none)).toEqual([]);
+  });
+
   test('неделю подвели в том же снимке, где Гринч гасит её гирлянду, — сначала гирлянда загорается, потом гаснет', () => {
     // понедельник 07.12, 14:30: две пакости уже были; днём загрузили файл за пятницу 04.12 — неделя 1 подведена
     const staff = [person({ id: 'a', name: 'Тест Один', group: 'СР9', paymentPlan: 11 })];

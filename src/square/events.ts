@@ -117,5 +117,13 @@ export function diff(prev: View | null, next: View, seen: { purchaseId: number |
   for (const c of [...b.commands].sort((x, y) => x.id - y.id)) {
     if (c.id > lastCommand) events.push({ kind: 'command', command: c.kind, group: c.group });
   }
+  // финал провели или отменили: Гринч и последняя неделя меняются вместе с ним — это не их сцены. Возврат украденного
+  // и гирлянда последней недели — шаг 4 церемонии; после отмены Гринч просто снова по часам, без краж задним числом.
+  if (!a.finale !== !b.finale) {
+    const last = next.facts.weeks.length;
+    return events.filter((e) => !GRINCH_EVENT.has(e.kind) && !(e.kind === 'week' && e.n === last));
+  }
   return events;
 }
+
+const GRINCH_EVENT: ReadonlySet<SceneEvent['kind']> = new Set(['grinchSteal', 'grinchGarland', 'grinchReturn']);
