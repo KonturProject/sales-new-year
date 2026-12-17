@@ -9,8 +9,10 @@ import { createStore, type LinkStatus } from '@/data/store';
 import { DEMOS, demoSnapshot, type DemoName } from '@/demo/demo';
 import { createHud } from '@/hud/hud';
 import { lightButton, lightMode, toggleLight } from '@/hud/light';
+import { previewBar, previewMissing } from '@/hud/preview';
 import { startStats } from '@/hud/stats';
 import { SquareScene, type Feed } from '@/square/SquareScene';
+import { previewSnapshots, readPreview } from '@/square/finale/preview';
 import { planRect } from '@/square/rig';
 
 const query = new URLSearchParams(location.search);
@@ -20,8 +22,11 @@ const writeStore = (k: string, v: string | null) => { if (v === null) localStora
 const low = lightMode(query, readStore);
 const demo = (DEMOS as readonly string[]).includes(query.get('demo') ?? '') ? (query.get('demo') as DemoName) : null;
 const clock = createClock();
-/** ускорение времени площади — только для проверок в демо (`?demo=…&speed=8`) */
-const speed = demo ? Math.min(16, Math.max(1, Number(query.get('speed')) || 1)) : 1;
+/** предпросмотр финала из админки: окно `?preview=finale`, данные — от открывшей его вкладки «Финал» */
+const preview = query.get('preview') === 'finale';
+const previewData = preview ? readPreview(window) : null;
+/** ускорение времени площади — только для проверок в демо и предпросмотре (`?demo=…&speed=8`) */
+const speed = demo || preview ? Math.min(16, Math.max(1, Number(query.get('speed')) || 1)) : 1;
 
 /** Номер последней показанной покупки: после перезагрузки экран доигрывает только то, что пропустил. */
 const SEEN_KEY = 'squareSeenPurchase';
@@ -57,6 +62,19 @@ function feedFor(): Feed {
     unset: false,
     speed,
   };
+  if (previewData) {
+    // площадь до финала, потом — финал «сейчас» с черновиком фразы: играет церемония; на сервер не ходим
+    const { base: before, final } = previewSnapshots(previewData, previewData.snapshot.serverNow);
+    clock.sync(before.serverNow);
+    emitSnapshot(before);
+    emitLink('ok');
+    const wait = setInterval(() => {
+      if (!(window as unknown as { __square?: { prev: unknown } }).__square?.prev) return;
+      clearInterval(wait);
+      setTimeout(() => emitSnapshot(final), 1500 / speed);
+    }, 200);
+    return { ...base, seen: seenStore(false) };
+  }
   if (demo) {
     const s = demoSnapshot(demo);
     clock.sync(s.serverNow);
@@ -85,6 +103,10 @@ function feedFor(): Feed {
 async function start(): Promise<void> {
   const root = document.getElementById('app')!;
   root.replaceChildren();
+  if (preview && !previewData) {
+    previewMissing(root);
+    return;
+  }
   const game = document.createElement('div');
   game.id = 'game';
   document.body.prepend(game);
@@ -123,6 +145,11 @@ async function start(): Promise<void> {
     placeHud();
   });
   if (query.has('stats')) startStats(phaser);
+  if (preview) {
+    // «Сыграть ещё раз» — заново с площади до финала: окно перезагружается, данные админки на месте (opener тот же)
+    previewBar(root, { replay: () => location.reload(), fullscreen: () => void document.documentElement.requestFullscreen?.().catch(() => {}) });
+    return;
+  }
   watchBuild((b) => reloadForBuild(b));
 }
 

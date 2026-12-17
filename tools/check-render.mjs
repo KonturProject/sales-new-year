@@ -539,6 +539,43 @@ try {
     const fast = await run('&speed=8');
     check(slow > 6000 && fast < slow / 5, `сцена финала: обычная ${Math.round(slow)} мс, при speed=8 — ${Math.round(fast)} мс`);
   });
+
+  /** Запросы страницы не к этому же сайту (сервер игры, чужие адреса); data: и blob: — не запросы в сеть. */
+  const foreign = (page) => {
+    const list = [];
+    const origin = new URL(base).origin;
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:')) list.push(u); });
+    return list;
+  };
+
+  await scenario('предпросмотр финала: окно из страницы-родителя — финал с черновиком фразы, без сервера', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=late`, { waitUntil: 'load' });
+    await ready(page);
+    const [popup] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.evaluate(() => {
+        window.__finalePreview = { snapshot: window.__square.prev.snapshot, cutoff: '2026-12-18', phrase: 'Черновик: спасибо!' };
+        window.open('?preview=finale&speed=8', 'finale-preview');
+      }),
+    ]);
+    const outside = foreign(popup);
+    popup.on('pageerror', (e) => check(false, `окно: pageerror ${e.message}`));
+    await popup.waitForLoadState('load');
+    await popup.waitForFunction(() => window.__square?.prev?.snapshot.finale?.cutoff === '2026-12-18', null, { timeout: 30_000 });
+    check(await popup.evaluate(() => window.__square.prev.snapshot.finaleText) === 'Черновик: спасибо!', 'в окне не черновик фразы');
+    await popup.waitForFunction(() => window.__square.busy, null, { timeout: 10_000 });
+    check(await popup.locator('[data-preview-bar]').isVisible(), 'нет полосы предпросмотра с кнопками');
+    check(outside.length === 0, `запросы мимо сайта: ${outside.slice(0, 3).join(', ')}`);
+  });
+
+  await scenario('предпросмотр финала: прямая ссылка без админки — надпись, ни одного запроса к серверу', { width: 1280, height: 720 }, async ({ page, check }) => {
+    const outside = foreign(page);
+    await page.goto(`${base}?preview=finale`, { waitUntil: 'load' });
+    await page.waitForSelector('[data-preview-missing]', { timeout: 15_000 });
+    check((await page.textContent('[data-preview-missing]')).includes('Откройте предпросмотр из админки'), 'не та надпись');
+    await page.waitForTimeout(1500);
+    check(outside.length === 0, `запросы мимо сайта: ${outside.slice(0, 3).join(', ')}`);
+  });
 } finally {
   await browser.close();
   await server.close();
