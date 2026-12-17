@@ -1401,6 +1401,15 @@ function setFinaleAction_(body) {
   return { ok: true, version: bump_({ finale: JSON.stringify({ cutoff: body.cutoff, at: now_() }) }) };
 }
 
+/** Фраза над четверыми в конце церемонии финала (сервер v8): до 220 знаков, пусто — экран берёт фразу по умолчанию. */
+const FINALE_TEXT_MAX = 220;
+function setFinaleTextAction_(body) {
+  if (typeof body.text !== 'string') fail_();
+  const text = body.text.trim();
+  if (text.length > FINALE_TEXT_MAX) fail_();
+  return { ok: true, version: bump_({ finaleText: text }) };
+}
+
 function clearFinaleAction_() {
   if (!readFinale_(readSettings_())) fail_();
   return { ok: true, version: bump_({ finale: '' }) };
@@ -1545,6 +1554,7 @@ const ACTIONS_ = {
   grinchCommand: { who: 'admin', run: grinchCommandAction_ },
   screenCommand: { who: 'admin', run: screenCommandAction_ },
   setFinale: { who: 'admin', run: setFinaleAction_ },
+  setFinaleText: { who: 'admin', run: setFinaleTextAction_ },
   clearFinale: { who: 'admin', run: clearFinaleAction_ },
   setScreenKey: { who: 'admin', run: setScreenKeyAction_ },
   setAbsence: { who: 'admin', run: setAbsenceAction_ },
@@ -1634,6 +1644,7 @@ function doGet(e) {
       lastPaymentAt: settings.lastPaymentAt || null,
       grinch: readGrinch_(settings),
       finale: readFinale_(settings),
+      finaleText: settings.finaleText ? String(settings.finaleText) : null,
       toyOfDay: readToyOverrides_(settings),
       show: readShow_(settings),
       commands: readScreenCommands_(),

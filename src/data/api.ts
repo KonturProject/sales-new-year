@@ -72,6 +72,8 @@ export interface Snapshot {
   lastPaymentAt: string | null;
   grinch: GrinchSettings & { commands: GrinchCommand[] };
   finale: { cutoff: DateStr; at: string } | null;
+  /** фраза над четверыми в конце церемонии (сервер v8); нет или пусто — фраза по умолчанию */
+  finaleText?: string | null;
   /** замены игрушки дня координатором `{ дата: код }` (волна 2а); у сервера без этой возможности поля нет */
   toyOfDay?: Record<DateStr, number>;
   /** пульт часового показа (03.12); у сервера без пульта поля нет */

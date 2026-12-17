@@ -578,3 +578,32 @@ describe('волна 2а: серии, редкая, игрушка дня, за�
     expect(b.run('toyOfDay_', '2026-12-04', { '2026-12-04': 506 })).toBe(506);
   });
 });
+
+describe('фраза финала (сервер v8)', () => {
+  test('админ сохраняет фразу: в снимке без пробелов по краям, версия двигается; пусто — поле пустое', () => {
+    const { b } = setup();
+    expect(b.get().finaleText).toBeNull();
+    const v0 = b.get().version;
+    expect(admin(b, 'setFinaleText', { text: '  Спасибо за год!\nДо встречи!  ' }).ok).toBe(true);
+    expect(b.get().finaleText).toBe('Спасибо за год!\nДо встречи!');
+    expect(b.get().version).toBeGreaterThan(v0);
+    expect(admin(b, 'setFinaleText', { text: '   ' }).ok).toBe(true);
+    expect(b.get().finaleText).toBeNull();
+  });
+
+  test('длиннее 220 знаков, не строка, без PIN админа и с PIN группы — нельзя', () => {
+    const { b, rg } = setup();
+    expect(admin(b, 'setFinaleText', { text: 'я'.repeat(220) }).ok).toBe(true);
+    expect(admin(b, 'setFinaleText', { text: 'я'.repeat(221) })).toEqual(bad);
+    expect(admin(b, 'setFinaleText', { text: 42 })).toEqual(bad);
+    expect(b.post({ action: 'setFinaleText', text: 'Ура' }).ok).toBe(false);
+    expect(rg('СР1', 'setFinaleText', { text: 'Ура' }).ok).toBe(false);
+    expect(b.get().finaleText).toBe('я'.repeat(220));
+  });
+
+  test('фраза видна и экрану по ключу', () => {
+    const { b } = setup();
+    admin(b, 'setFinaleText', { text: 'С Новым годом!' });
+    expect(b.get({ k: KEY }).finaleText).toBe('С Новым годом!');
+  });
+});

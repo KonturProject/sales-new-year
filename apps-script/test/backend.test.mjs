@@ -184,6 +184,7 @@ describe('GET', () => {
       lastPaymentAt: null,
       grinch: { auto: true, quietMin: 120, commands: [] },
       finale: null,
+      finaleText: null,
       toyOfDay: {},
       show: { on: true, rooms: true, shop: true, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 },
       commands: [],
