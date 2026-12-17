@@ -39,6 +39,7 @@ import { shopLines } from '@/hud/shop';
 import { weekScene } from './scenes/week';
 import { loadArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
 import { Tree } from './Tree';
+import { SkyFx } from './SkyFx';
 import { Weather } from './Weather';
 
 /** Откуда сцена берёт данные: снимки, связь, часы сервера, память о последней показанной покупке. */
@@ -109,7 +110,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig = new Rig(this.cameras.main.setRoundPixels(false), () => this.scale);
     this.rig.snap();
     this.kit = {
-      scene: this, rig: this.rig, tree, weather, lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
+      scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
@@ -361,6 +362,7 @@ export class SquareScene extends Phaser.Scene {
     this.ticks++;
     this.rig.update(dt);
     this.kit.weather.update(dt);
+    this.kit.sky.update(dt);
     const loop = this.game.loop as unknown as { fpsLimit: number; _limitRate: number };
     const fps = this.feed.low ? FPS.low : FPS.normal;
     if (loop.fpsLimit !== fps) { loop.fpsLimit = fps; loop._limitRate = 1000 / fps; }

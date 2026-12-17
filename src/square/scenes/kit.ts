@@ -12,6 +12,7 @@ import { DEPTH, P, SHOP, type Pt } from '../layout';
 import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
 import type { Showcase } from '../Showcase';
+import type { SkyFx } from '../SkyFx';
 import { hasFrame, TEX, TEXEL } from '../textures';
 import type { Tree } from '../Tree';
 import type { Weather } from '../Weather';
@@ -22,6 +23,8 @@ export interface SceneKit {
   rig: Rig;
   tree: Tree;
   weather: Weather;
+  /** салют, сияние и конфетти финала (pixelfx) */
+  sky: SkyFx;
   lead: Lead;
   /** витрина Круэллы с игрушкой дня (волна 2а) */
   showcase: Showcase;
