@@ -20,6 +20,8 @@ const writeStore = (k: string, v: string | null) => { if (v === null) localStora
 const low = lightMode(query, readStore);
 const demo = (DEMOS as readonly string[]).includes(query.get('demo') ?? '') ? (query.get('demo') as DemoName) : null;
 const clock = createClock();
+/** ускорение времени площади — только для проверок в демо (`?demo=…&speed=8`) */
+const speed = demo ? Math.min(16, Math.max(1, Number(query.get('speed')) || 1)) : 1;
 
 /** Номер последней показанной покупки: после перезагрузки экран доигрывает только то, что пропустил. */
 const SEEN_KEY = 'squareSeenPurchase';
@@ -53,6 +55,7 @@ function feedFor(): Feed {
     receivedAt: () => receivedAt,
     low,
     unset: false,
+    speed,
   };
   if (demo) {
     const s = demoSnapshot(demo);

@@ -520,6 +520,25 @@ try {
       await mock.close();
     }
   });
+
+  // финал ёлки: проверки церемонии идут с ускорением времени площади (только демо и предпросмотр)
+  await scenario('площадь: ?speed=8 — команда «финал» идёт впятеро быстрее', { width: 1280, height: 720 }, async ({ page, check }) => {
+    const run = async (q) => {
+      await page.goto(`${base}?demo=finale${q}`, { waitUntil: 'load' });
+      await ready(page);
+      await settled(page);
+      return page.evaluate(() => new Promise((done) => {
+        const s = window.__square.prev.snapshot;
+        const t0 = performance.now();
+        window.__push({ ...s, commands: [...s.commands, { id: 9001, at: s.serverNow, kind: 'finale', group: null }] });
+        const tick = () => (window.__square.busy || performance.now() - t0 < 300 ? requestAnimationFrame(tick) : done(performance.now() - t0));
+        requestAnimationFrame(tick);
+      }));
+    };
+    const slow = await run('');
+    const fast = await run('&speed=8');
+    check(slow > 6000 && fast < slow / 5, `сцена финала: обычная ${Math.round(slow)} мс, при speed=8 — ${Math.round(fast)} мс`);
+  });
 } finally {
   await browser.close();
   await server.close();

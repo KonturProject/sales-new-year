@@ -53,6 +53,8 @@ export interface Feed {
   low: boolean;
   /** сборка без адреса сервера и не демо */
   unset: boolean;
+  /** ускорение времени площади для проверок (`?speed=N` в демо и предпросмотре), иначе 1 */
+  speed?: number;
 }
 
 /** Вид пересчитывается и без нового снимка: Гринч, сутки и 18:00 идут по часам. */
@@ -101,6 +103,10 @@ export class SquareScene extends Phaser.Scene {
 
   create(): void {
     makeTextures(this);
+    // проверки: всё, что идёт по часам сцены и твинам, — в N раз быстрее
+    const speed = this.feed.speed ?? 1;
+    this.time.timeScale = speed;
+    this.tweens.timeScale = speed;
     if (this.textures.exists(TEX.plaza)) this.add.image(0, 0, TEX.plaza).setOrigin(0).setDisplaySize(W, H).setDepth(DEPTH.bg);
     const tree = new Tree(this);
     const weather = new Weather(this, this.feed.low);
@@ -360,9 +366,10 @@ export class SquareScene extends Phaser.Scene {
 
   update(_: number, dt: number): void {
     this.ticks++;
-    this.rig.update(dt);
-    this.kit.weather.update(dt);
-    this.kit.sky.update(dt);
+    const k = this.feed.speed ?? 1;
+    this.rig.update(dt * k);
+    this.kit.weather.update(dt * k);
+    this.kit.sky.update(dt * k);
     const loop = this.game.loop as unknown as { fpsLimit: number; _limitRate: number };
     const fps = this.feed.low ? FPS.low : FPS.normal;
     if (loop.fpsLimit !== fps) { loop.fpsLimit = fps; loop._limitRate = 1000 / fps; }
