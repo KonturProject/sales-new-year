@@ -529,6 +529,33 @@ try {
     const again = await post({ action: 'buy', group: 'СР1', groupPin: mock.groupPins['СР1'], shop: 'gift', item: 101, ref: 'check-after-clear' });
     check(again.ok === true, `покупка после отмены финала: ${again.error}`);
   });
+
+  await scenario('финал: фраза — сохраняется на сервере; 221 знак — ошибка, не сохраняется', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'finale');
+    check((await page.getAttribute('[data-finale-text]', 'placeholder') ?? '').startsWith('Спасибо вам за этот год!'), 'подсказка — не фраза по умолчанию');
+    await page.fill('[data-finale-text]', 'Спасибо за год!\nДо встречи!');
+    await page.click('[data-finale-text-save]');
+    await waitForText(page, '[data-status="finale-text"]', 'сохранена');
+    check((await snapshotOf(mock)).finaleText === 'Спасибо за год!\nДо встречи!', `в снимке: ${(await snapshotOf(mock)).finaleText}`);
+    await page.fill('[data-finale-text]', 'я'.repeat(221));
+    check((await textOf(page, '[data-alert="finale-text"]')).includes('Не длиннее 220 знаков'), 'нет ошибки длины');
+    check(await page.isDisabled('[data-finale-text-save]'), 'кнопка сохранения активна при длинной фразе');
+    check((await snapshotOf(mock)).finaleText === 'Спасибо за год!\nДо встречи!', 'длинная фраза ушла на сервер');
+  });
+
+  await scenario('финал: «Посмотреть финал» — окно площади с черновиком фразы (несохранённым)', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'finale');
+    await page.fill('[data-finale-text]', 'Черновик, не сохранён');
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), page.click('[data-finale-preview-open]')]);
+    await popup.waitForLoadState('load');
+    check(new URL(popup.url()).searchParams.get('preview') === 'finale', `окно: ${popup.url()}`);
+    await popup.waitForFunction(() => window.__square?.prev?.snapshot.finale, null, { timeout: 30_000 });
+    check(await popup.evaluate(() => window.__square.prev.snapshot.finaleText) === 'Черновик, не сохранён', 'в окне не черновик');
+    check((await snapshotOf(mock)).finaleText == null, 'черновик ушёл на сервер');
+    check((await snapshotOf(mock)).finale === null, 'предпросмотр провёл финал на сервере');
+  });
 } finally {
   await browser.close();
   await server.close();

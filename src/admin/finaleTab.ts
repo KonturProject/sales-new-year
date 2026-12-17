@@ -3,10 +3,15 @@ import { finaleOf } from '@/data/finale';
 import type { AdminCtx } from './ctx';
 import { ask, errorText, h, hhmm } from './dom';
 import { cutoffDefault, cutoffError, finaleLines } from './finale';
+import { FINALE_TEXT_DEFAULT, FINALE_TEXT_MAX, finalePhrase, phraseError } from '@/square/finale/phrase';
+import { PREVIEW_KEY, type PreviewData } from '@/square/finale/preview';
 
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
-/** Вкладка «Финал»: «Считать по», предпросмотр, провести (перечитать и спросить дважды) и отменить. */
+/**
+ * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза над четверыми, «Посмотреть финал» (церемония в отдельном
+ * окне, ТВ не видят), провести (перечитать и спросить дважды) и отменить.
+ */
 export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
   let snap: Snapshot = await ctx.snapshot();
   const root = h('div', {});
@@ -15,6 +20,44 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
   const preview = h('div', { class: 'preview', 'data-finale-preview': true });
   const lines = (cutoff: string) => finaleLines(snap, finaleOf(snap, cutoff));
   const showLines = (list: string[]) => preview.replaceChildren(...list.map((l) => h('p', {}, l)));
+
+  // фраза и окно предпросмотра — одни на вкладку: черновик фразы не теряется при перерисовке
+  const phrase = h('textarea', { rows: 3, cols: 60, 'data-finale-text': true, 'aria-label': 'Фраза в конце церемонии', placeholder: FINALE_TEXT_DEFAULT, oninput: () => checkPhrase() });
+  phrase.value = snap.finaleText ?? '';
+  const phraseCount = h('span', { class: 'muted' });
+  const phraseAlert = h('p', { role: 'alert', 'data-alert': 'finale-text' });
+  const phraseStatus = h('p', { role: 'status', 'data-status': 'finale-text' });
+  const phraseSave = h('button', { type: 'button', 'data-finale-text-save': true, onclick: () => void savePhrase() }, 'Сохранить фразу');
+  function checkPhrase(): void {
+    const error = phraseError(phrase.value);
+    phraseAlert.textContent = error ?? '';
+    phraseStatus.textContent = '';
+    phraseSave.disabled = error !== null;
+    phraseCount.textContent = `${phrase.value.trim().length} из ${FINALE_TEXT_MAX}`;
+  }
+  async function savePhrase(): Promise<void> {
+    phraseStatus.textContent = '';
+    try {
+      await ctx.session.call('setFinaleText', { text: phrase.value });
+      snap = await ctx.snapshot();
+      phraseStatus.textContent = 'Фраза сохранена — экраны покажут её в конце церемонии';
+    } catch (e) {
+      phraseAlert.textContent = errorText(e);
+    }
+  }
+  checkPhrase();
+  /** Церемония в отдельном окне: сегодняшние данные, дата «Считать по», черновик фразы. ТВ ничего не видят. */
+  function openPreview(cutoff: string): void {
+    const data: PreviewData = { snapshot: snap, cutoff, phrase: finalePhrase(phrase.value) };
+    (window as unknown as Record<string, unknown>)[PREVIEW_KEY] = data;
+    window.open('index.html?preview=finale', 'finale-preview');
+  }
+  const phraseBlock = () => h('section', { class: 'panel' },
+    h('h2', {}, 'Фраза в конце церемонии'),
+    h('p', { class: 'muted' }, 'Над четверыми в центре площади, до трёх строк. Пусто — фраза из подсказки. Можно править и после финала.'),
+    phrase, h('div', {}, phraseCount),
+    h('div', { class: 'buttons' }, phraseSave),
+    phraseAlert, phraseStatus);
 
   async function reload(): Promise<void> {
     snap = await ctx.snapshot();
@@ -30,9 +73,10 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
         h('h2', {}, `Финал проведён: по ${short(cutoff)}, ${short(at)} в ${hhmm(at)}`),
         preview,
         h('div', { class: 'buttons' },
+          h('button', { type: 'button', 'data-finale-preview-open': true, onclick: () => openPreview(cutoff) }, 'Посмотреть финал'),
           h('button', { type: 'button', 'data-finale-replay': true, onclick: () => void replay() }, 'Повторить церемонию на экранах'),
           h('button', { type: 'button', class: 'danger', 'data-finale-clear': true, onclick: () => void clear() }, 'Отменить финал…')),
-        alert, status));
+        alert, status), phraseBlock());
       return;
     }
     const date = h('input', { type: 'date', 'data-finale-cutoff': true, value: cutoffDefault(snap) ?? '', oninput: () => update() });
@@ -43,7 +87,9 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
       if (error) preview.replaceChildren(h('p', { role: 'alert' }, error));
       else showLines(shown);
       run.disabled = error !== null;
+      look.disabled = error !== null;
     };
+    const look = h('button', { type: 'button', 'data-finale-preview-open': true, title: 'Церемония в отдельном окне на сегодняшних данных; экраны ТВ её не видят', onclick: () => openPreview(date.value) }, 'Посмотреть финал');
     const run = h('button', {
       type: 'button',
       class: 'primary',
@@ -83,8 +129,8 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
       h('p', { class: 'muted' }, 'Звезду надевает группа с лучшим процентом плана оплат по дату «Считать по». Дата — не позже последней загрузки оплат из файла (оплаты за 29.12 приходят утром 30.12).'),
       h('label', {}, 'Считать по ', date),
       preview,
-      h('div', { class: 'buttons' }, run),
-      alert, status));
+      h('div', { class: 'buttons' }, look, run),
+      alert, status), phraseBlock());
   }
 
   async function replay(): Promise<void> {
