@@ -52,25 +52,87 @@ function oval(scene: Phaser.Scene, p: Pt): Phaser.GameObjects.Ellipse {
   return e;
 }
 
+/** Полукруг слева направо: соседи выделенного — рядом в этом порядке. */
+const ARC: readonly GroupCode[] = [...GROUPS].sort((a, b) => finalSpots().mascots[a].x - finalSpots().mascots[b].x);
+const faceIn = (m: Mascot, spot: Pt) => m.face(spot.x < TREE.cx * K ? 1 : -1);
+
+/** Соседи по полукругу (без самих выделенных). */
+function neighbours(groups: readonly GroupCode[]): GroupCode[] {
+  const out = new Set<GroupCode>();
+  for (const g of groups) {
+    const i = ARC.indexOf(g);
+    for (const n of [ARC[i - 1], ARC[i + 1]]) if (n && !groups.includes(n)) out.add(n);
+  }
+  return [...out];
+}
+
+/**
+ * Соседи поворачиваются к выделенному и хлопают (спека 14.2; пока нет кадра «хлопает» — радость с подскоками),
+ * потом снова лицом к середине.
+ */
+const cheer = (kit: SceneKit, groups: readonly GroupCode[], at: Pt, spots: Ctx['spots']) =>
+  Promise.all(groups.map(async (g, i) => {
+    const m = kit.mascots[g];
+    const t = m.own();
+    await wait(kit.scene, i * 160);
+    if (!m.owns(t)) return;
+    m.face(at.x - m.x);
+    m.pose(POSE.joy);
+    await m.hop(24, t, 3);
+    if (m.owns(t)) { m.pose(POSE.stand); faceIn(m, spots.mascots[g]); }
+  }));
+
+/** Выделенный радуется на овале: подскоки подряд, пока висит плашка (`times` раз). */
+const rejoice = (m: Mascot, t: ReturnType<Mascot['own']>, times: number) => { m.pose(POSE.joy); return m.hop(44, t, times); };
+
+/** Конфетти pixelfx над точкой мира. */
+const confettiAt = (kit: SceneKit, p: Pt) => kit.sky.confetti(p.x / W, Math.max(0.05, (p.y - 320) / H));
+
 type ActFn = (kit: SceneKit, plan: CeremonyPlan, act: Act, ctx: Ctx) => Promise<void>;
 interface Ctx { spots: ReturnType<typeof finalSpots>; facts: Facts; phrase: string; result: FinaleResult }
 
-/** 1. Ночь: небо темнеет, маскоты выходят к ёлке полукругом. */
+/** 1. Ночь: небо темнеет, маскоты выбегают к ёлке все сразу, камера едет к ёлке, собрались — машут волной. */
 const night: ActFn = async (kit, _plan, _act, { spots }) => {
-  const { weather, rig, ceremony } = kit;
+  const { scene, weather, rig, ceremony } = kit;
   weather.setSky(SKY.ночь);
   rig.wide(2);
   ceremony.title('Итоги декабря');
-  await Promise.all(GROUPS.map((g, i) => toSpot(kit.mascots[g], spots.mascots[g], i * 250)));
+  const run = Promise.all(GROUPS.map((g, i) => toSpot(kit.mascots[g], spots.mascots[g], i * 120)));
+  await wait(scene, 1200);
+  rig.look(PICTURE_CAM.x, PICTURE_CAM.y + 80, 1.05, 1.2);
+  await run;
+  // волна приветствий слева направо
+  await Promise.all(ARC.map(async (g, i) => {
+    const m = kit.mascots[g];
+    const t = m.own();
+    await wait(scene, i * 260);
+    if (!m.owns(t)) return;
+    m.pose(POSE.joy);
+    await m.hop(30, t, 1);
+    if (m.owns(t)) { m.pose(POSE.stand); faceIn(m, spots.mascots[g]); }
+  }));
 };
 
-/** 2. Итог филиала. */
-const branch: ActFn = async (kit, _plan, act, { result }) => {
-  const { scene, ceremony } = kit;
+/** 2. Итог филиала: числа набегают, маскоты подпрыгивают волной, в конце счёта — конфетти. */
+const branch: ActFn = async (kit, _plan, _act, { result, spots }) => {
+  const { scene, ceremony, tree } = kit;
+  const count = { k: 0 };
+  ceremony.panel(branchLine(result.branch, 0));
+  const counting = tween(scene, { targets: count, k: 1, duration: 2600, ease: 'Cubic.out', onUpdate: () => ceremony.panel(branchLine(result.branch, count.k)) });
+  const wave = (height: number) => Promise.all(ARC.map(async (g, i) => {
+    const m = kit.mascots[g];
+    const t = m.own();
+    await wait(scene, i * 220);
+    if (!m.owns(t)) return;
+    m.pose(POSE.joy);
+    await m.hop(height, t, 1);
+    if (m.owns(t)) { m.pose(POSE.stand); faceIn(m, spots.mascots[g]); }
+  }));
+  await Promise.all([counting, wave(40)]);
   ceremony.panel(branchLine(result.branch));
-  await wait(scene, 1200);
-  await hopAll(kit, GROUPS);
-  await wait(scene, Math.max(0, act.ms - 4200));
+  confettiAt(kit, { x: tree.starPoint.x, y: tree.starPoint.y + 500 });
+  await wave(56);
+  await wave(40);
   ceremony.panel(null);
   ceremony.title(null);
 };
@@ -79,25 +141,28 @@ const branch: ActFn = async (kit, _plan, act, { result }) => {
 const best: ActFn = async (kit, plan, _act, { spots }) => {
   const { scene, rig, ceremony } = kit;
   ceremony.title('Лучшие в группах');
-  await wait(scene, 2500);
+  const first = plan.best[0] && spots.mascots[plan.best[0].group];
+  if (first) rig.look(first.x, first.y - 220, 1.3, 1.4);
+  await wait(scene, 1800);
   ceremony.title(null);
   for (const b of plan.best) {
     const m = kit.mascots[b.group];
     const spot = spots.mascots[b.group];
     const front = { x: spot.x, y: spot.y + 50 };
-    rig.look(spot.x, spot.y - 220, 1.55, 2.4);
+    rig.look(spot.x, spot.y - 220, 1.45, 2.4);
     const t = m.own();
     await m.go([front], RUN, t);
     const o = oval(scene, front);
-    m.pose(POSE.joy);
     ceremony.plate(bestLine(b.group, b.names, b.value));
-    void m.hop(44, t, 2);
-    await wait(scene, 3900);
+    confettiAt(kit, front);
+    // камера медленно подъезжает, пока висит плашка; соседи хлопают
+    rig.look(spot.x, spot.y - 200, 1.62, 0.9);
+    // плашку успевают прочитать: ≈ 5 с радости
+    await Promise.all([rejoice(m, t, 5), cheer(kit, neighbours([b.group]), front, spots)]);
     ceremony.plate(null);
     o.destroy();
-    if (m.owns(t)) { await m.go([spot], RUN, t); m.idle(); m.face(spot.x < TREE.cx * K ? 1 : -1); }
+    if (m.owns(t)) { await m.go([spot], RUN, t); m.idle(); faceIn(m, spot); }
   }
-  await wait(scene, 1500);
   rig.wide(2);
 };
 
@@ -143,19 +208,38 @@ const grinch: ActFn = async (kit, plan, _act, { spots }) => {
 };
 
 /** 5. Номинации: грамота, получившие прыгают, соседи радуются. */
-const nominations: ActFn = async (kit, plan, act, { spots }) => {
+const nominations: ActFn = async (kit, plan, _act, { spots }) => {
   const { scene, rig, ceremony } = kit;
-  const each = act.ms / Math.max(1, plan.nominations.length);
+  ceremony.title('Номинации');
+  rig.look(PICTURE_CAM.x, PICTURE_CAM.y + 80, 1.1, 1.4);
+  await hopAll(kit, GROUPS, 30, 1);
+  ceremony.title(null);
   for (const n of plan.nominations) {
-    const at = n.groups.map((g) => spots.mascots[g]);
-    const cx = at.reduce((s, p) => s + p.x, 0) / at.length;
-    const cy = at.reduce((s, p) => s + p.y, 0) / at.length;
-    rig.look(cx, cy - 220, n.groups.length > 2 ? 1.05 : 1.4, 2.2);
+    const fronts = n.groups.map((g) => ({ x: spots.mascots[g].x, y: spots.mascots[g].y + 50 }));
+    const cx = fronts.reduce((s, p) => s + p.x, 0) / fronts.length;
+    const cy = fronts.reduce((s, p) => s + p.y, 0) / fronts.length;
+    const zoom = n.groups.length > 2 ? 1.05 : 1.4;
+    rig.look(cx, cy - 220, zoom, 2.2);
+    // получившие выбегают на овалы, соседи хлопают, конфетти, камера медленно подъезжает
+    const tokens = n.groups.map((g) => kit.mascots[g].own());
+    await Promise.all(n.groups.map((g, i) => kit.mascots[g].go([fronts[i]!], RUN, tokens[i]!)));
+    const ovals = fronts.map((p) => oval(scene, p));
     ceremony.diploma({ title: n.title, groups: n.groups.map((g) => `${g} · ${GROUP_STYLE[g].name}`).join(', '), note: n.note });
-    await hopAll(kit, n.groups, 56, 2);
-    await wait(scene, Math.max(0, each - 1500));
+    confettiAt(kit, { x: cx, y: cy });
+    rig.look(cx, cy - 200, zoom + 0.15, 0.9);
+    await Promise.all([
+      ...n.groups.map((g, i) => rejoice(kit.mascots[g], tokens[i]!, 5)),
+      cheer(kit, n.groups.length > 2 ? [] : neighbours(n.groups), { x: cx, y: cy }, spots),
+    ]);
     ceremony.diploma(null);
-    await wait(scene, 500);
+    for (const o of ovals) o.destroy();
+    await Promise.all(n.groups.map(async (g, i) => {
+      const m = kit.mascots[g];
+      const t = tokens[i]!;
+      if (!m.owns(t)) return;
+      await m.go([spots.mascots[g]], RUN, t);
+      if (m.owns(t)) { m.idle(); faceIn(m, spots.mascots[g]); }
+    }));
   }
   rig.wide(2);
 };
@@ -179,7 +263,11 @@ const star: ActFn = async (kit, plan, _act, { spots, facts, result }) => {
     // звезда в руках у первого; под ним — овал (свечения на персонажах нет)
     const held = hasFrame(scene, TEX.things, 'star') ? scene.add.image(first.x, first.y - 150, TEX.things, 'star').setDepth(DEPTH.fx).setScale(0.45) : null;
     const ring = oval(scene, { x: first.x, y: first.y });
-    await wait(scene, 1600);
+    {
+      const t = first.own();
+      first.pose(POSE.joy);
+      await first.hop(40, t, 2);
+    }
     rig.follow(first, 1.5);
     await Promise.all(runners.map((m, i) => {
       const t = m.own();
@@ -233,24 +321,27 @@ const people: ActFn = async (kit, _plan, _act, { spots, phrase }) => {
   await Promise.all(PEOPLE.map((id, i) => wait(scene, i * 350).then(() => crowd.walk(id, id === 'lead' ? [P(640, 400), P(700, 600), spots.people.lead] : [spots.people[id]], WALK))));
   rig.look(PICTURE_CAM.x, PICTURE_CAM.y, PICTURE_CAM.zoom, 2);
   ceremony.phrase(phrase);
-  for (const id of PEOPLE) crowd.pose(id, 'wave');
-  void hopAll(kit, GROUPS, 40, 2);
-  await wait(scene, 3000);
-  for (const id of PEOPLE) crowd.pose(id, 'bow');
-  await wait(scene, 1800);
+  // машут зрителю (рука вверх-вниз), маскоты радуются; поклон — следующий шаг
+  const waving = (async () => {
+    for (let i = 0; i < 8; i++) {
+      for (const id of PEOPLE) crowd.pose(id, i % 2 ? 'stand' : 'wave');
+      await wait(scene, 380);
+    }
+  })();
+  await Promise.all([waving, hopAll(kit, GROUPS, 40, 2)]);
   for (const id of PEOPLE) crowd.pose(id, 'joy');
-  await wait(scene, 2200);
+  await wait(scene, 900);
   for (const id of PEOPLE) crowd.pose(id, 'stand');
 };
 
 const ACTS: Record<ActId, ActFn> = { night, branch, best, grinch, nominations, star, people };
 
 /**
- * Церемония финала (спека финала, раздел 5): семь шагов по плану, каждый не короче своей длительности; в конце —
+ * Церемония финала (спека финала, раздел 5, правки 14): шаги по плану, каждый — пока идёт действие; в конце —
  * финальная картина. `replay` — повтор из картины: звезду снимают, люди и фраза уходят, всё заново.
  */
 export async function ceremonyScene(kit: SceneKit, replay: boolean): Promise<void> {
-  const { scene, tree, ceremony, sky } = kit;
+  const { tree, ceremony, sky } = kit;
   const { snapshot, facts } = kit.latest();
   if (!snapshot.finale) return;
   const r = finaleOf(snapshot, snapshot.finale.cutoff);
@@ -266,13 +357,10 @@ export async function ceremonyScene(kit: SceneKit, replay: boolean): Promise<voi
   }
   kit.stage.lastGarland = false;
   ceremony.credits(null);
+  // шаг длится столько, сколько идёт действие (спека 14.2: без пустых секунд, не «досиживаем» до `act.ms`)
   for (const act of plan.acts) {
-    const t0 = scene.time.now;
     ceremony.act(act.id);
     await ACTS[act.id](kit, plan, act, ctx);
-    // шаг не короче своей длительности; время сцены идёт с ускорением (`timeScale`), часы `now` — без
-    const spent = (scene.time.now - t0) * scene.time.timeScale;
-    if (act.ms > spent) await wait(scene, act.ms - spent);
   }
   sky.aurora(false);
   ceremony.act('picture');

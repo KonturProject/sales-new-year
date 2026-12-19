@@ -42,12 +42,15 @@ export const NOMINATION_NOTE: Record<NominationId, string> = {
 const NBSP = ' ';
 const thousands = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
 /** Проценты вниз до десятых, с запятой: 96,4; целое — без «,0». */
-const pct = (p: number) => String(Math.floor(p * 10) / 10).replace('.', ',');
+const pct = (p: number) => String(Math.floor(p * 10 + 1e-9) / 10).replace('.', ',');
 const both = (list: readonly string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} и ${list.at(-1)}`);
 const PAYMENTS: [string, string, string] = ['оплата', 'оплаты', 'оплат'];
 
-export function branchLine(b: FinaleResult['branch']): string {
-  return `Вместе за декабрь — ${thousands(b.paid)}${NBSP}${plural(b.paid, PAYMENTS)} · ${pct(b.percent)}${NBSP}%${NBSP}плана · ${b.toys}${NBSP}${plural(b.toys, ['игрушка', 'игрушки', 'игрушек'])} на ёлке`;
+/** Итог филиала; `k` — доля для набегающих чисел (0…1): оплаты и игрушки округляются, процент — вниз до десятых. */
+export function branchLine(b: FinaleResult['branch'], k = 1): string {
+  const paid = Math.round(b.paid * k);
+  const toys = Math.round(b.toys * k);
+  return `Вместе за декабрь — ${thousands(paid)}${NBSP}${plural(paid, PAYMENTS)} · ${pct(b.percent * k)}${NBSP}%${NBSP}плана · ${toys}${NBSP}${plural(toys, ['игрушка', 'игрушки', 'игрушек'])} на ёлке`;
 }
 
 /** «СР1 · Лев — лучший результат группы: Иванова А., 23 оплаты»; ничья — «… и …, по 11 оплат». Число со словом — через неразрывный пробел. */

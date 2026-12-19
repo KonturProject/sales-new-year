@@ -573,12 +573,38 @@ try {
    * Записывать шаги церемонии (`data-finale-act`) по кадрам: [шаг, время мс]; и надписи церемонии: какие были видны
    * целиком в окне (`seen`), какие показаны (`.on`), но за краем окна (`outside`).
    */
-  const recordActs = (page) => page.evaluate(() => {
-    const r = { acts: [], seen: {}, outside: [], texts: new Set(), grinch: new Set() };
+  const recordActs = (page, speed = 8) => page.evaluate((speed) => {
+    const r = { acts: [], seen: {}, outside: [], texts: new Set(), grinch: new Set(), gaps: [] };
+    // «без пустых секунд» (спека 14.2): отпечаток всего, что движется, кроме снега; салют и сияние — движение
+    let sig = '';
+    let since = performance.now();
+    let from = '';
+    const motion = () => {
+      const sq = window.__square;
+      const fig = (s) => [Math.round(s.x), Math.round(s.y), s.frame.name, s.angle.toFixed(1), s.scaleX.toFixed(3), s.scaleY.toFixed(3), s.flipX, s.visible].join(',');
+      const cam = sq.cameras.main;
+      return [
+        ...Object.values(sq.kit.mascots).map((m) => `${fig(m.sprite)},${Math.round(m.lift)}`),
+        ...[...sq.kit.people.figs.values()].map((f) => fig(f.sprite)),
+        `${Math.round(cam.scrollX)},${Math.round(cam.scrollY)},${cam.zoom.toFixed(3)}`,
+        sq.kit.sky.active ? String(performance.now()) : '',
+        ...[...document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on')].map((e) => e.textContent),
+      ].join('|');
+    };
     window.__acts = r;
     const tick = () => {
       const a = document.body.dataset.finaleAct ?? '';
       if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, performance.now()]);
+      const now = performance.now();
+      const m = motion();
+      if (m !== sig || !a || a === 'picture') {
+        // промежуток принадлежит шагу, в котором начался
+        const gap = (now - since) * speed;
+        if (from && from !== 'picture' && gap > 2500) r.gaps.push(`${from}:${Math.round(gap)}`);
+        sig = m;
+        since = now;
+        from = a;
+      }
       if (a === 'grinch') r.grinch.add(String(window.__square.kit.mascots['СР3'].sprite.frame.name));
       for (const e of document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on, .fin-credits.on')) {
         const b = e.getBoundingClientRect();
@@ -589,7 +615,7 @@ try {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  });
+  }, speed);
   const acts = (page) => page.evaluate(() => window.__acts.acts.map((a) => a[0]).filter(Boolean));
   const pushFinale = (page, extra = {}) => page.evaluate((extra) => {
     const s = window.__square.prev.snapshot;
@@ -611,7 +637,8 @@ try {
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
     check((await acts(page)).join(',') === ORDER, `шаги: ${(await acts(page)).join(',')}`);
     const ms = await page.evaluate(() => { const a = window.__acts.acts.filter((x) => x[0]); return (a.at(-1)[1] - a[0][1]) * 8; });
-    check(ms >= 120_000 && ms <= 260_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с`);
+    console.log(`  длина церемонии ≈ ${Math.round(ms / 1000)} с`);
+    check(ms >= 144_000 && ms <= 216_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с (нужно 144–216)`);
     const hud = await page.evaluate(() => ({ seen: Object.keys(window.__acts.seen).sort().join(','), outside: window.__acts.outside }));
     for (const cls of ['fin-title', 'fin-panel', 'fin-plate', 'fin-diploma', 'fin-phrase']) check(hud.seen.includes(cls), `надпись ${cls} ни разу не видна в окне`);
     check(hud.outside.length === 0, `надписи за краем окна: ${hud.outside.join(', ')}`);
@@ -619,6 +646,8 @@ try {
     const texts = await page.evaluate(() => [...window.__acts.texts]);
     check(texts.some((t) => t.startsWith('star|Звезду надева') && t.includes('плана')), 'на шаге звезды нет плашки «Звезду надевает … процент плана»');
     check(texts.some((t) => t.startsWith('star|') && t.includes('общая победа')), 'на шаге звезды нет плашки «общая победа»');
+    const gaps = await page.evaluate(() => window.__acts.gaps);
+    check(gaps.length === 0, `пустые промежутки дольше 2,5 с (шаг:мс игрового времени): ${gaps.join(', ')}`);
     const grinch = await page.evaluate(() => [...window.__acts.grinch]);
     check(grinch.length > 0 && !grinch.includes('11'), `Гринч грустит (кадр sorry = 11) или не записан: ${grinch.join(',')}`);
     await page.waitForTimeout(1500);
