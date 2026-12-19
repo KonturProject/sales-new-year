@@ -42,7 +42,7 @@ import { showConfig, showDue, showParts } from './show';
 import { showScene } from './scenes/show';
 import { shopLines } from '@/hud/shop';
 import { weekScene } from './scenes/week';
-import { loadArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
+import { loadArt, loadFinaleArt, makeTextures, mascotKey, reloadLost, TEX, useHalfPlaza } from './textures';
 import { Tree } from './Tree';
 import { SkyFx } from './SkyFx';
 import { Weather } from './Weather';
@@ -251,8 +251,10 @@ export class SquareScene extends Phaser.Scene {
     let garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
     // после финала горят все гирлянды (без победителя недели — во всех цветах); последняя — с шага 4 церемонии
     if (finale) garlands = allGarlands(v.facts).filter((g) => !putting || this.kit.stage.lastGarland || g.tier !== v.facts.weeks.length);
-    // образы троих людей финала (спека 14.11) — из снимка, меняются на месте
-    this.kit.people.setLook(lookOf(v.snapshot.finaleLook));
+    // образы троих людей финала (спека 14.11) — из снимка, меняются на месте; листы финала — только после финала
+    const look = lookOf(v.snapshot.finaleLook);
+    if (v.snapshot.finale) loadFinaleArt(this, look, () => this.kit.people.setLook(lookOf(this.prev?.snapshot.finaleLook)));
+    this.kit.people.setLook(look);
     const staffName = new Map(v.snapshot.staff.map((e) => [e.id, e.name]));
     this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
     this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);

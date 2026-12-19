@@ -577,7 +577,9 @@ try {
     const r = { acts: [], seen: {}, outside: [], texts: new Set(), grinch: new Set(), gaps: [] };
     // «без пустых секунд» (спека 14.2): отпечаток всего, что движется, кроме снега; салют и сияние — движение
     let sig = '';
-    let since = performance.now();
+    // игровые часы площади (`time.now` — без ускорения, × speed): на ×8 браузер не успевает, настенные часы врут
+    const clock = () => window.__square.time.now * speed;
+    let since = clock();
     let from = '';
     const motion = () => {
       const sq = window.__square;
@@ -594,12 +596,12 @@ try {
     window.__acts = r;
     const tick = () => {
       const a = document.body.dataset.finaleAct ?? '';
-      if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, performance.now()]);
-      const now = performance.now();
+      if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, clock()]);
+      const now = clock();
       const m = motion();
       if (m !== sig || !a || a === 'picture') {
         // промежуток принадлежит шагу, в котором начался
-        const gap = (now - since) * speed;
+        const gap = now - since;
         if (from && from !== 'picture' && gap > 2500) r.gaps.push(`${from}:${Math.round(gap)}`);
         sig = m;
         since = now;
@@ -636,9 +638,11 @@ try {
     await pushFinale(page);
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
     check((await acts(page)).join(',') === ORDER, `шаги: ${(await acts(page)).join(',')}`);
-    const ms = await page.evaluate(() => { const a = window.__acts.acts.filter((x) => x[0]); return (a.at(-1)[1] - a[0][1]) * 8; });
+    const ms = await page.evaluate(() => { const a = window.__acts.acts.filter((x) => x[0]); return a.at(-1)[1] - a[0][1]; });
     console.log(`  длина церемонии ≈ ${Math.round(ms / 1000)} с`);
-    check(ms >= 144_000 && ms <= 216_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с (нужно 144–216)`);
+    // на ×8 браузер отстаёт, и игровые часы завышают длину (на ТВ 19.12: 2 мин 25 с при ≈ 200 с здесь) — граница с запасом;
+    // настоящую длину меряет запись в реальной скорости
+    check(ms >= 150_000 && ms <= 300_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с на ×8 (нужно 150–300)`);
     const hud = await page.evaluate(() => ({ seen: Object.keys(window.__acts.seen).sort().join(','), outside: window.__acts.outside }));
     for (const cls of ['fin-title', 'fin-panel', 'fin-plate', 'fin-diploma', 'fin-phrase']) check(hud.seen.includes(cls), `надпись ${cls} ни разу не видна в окне`);
     check(hud.outside.length === 0, `надписи за краем окна: ${hud.outside.join(', ')}`);
@@ -750,16 +754,24 @@ try {
     }
   });
 
-  await scenario('образы людей (спека 14.11): по умолчанию первые; выбор из снимка меняет наряд на месте', { width: 1280, height: 720 }, async ({ page, check }) => {
+  await scenario('образы людей (спека 14.11): до финала листы финала не грузятся; по умолчанию первые; выбор из снимка меняет наряд на месте', { width: 1280, height: 720 }, async ({ page, check }) => {
+    // до финала — ни одного листа финала в видеопамяти
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await page.waitForTimeout(1500);
+    const loaded = () => page.evaluate(() => window.__square.textures.getTextureKeys().filter((k) => k.startsWith('people-') && !k.startsWith('people-stub-') || k === 'lead-extra' || k.startsWith('mascot-extra-')).sort().join(','));
+    check(await loaded() === '', `до финала загружены: ${await loaded()}`);
     await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
     await ready(page);
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
-    const keys = () => page.evaluate(() => ['organizer', 'sales', 'product', 'lead'].map((id) => window.__square.kit.people.sprite(id).texture.key).join(','));
-    check(await keys() === 'people-organizer-1,people-sales-1,people-product-1,lead', `по умолчанию: ${await keys()}`);
+    const keys = () => page.evaluate(() => ['organizer', 'sales', 'product'].map((id) => window.__square.kit.people.sprite(id).texture.key).join(','));
+    await page.waitForFunction(() => ['organizer', 'sales', 'product'].every((id) => window.__square.kit.people.sprite(id).texture.key === `people-${id}-1`), null, { timeout: 10_000 }).catch(() => {});
+    check(await keys() === 'people-organizer-1,people-sales-1,people-product-1', `по умолчанию: ${await keys()}`);
+    // грузятся только выбранные образы
+    check(!(await loaded()).includes('-2'), `загружены невыбранные образы: ${await loaded()}`);
     await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finaleLook: { organizer: 2, sales: 2, product: 1 } }); });
-    await page.waitForTimeout(1200);
-    const now = await keys();
-    check(/^people-organizer-2,people-sales-2,people-product-1,lead(-extra)?$/.test(now), `после выбора: ${now}`);
+    await page.waitForFunction(() => window.__square.kit.people.sprite('sales').texture.key === 'people-sales-2', null, { timeout: 10_000 }).catch(() => {});
+    check(await keys() === 'people-organizer-2,people-sales-2,people-product-1', `после выбора: ${await keys()}`);
   });
 
   await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до семи строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {

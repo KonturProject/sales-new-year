@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
 import { ART, CELL, FINALE_ART, FINALE_ROLES, type FinaleRole, type Look } from './art';
+import type { FinaleLook } from './finale/looks';
 
 /** Ключи картинок сцены. Лист маскота группы — `mascot-СР1` и т. д. */
 export const TEX = { plaza: 'plaza', tree: 'tree', toys: 'toys', things: 'things', lead: 'lead', leadExtra: 'lead-extra' } as const;
@@ -22,10 +23,31 @@ const files = (): File[] => [
   { key: TEX.things, url: ART.things.image, kind: 'atlas', data: ART.things.frames },
   { key: TEX.lead, url: ART.lead, kind: 'sheet' },
   ...GROUPS.map((g): File => ({ key: mascotKey(g), url: ART.mascots[g], kind: 'sheet' })),
-  ...FINALE_ROLES.flatMap((r) => ([1, 2] as const).map((l): File => ({ key: peopleKey(r, l), url: FINALE_ART.people(r, l), kind: 'sheet' }))),
+];
+
+/** Листы финала: люди — в выбранных образах, второй лист Круэллы, ряды маскотов. */
+const finaleFiles = (look: FinaleLook): File[] => [
+  ...FINALE_ROLES.map((r): File => ({ key: peopleKey(r, look[r]), url: FINALE_ART.people(r, look[r]), kind: 'sheet' })),
   { key: TEX.leadExtra, url: FINALE_ART.leadExtra, kind: 'sheet' },
   ...GROUPS.map((g): File => ({ key: mascotExtraKey(g), url: FINALE_ART.mascotExtra[g], kind: 'sheet' })),
 ];
+const finalePending = new Set<string>();
+
+/**
+ * Листы финала грузятся, только когда финал проведён (или открыт предпросмотр): иначе весь декабрь на каждом ТВ лишние
+ * ~30–46 МБ видеопамяти. Не загрузилось — следующий вызов (каждое обновление площади) попробует снова. Пока листа нет,
+ * люди — заглушки, маскоты — запасные позы.
+ */
+export function loadFinaleArt(scene: Phaser.Scene, look: FinaleLook, onLoaded: () => void): void {
+  const want = finaleFiles(look).filter((f) => !scene.textures.exists(f.key) && !finalePending.has(f.key));
+  if (!want.length) return;
+  for (const f of want) { finalePending.add(f.key); queue(scene.load, f); }
+  scene.load.once('complete', () => {
+    for (const f of want) finalePending.delete(f.key);
+    onLoaded();
+  });
+  scene.load.start();
+}
 
 /** Картинки, которые не загрузились, и догрузившиеся позже (для строки `?stats=1` и проверок). */
 export const LOST = { missing: new Set<string>(), recovered: new Set<string>() };

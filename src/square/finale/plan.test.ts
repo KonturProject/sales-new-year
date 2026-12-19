@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { FinaleResult, NominationId } from '@/engine/finale';
 import { GROUPS, type GroupCode } from '@/engine/types';
-import { BEST_ORDER, bestLine, branchLine, ceremonyPlan, GRINCH_LINE, NOMINATION_NOTE, starLines } from './plan';
+import { BEST_ORDER, bestLine, branchLine, ceremonyPlan, GRINCH_LINE, NOMINATION_NOTE, readHops, starLines } from './plan';
 
 const NAMES: Record<string, string> = { e1: 'Иванова А.', e2: 'Петров Б.', e3: 'Сидорова В.', e5: 'Кузнецов Г.', e6: 'Орлова Д.', e9: 'Белов Е.', e22: 'Зайцева Ж.' };
 const names = (id: string) => NAMES[id] ?? id;
@@ -103,6 +103,13 @@ describe('строки церемонии', () => {
     expect(starLines(['СР3'], percents)).toEqual({ who: 'Звезду надевает СР3 · Гринч — лучший процент плана: 104,2\u00a0%', common });
     expect(starLines(['СР1', 'СР5'], percents)).toEqual({ who: 'Звезду надевают СР1 · Лев и СР5 · Йода — по\u00a098,1\u00a0% плана', common });
     expect(starLines([], percents)).toEqual({ who: null, common });
+  });
+
+  test('надпись успевают прочитать: подскоков (≈1,1 с каждый) — по длине текста, от 5 до 9', () => {
+    expect(readHops('СР1 · Лев — лучший результат группы: Иванова А., 23 оплаты')).toBe(5);
+    expect(readHops('я'.repeat(98))).toBe(7);
+    expect(readHops('я'.repeat(300))).toBe(9);
+    expect(readHops('')).toBe(5);
   });
 
   test('Гринч без грусти: строки праздника', () => {

@@ -8,12 +8,13 @@ import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
 import { actorsOf } from '../actors';
 import { curtainLine, finalSpots, PEOPLE, type PersonId } from '../finale/picture';
-import { bestLine, branchLine, ceremonyPlan, GRINCH_LINE, starLines, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
+import { PEOPLE_LINES } from '../finale/party';
+import { bestLine, branchLine, ceremonyPlan, GRINCH_LINE, readHops, starLines, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
 import { salvoPlan } from '../finale/salute';
 import { DEPTH, GROUP_STYLE, H, K, P, pts, SHOP, TO_HOME, TREE, W, type Pt } from '../layout';
 import type { Mascot } from '../Mascot';
 import { hasFrame, TEX } from '../textures';
-import { say, tween, wait, type SceneKit } from './kit';
+import { bubble, say, tween, wait, type SceneKit } from './kit';
 
 const GRINCH: GroupCode = 'СР3';
 /** Скорость шага маскотов и людей в церемонии (px мира в секунду). */
@@ -116,6 +117,10 @@ const night: ActFn = async (kit, _plan, _act, { spots }) => {
     await m.hop(30, t, 1);
     if (m.owns(t)) { m.pose(POSE.stand); faceIn(m, spots.mascots[g]); }
   }));
+  // «Итоги декабря» держатся: камера чуть ближе к ёлке, ещё одна волна
+  rig.look(PICTURE_CAM.x, PICTURE_CAM.y, 1.12, 0.8);
+  await hopAll(kit, GROUPS, 26, 1);
+  await wait(scene, 600);
 };
 
 /** 2. Итог филиала: числа набегают, маскоты подпрыгивают волной, в конце счёта — конфетти. */
@@ -123,7 +128,7 @@ const branch: ActFn = async (kit, _plan, _act, { result, spots }) => {
   const { scene, ceremony, tree } = kit;
   const count = { k: 0 };
   ceremony.panel(branchLine(result.branch, 0));
-  const counting = tween(scene, { targets: count, k: 1, duration: 2600, ease: 'Cubic.out', onUpdate: () => ceremony.panel(branchLine(result.branch, count.k)) });
+  const counting = tween(scene, { targets: count, k: 1, duration: 3400, ease: 'Cubic.out', onUpdate: () => ceremony.panel(branchLine(result.branch, count.k)) });
   const wave = (height: number) => Promise.all(ARC.map(async (g, i) => {
     const m = kit.mascots[g];
     const t = m.own();
@@ -138,6 +143,7 @@ const branch: ActFn = async (kit, _plan, _act, { result, spots }) => {
   confettiAt(kit, { x: tree.starPoint.x, y: tree.starPoint.y + 500 });
   await wave(56);
   await wave(40);
+  await wave(48);
   ceremony.panel(null);
   ceremony.title(null);
 };
@@ -158,12 +164,13 @@ const best: ActFn = async (kit, plan, _act, { spots }) => {
     const t = m.own();
     await m.go([front], RUN, t);
     const o = oval(scene, front);
-    ceremony.plate(bestLine(b.group, b.names, b.value));
+    const line = bestLine(b.group, b.names, b.value);
+    ceremony.plate(line);
     confettiAt(kit, front);
     // камера медленно подъезжает, пока висит плашка; соседи хлопают
     rig.look(spot.x, spot.y - 200, 1.62, 0.9);
-    // плашку успевают прочитать: ≈ 5 с радости
-    await Promise.all([rejoice(m, t, 5), cheer(kit, neighbours([b.group]), front, spots)]);
+    // плашку успевают прочитать: радость по длине текста
+    await Promise.all([rejoice(m, t, readHops(line)), cheer(kit, neighbours([b.group]), front, spots)]);
     ceremony.plate(null);
     o.destroy();
     if (m.owns(t)) { await m.go([spot], RUN, t); m.idle(); faceIn(m, spot); }
@@ -229,11 +236,12 @@ const nominations: ActFn = async (kit, plan, _act, { spots }) => {
     const tokens = n.groups.map((g) => kit.mascots[g].own());
     await Promise.all(n.groups.map((g, i) => kit.mascots[g].go([fronts[i]!], RUN, tokens[i]!)));
     const ovals = fronts.map((p) => oval(scene, p));
-    ceremony.diploma({ title: n.title, groups: n.groups.map((g) => `${g} · ${GROUP_STYLE[g].name}`).join(', '), note: n.note });
+    const groups = n.groups.map((g) => `${g} · ${GROUP_STYLE[g].name}`).join(', ');
+    ceremony.diploma({ title: n.title, groups, note: n.note });
     confettiAt(kit, { x: cx, y: cy });
     rig.look(cx, cy - 200, zoom + 0.15, 0.9);
     await Promise.all([
-      ...n.groups.map((g, i) => rejoice(kit.mascots[g], tokens[i]!, 5)),
+      ...n.groups.map((g, i) => rejoice(kit.mascots[g], tokens[i]!, readHops(`${n.title} ${groups} ${n.note}`))),
       cheer(kit, n.groups.length > 2 ? [] : neighbours(n.groups), { x: cx, y: cy }, spots),
     ]);
     ceremony.diploma(null);
@@ -326,6 +334,15 @@ const people: ActFn = async (kit, _plan, _act, { spots, phrase }) => {
   await Promise.all(PEOPLE.map((id, i) => wait(scene, i * 350).then(() => crowd.walk(id, id === 'lead' ? [P(640, 400), P(700, 600), spots.people.lead] : [spots.people[id]], WALK))));
   rig.look(PICTURE_CAM.x, PICTURE_CAM.y, PICTURE_CAM.zoom, 2);
   ceremony.phrase(phrase);
+  // каждый говорит по слову команде
+  const lines = [...PEOPLE_LINES, 'С Новым годом!'];
+  for (const [i, id] of PEOPLE.entries()) {
+    const p = crowd.at(id);
+    bubble(scene, p.x, p.y - 250, lines[i % lines.length]!, 1500);
+    crowd.pose(id, 'wave');
+    await wait(scene, 900);
+    crowd.pose(id, 'stand');
+  }
   // машут зрителю (рука вверх-вниз), маскоты радуются; поклон — следующий шаг
   const waving = (async () => {
     for (let i = 0; i < 8; i++) {
@@ -348,6 +365,20 @@ const bow: ActFn = async (kit, _plan, _act, { spots }) => {
   await Promise.all(cast.map((a) => a.go([line[a.id]], WALK, token.get(a.id)!)));
   for (const a of cast) if (a.owns(token.get(a.id)!)) a.idle();
   await wait(scene, 350);
+  // как в театре: сначала каждый по очереди — шаг вперёд, поклон, на место (соседи хлопают), потом все вместе
+  const order = [...cast].sort((a, b) => line[a.id].x - line[b.id].x);
+  for (const a of order) {
+    const t = token.get(a.id)!;
+    const spot = line[a.id];
+    await a.go([{ x: spot.x, y: spot.y + 60 }], WALK, t);
+    if (a.owns(t)) a.idle();
+    for (const o of order) if (o !== a && o.owns(token.get(o.id)!)) o.pose('clap');
+    await a.bow(t);
+    for (const o of order) if (o !== a && o.owns(token.get(o.id)!)) o.pose('stand');
+    await a.go([spot], WALK, t);
+    if (a.owns(t)) a.idle();
+  }
+  await wait(scene, 300);
   for (let i = 0; i < 2; i++) {
     await Promise.all(cast.map((a) => a.bow(token.get(a.id)!)));
     await wait(scene, 280);

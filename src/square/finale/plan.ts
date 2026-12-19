@@ -73,6 +73,9 @@ export function starLines(star: readonly GroupCode[], percents: Record<GroupCode
   return { who: `Звезду надевают ${both(star.map(label))} — по${NBSP}${p} плана`, common };
 }
 
+/** Сколько подскоков радости (≈1,1 с каждый), чтобы надпись успели прочитать: 14 знаков на подскок, от 5 до 9. */
+export const readHops = (text: string): number => Math.min(9, Math.max(5, Math.round(text.length / 14)));
+
 /** Гринч в церемонии (спека 14.3): без грусти. */
 export const GRINCH_LINE = { returned: 'Гринч вернул игрушки — праздник!', gift: 'Гринч дарит площади праздник!' } as const;
 

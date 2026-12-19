@@ -106,16 +106,19 @@ export class People {
     else if (frame !== undefined) f.sprite.setFrame(frame);
   }
 
-  /** Образы троих (спека 14.11): меняют наряд на месте, в той же позе. */
+  /**
+   * Образы троих (спека 14.11): наряд меняется на месте, в той же позе, — как только лист образа загружен (листы финала
+   * грузятся по требованию, поэтому зовётся при каждом обновлении).
+   */
   setLook(look: FinaleLook): void {
-    const changed = FINALE_ROLES.filter((r) => look[r] !== this.look[r]);
-    if (!changed.length) return;
     this.look = { ...look };
-    for (const r of changed) {
+    for (const r of FINALE_ROLES) {
       const f = this.fig(r);
-      const frame = f.sprite.frame.name;
       const sheet = this.sheet(r);
-      if (sheet) f.sprite.setTexture(sheet, typeof frame === 'number' || /^\d+$/.test(String(frame)) ? Number(frame) : PEOPLE_POSE.stand);
+      if (!sheet || f.sprite.texture.key === sheet) continue;
+      // с листа другого образа — тот же кадр; с заглушки — «стоит»
+      const fromSheet = f.sprite.texture.key.startsWith('people-') && !f.sprite.texture.key.startsWith('people-stub-');
+      f.sprite.setTexture(sheet, fromSheet ? Number(f.sprite.frame.name) : PEOPLE_POSE.stand);
     }
   }
 
