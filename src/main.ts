@@ -8,6 +8,9 @@ import { createClock } from '@/data/clock';
 import { createStore, type LinkStatus } from '@/data/store';
 import { DEMOS, demoSnapshot, type DemoName } from '@/demo/demo';
 import { createHud } from '@/hud/hud';
+import { soundButton } from '@/hud/sound';
+import { createFinaleMusic } from '@/square/FinaleMusic';
+import { readSquareSound } from '@/square/finale/music';
 import { lightButton, lightMode, toggleLight } from '@/hud/light';
 import { previewBar, previewMissing } from '@/hud/preview';
 import { startStats } from '@/hud/stats';
@@ -111,6 +114,9 @@ async function start(): Promise<void> {
   game.id = 'game';
   document.body.prepend(game);
   const hud = createHud(root);
+  // музыка финала (спека 9): по умолчанию выключена; на ТВ кнопка — при движении мыши, в окне репетиции — всегда
+  const music = createFinaleMusic('', readSquareSound({ getItem: (k) => localStorage.getItem(k) }));
+  soundButton(root, music, { setItem: (k, v) => localStorage.setItem(k, v) }, preview);
   lightButton(root, low, () => {
     const next = toggleLight(readStore, writeStore);
     // выбор не запомнился (приватное окно) — переносим его в адрес; иначе адрес без ?quality, чтобы решал выбор
@@ -132,7 +138,7 @@ async function start(): Promise<void> {
     scale: { mode: Phaser.Scale.NONE, width: innerWidth * dpr, height: innerHeight * dpr, zoom: 1 / dpr },
     render: { antialias: true, powerPreference: 'low-power' },
     fps: { target: 60, limit: 60 },
-    scene: new SquareScene(feedFor(), hud),
+    scene: new SquareScene(feedFor(), hud, music),
   });
   // вывеска, свиток и строка свежести стоят у краёв картинки, а не окна: на широком окне по бокам поля
   const placeHud = () => {

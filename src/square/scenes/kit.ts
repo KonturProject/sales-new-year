@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import type { FinaleMusic } from '../FinaleMusic';
 import type { Snapshot } from '@/data/api';
 import type { Facts } from '@/data/facts';
 import type { GrinchState } from '@/engine/grinch';
@@ -29,6 +30,8 @@ export interface SceneKit {
   sky: SkyFx;
   /** четверо людей финала */
   people: People;
+  /** музыка церемонии финала (кнопка «Звук»; выключена — молчит) */
+  music: FinaleMusic;
   /** надписи церемонии финала поверх площади */
   ceremony: CeremonyHud;
   /** что церемония уже показала: гирлянда последней недели загорается в шаге 4 */

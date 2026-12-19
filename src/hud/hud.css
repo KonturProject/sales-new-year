@@ -49,6 +49,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .light-toggle:focus-visible { opacity: 1; pointer-events: auto; outline: 2px solid var(--cream); outline-offset: 2px; }
 .light-toggle[data-light='on'] { background: linear-gradient(#2f5a3a, #1d3a24); }
 
+/* Кнопка «Звук» (музыка финала) — над «Лёгким режимом», так же прячется на ТВ */
+.sound-toggle {
+  position: fixed; left: calc(var(--pic-left, 0px) + 14px); bottom: calc(var(--pic-bottom, 0px) + 58px); z-index: 4;
+  padding: 7px 14px; border-radius: 10px; border: 2px solid var(--gold); cursor: pointer;
+  background: linear-gradient(#5a3723, var(--wood-2)); color: var(--cream); box-shadow: 0 4px 0 #1c1009;
+  font: 800 clamp(12px, 0.85vw, 15px) 'Nunito Variable', Nunito, sans-serif;
+  opacity: 0; pointer-events: none; transition: opacity .25s;
+}
+.sound-toggle.show { opacity: 1; pointer-events: auto; }
+.sound-toggle:focus-visible { opacity: 1; pointer-events: auto; outline: 2px solid var(--cream); outline-offset: 2px; }
+.sound-toggle[data-sound='on'] { background: linear-gradient(#2f5a3a, #1d3a24); }
+
 /* Строка свежести внизу, мелко */
 .fresh {
   position: fixed; right: calc(var(--pic-right, 0px) + 16px); bottom: calc(var(--pic-bottom, 0px) + 10px); z-index: 2; pointer-events: none; text-align: right;
@@ -184,6 +196,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 /* табличка фразы: без сдвига к середине (общее правило .on сдвигает на −50 %) */
 .fin-phrase.on { transform: translate(0, 0); }
 .fin-credits {
-  bottom: calc(var(--pic-bottom, 0px) + 6px); font-size: clamp(10px, 0.7vw, 13px); font-weight: 700; color: #fff3dc99;
+  bottom: calc(var(--pic-bottom, 0px) + 30px); max-width: min(70vw, 1100px); font-size: clamp(10px, 0.7vw, 13px); font-weight: 700; color: #fff3dc99;
   text-shadow: 0 1px 3px #141a3a;
 }

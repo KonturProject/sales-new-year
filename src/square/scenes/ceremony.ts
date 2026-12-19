@@ -8,6 +8,7 @@ import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
 import { actorsOf } from '../actors';
 import { curtainLine, finalSpots, PEOPLE, type PersonId } from '../finale/picture';
+import { FINALE_CREDITS } from '../finale/music';
 import { PEOPLE_LINES } from '../finale/party';
 import { bestLine, branchLine, ceremonyPlan, GRINCH_LINE, readHops, starLines, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
 import { salvoPlan } from '../finale/salute';
@@ -422,6 +423,9 @@ export async function ceremonyScene(kit: SceneKit, replay: boolean): Promise<voi
   // шаг длится столько, сколько идёт действие (спека 14.2: без пустых секунд, не «досиживаем» до `act.ms`)
   for (const act of plan.acts) {
     ceremony.act(act.id);
+    // музыка: смена на первом шаге с новым номером (`musicCues`), тот же номер — играет дальше
+    kit.music.cue(act.music);
+    if (act.id === 'people') ceremony.credits(FINALE_CREDITS);
     await ACTS[act.id](kit, plan, act, ctx);
   }
   sky.aurora(false);

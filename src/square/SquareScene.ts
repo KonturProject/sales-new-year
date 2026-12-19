@@ -17,6 +17,8 @@ import { DEPTH, GROUP_STYLE, H, K, TREE, W, type Pt } from './layout';
 import { houseAt } from './houseHit';
 import { roomViewShown } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
+import { silentMusic, type FinaleMusic } from './FinaleMusic';
+import { FINALE_CREDITS } from './finale/music';
 import { Life } from './life';
 import { Party } from './Party';
 import { Showcase } from './Showcase';
@@ -99,7 +101,7 @@ export class SquareScene extends Phaser.Scene {
   /** только для проверок: во сколько раз ускорить минуты показа */
   showSpeed = 1;
 
-  constructor(private readonly feed: Feed, private readonly hud: Hud) {
+  constructor(private readonly feed: Feed, private readonly hud: Hud, private readonly music: FinaleMusic = silentMusic) {
     super('square');
   }
 
@@ -124,7 +126,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig.snap();
     this.kit = {
       scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low, tree.image), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
-      people: new People(this), ceremony: this.hud.ceremony, stage: { lastGarland: false },
+      people: new People(this), music: this.music, ceremony: this.hud.ceremony, stage: { lastGarland: false },
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
@@ -276,6 +278,7 @@ export class SquareScene extends Phaser.Scene {
     if (!people.visible) people.placeAll(finalSpots().people);
     lead.hide(true);
     ceremony.phrase(finalePhrase(v.snapshot.finaleText));
+    ceremony.credits(FINALE_CREDITS);
     ceremony.act('picture');
     if (!this.director.busy) this.rig.look(PICTURE_CAM.x, PICTURE_CAM.y, PICTURE_CAM.zoom, 2);
     this.party.start();
@@ -285,6 +288,7 @@ export class SquareScene extends Phaser.Scene {
   private unpicture(): void {
     const { people, lead, ceremony } = this.kit;
     this.party.stop();
+    this.kit.music.stop(800);
     if (!people.visible && !document.body.dataset.finaleAct) return;
     people.hideAll();
     lead.hide(false);

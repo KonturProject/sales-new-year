@@ -774,6 +774,37 @@ try {
     check(await keys() === 'people-organizer-2,people-sales-2,people-product-1', `после выбора: ${await keys()}`);
   });
 
+  await scenario('звук финала (спека 9): по умолчанию выключен — ни звука, ни запросов музыки; «Звук» включает и запоминается; в церемонии — три отрывка, строка авторов', { width: 1280, height: 720 }, async ({ page, check }) => {
+    const music = [];
+    page.on('request', (r) => { if (r.url().includes('/finale/music/')) music.push(r.url().split('/').pop()); });
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    check(await page.evaluate(() => window.__finaleAudio?.created === false), 'звук выключен, а AudioContext создан');
+    check(music.length === 0, `звук выключен, а музыка качается: ${music.join(', ')}`);
+    const credits = await page.evaluate(() => document.querySelector('.fin-credits.on')?.textContent ?? '');
+    check(credits.includes('Kevin MacLeod') && credits.includes('CC BY 3.0'), `строка авторов: «${credits}»`);
+    // «Звук»: на ТВ кнопки не видно, пока не подвинут мышь; нажатие включает, выбор помнится
+    check(await page.evaluate(() => getComputedStyle(document.querySelector('.sound-toggle')).opacity === '0'), 'кнопка «Звук» видна без мыши');
+    await page.mouse.move(300, 600);
+    await page.mouse.move(320, 610);
+    await page.click('.sound-toggle');
+    check(await page.evaluate(() => localStorage.getItem('squareSound') === '1' && document.querySelector('.sound-toggle').dataset.sound === 'on'), 'выбор «Звук» не запомнился');
+    // после перезагрузки звук включён сам; церемония качает три отрывка
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    check(await page.evaluate(() => document.querySelector('.sound-toggle').dataset.sound === 'on'), 'после перезагрузки звук выключен');
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    await page.waitForTimeout(1500);
+    const got = [...new Set(music)].sort().join(',');
+    check(got === 'sugarplum.mp3,trepak.mp3,waltz.mp3', `во время церемонии скачаны: ${got}`);
+    await page.evaluate(() => localStorage.removeItem('squareSound'));
+  });
+
   await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до семи строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {
     const text = `Спасибо <b>всем</b> & "каждому"!\n${'Отличный год. '.repeat(9).trim()}\nДо встречи!\nЛишняя строка`.slice(0, 220);
     for (const [w, h, q] of [[1280, 720, ''], [1920, 1080, ''], [1366, 768, '&quality=low']]) {
