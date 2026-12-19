@@ -556,6 +556,29 @@ try {
     check((await snapshotOf(mock)).finaleText == null, 'черновик ушёл на сервер');
     check((await snapshotOf(mock)).finale === null, 'предпросмотр провёл финал на сервере');
   });
+
+  await scenario('финал: образы людей — по умолчанию первые, выбор сохраняется на сервере; предпросмотр — с несохранённым выбором', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'finale');
+    const checked = () => page.evaluate(() => [...document.querySelectorAll('[data-finale-look]:checked')].map((e) => e.getAttribute('data-finale-look')).join(','));
+    check(await checked() === 'organizer-1,sales-1,product-1', `по умолчанию: ${await checked()}`);
+    check(await page.locator('[data-finale-look-role]').count() === 3, 'не три роли');
+    const legends = await page.evaluate(() => [...document.querySelectorAll('[data-finale-look-role] legend')].map((e) => e.textContent).join(','));
+    check(legends === 'Организатор,Директор по продажам,Продукт', `подписи — роли: ${legends}`);
+    await page.check('[data-finale-look="sales-2"]');
+    await page.check('[data-finale-look="organizer-2"]');
+    if (OUT) await page.locator('.looks').screenshot({ path: `${OUT}/admin-finale-looks.png` });
+    await page.click('[data-finale-look-save]');
+    await waitForText(page, '[data-status="finale-look"]', 'сохранены');
+    check(JSON.stringify((await snapshotOf(mock)).finaleLook) === JSON.stringify({ organizer: 2, sales: 2, product: 1 }), `в снимке: ${JSON.stringify((await snapshotOf(mock)).finaleLook)}`);
+    // несохранённый выбор — в окно предпросмотра, на сервер не уходит
+    await page.check('[data-finale-look="product-2"]');
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), page.click('[data-finale-preview-open]')]);
+    await popup.waitForLoadState('load');
+    await popup.waitForFunction(() => window.__square?.prev?.snapshot.finale, null, { timeout: 30_000 });
+    check(JSON.stringify(await popup.evaluate(() => window.__square.prev.snapshot.finaleLook)) === JSON.stringify({ organizer: 2, sales: 2, product: 2 }), 'в окне не выбор из полей');
+    check((await snapshotOf(mock)).finaleLook.product === 1, 'несохранённый выбор ушёл на сервер');
+  });
 } finally {
   await browser.close();
   await server.close();

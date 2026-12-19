@@ -20,6 +20,15 @@ describe('previewSnapshots: финал на окне предпросмотра'
     expect(final.commands).toEqual([]);
     expect(final.purchases).toBe(base.purchases);
   });
+
+  test('образы из полей админки (спека 14.11): и до, и после финала; не передали — как в снимке', () => {
+    const d = { ...data(), look: { organizer: 2, sales: 1, product: 2 } as const };
+    const { base, final } = previewSnapshots(d, NOW);
+    expect(base.finaleLook).toEqual({ organizer: 2, sales: 1, product: 2 });
+    expect(final.finaleLook).toEqual({ organizer: 2, sales: 1, product: 2 });
+    const saved = { ...data(), snapshot: { ...data().snapshot, finaleLook: { organizer: 1, sales: 2, product: 1 } as const } };
+    expect(previewSnapshots(saved, NOW).final.finaleLook).toEqual({ organizer: 1, sales: 2, product: 1 });
+  });
 });
 
 describe('readPreview: данные от окна админки', () => {

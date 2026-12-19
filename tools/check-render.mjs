@@ -750,6 +750,18 @@ try {
     }
   });
 
+  await scenario('образы людей (спека 14.11): по умолчанию первые; выбор из снимка меняет наряд на месте', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
+    const keys = () => page.evaluate(() => ['organizer', 'sales', 'product', 'lead'].map((id) => window.__square.kit.people.sprite(id).texture.key).join(','));
+    check(await keys() === 'people-organizer-1,people-sales-1,people-product-1,lead', `по умолчанию: ${await keys()}`);
+    await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finaleLook: { organizer: 2, sales: 2, product: 1 } }); });
+    await page.waitForTimeout(1200);
+    const now = await keys();
+    check(/^people-organizer-2,people-sales-2,people-product-1,lead(-extra)?$/.test(now), `после выбора: ${now}`);
+  });
+
   await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до семи строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {
     const text = `Спасибо <b>всем</b> & "каждому"!\n${'Отличный год. '.repeat(9).trim()}\nДо встречи!\nЛишняя строка`.slice(0, 220);
     for (const [w, h, q] of [[1280, 720, ''], [1920, 1080, ''], [1366, 768, '&quality=low']]) {

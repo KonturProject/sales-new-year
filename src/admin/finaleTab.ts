@@ -4,13 +4,14 @@ import type { AdminCtx } from './ctx';
 import { ask, errorText, h, hhmm } from './dom';
 import { cutoffDefault, cutoffError, finaleLines } from './finale';
 import { FINALE_TEXT_DEFAULT, FINALE_TEXT_MAX, finalePhrase, phraseError } from '@/square/finale/phrase';
+import { FINALE_ROLES, lookOf, ROLE_TITLE, type FinaleLook } from '@/square/finale/looks';
 import { PREVIEW_KEY, type PreviewData } from '@/square/finale/preview';
 
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
 /**
- * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза над четверыми, «Посмотреть финал» (церемония в отдельном
- * окне, ТВ не видят), провести (перечитать и спросить дважды) и отменить.
+ * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза, образы троих людей, «Посмотреть финал» (церемония в
+ * отдельном окне, ТВ не видят), провести (перечитать и спросить дважды) и отменить.
  */
 export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
   let snap: Snapshot = await ctx.snapshot();
@@ -46,15 +47,48 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
     }
   }
   checkPhrase();
-  /** Церемония в отдельном окне: сегодняшние данные, дата «Считать по», черновик фразы. ТВ ничего не видят. */
+
+  // образы троих (спека 14.11): по два наряда, выбор в полях; «Посмотреть финал» берёт выбор из полей, даже несохранённый
+  let look: FinaleLook = lookOf(snap.finaleLook);
+  const lookAlert = h('p', { role: 'alert', 'data-alert': 'finale-look' });
+  const lookStatus = h('p', { role: 'status', 'data-status': 'finale-look' });
+  const lookChoices = FINALE_ROLES.map((role) => h('fieldset', { class: 'look-role', 'data-finale-look-role': role },
+    h('legend', {}, ROLE_TITLE[role]),
+    ...([1, 2] as const).map((n) => h('label', { class: 'look-option' },
+      h('input', {
+        type: 'radio', name: `finale-look-${role}`, value: String(n), checked: look[role] === n, 'data-finale-look': `${role}-${n}`,
+        onchange: () => { look = { ...look, [role]: n }; lookStatus.textContent = ''; lookAlert.textContent = ''; },
+      }),
+      h('span', { class: 'look-pic', style: `background-image: url(assets/finale/people-${role}-${n}.webp)` }),
+      h('span', {}, `Образ ${n}`)))));
+  const lookSave = h('button', { type: 'button', 'data-finale-look-save': true, onclick: () => void saveLook() }, 'Сохранить образы');
+  async function saveLook(): Promise<void> {
+    lookStatus.textContent = '';
+    lookAlert.textContent = '';
+    try {
+      await ctx.session.call('setFinaleLook', { look });
+      snap = await ctx.snapshot();
+      lookStatus.textContent = 'Образы сохранены — экраны переоденут людей при следующем обновлении';
+    } catch (e) {
+      lookAlert.textContent = errorText(e);
+    }
+  }
+  const lookBlock = () => h('section', { class: 'panel' },
+    h('h2', {}, 'Образы людей в финале'),
+    h('p', { class: 'muted' }, 'Для каждого — один из двух новогодних нарядов. «Посмотреть финал» показывает выбранные, даже несохранённые.'),
+    h('div', { class: 'looks' }, ...lookChoices),
+    h('div', { class: 'buttons' }, lookSave),
+    lookAlert, lookStatus);
+
+  /** Церемония в отдельном окне: сегодняшние данные, дата «Считать по», черновик фразы и образы. ТВ ничего не видят. */
   function openPreview(cutoff: string): void {
-    const data: PreviewData = { snapshot: snap, cutoff, phrase: finalePhrase(phrase.value) };
+    const data: PreviewData = { snapshot: snap, cutoff, phrase: finalePhrase(phrase.value), look };
     (window as unknown as Record<string, unknown>)[PREVIEW_KEY] = data;
     window.open('index.html?preview=finale', 'finale-preview');
   }
   const phraseBlock = () => h('section', { class: 'panel' },
     h('h2', {}, 'Фраза в конце церемонии'),
-    h('p', { class: 'muted' }, 'Над четверыми в центре площади, до трёх строк. Пусто — фраза из подсказки. Можно править и после финала.'),
+    h('p', { class: 'muted' }, 'Табличкой слева сверху над праздником, до семи строк. Пусто — фраза из подсказки. Можно править и после финала.'),
     phrase, h('div', {}, phraseCount),
     h('div', { class: 'buttons' }, phraseSave),
     phraseAlert, phraseStatus);
@@ -76,7 +110,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
           h('button', { type: 'button', 'data-finale-preview-open': true, onclick: () => openPreview(cutoff) }, 'Посмотреть финал'),
           h('button', { type: 'button', 'data-finale-replay': true, onclick: () => void replay() }, 'Повторить церемонию на экранах'),
           h('button', { type: 'button', class: 'danger', 'data-finale-clear': true, onclick: () => void clear() }, 'Отменить финал…')),
-        alert, status), phraseBlock());
+        alert, status), phraseBlock(), lookBlock());
       return;
     }
     const date = h('input', { type: 'date', 'data-finale-cutoff': true, value: cutoffDefault(snap) ?? '', oninput: () => update() });
@@ -130,7 +164,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
       h('label', {}, 'Считать по ', date),
       preview,
       h('div', { class: 'buttons' }, look, run),
-      alert, status), phraseBlock());
+      alert, status), phraseBlock(), lookBlock());
   }
 
   async function replay(): Promise<void> {

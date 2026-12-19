@@ -1410,6 +1410,25 @@ function setFinaleTextAction_(body) {
   return { ok: true, version: bump_({ finaleText: text }) };
 }
 
+/** Образы троих людей финала (сервер v8, спека 14.11): для каждой роли — 1 или 2; другие роли и значения — ошибка. */
+const FINALE_LOOK_ROLES = ['organizer', 'sales', 'product'];
+function finaleLookOf_(look) {
+  if (!look || typeof look !== 'object' || Array.isArray(look)) return null;
+  const keys = Object.keys(look);
+  if (keys.length !== FINALE_LOOK_ROLES.length || !FINALE_LOOK_ROLES.every(function (r) { return look[r] === 1 || look[r] === 2; })) return null;
+  const out = {};
+  FINALE_LOOK_ROLES.forEach(function (r) { out[r] = look[r]; });
+  return out;
+}
+function setFinaleLookAction_(body) {
+  const look = finaleLookOf_(body.look);
+  if (!look) fail_();
+  return { ok: true, version: bump_({ finaleLook: JSON.stringify(look) }) };
+}
+function readFinaleLook_(settings) {
+  return finaleLookOf_(parseJson_(settings.finaleLook, null));
+}
+
 function clearFinaleAction_() {
   if (!readFinale_(readSettings_())) fail_();
   return { ok: true, version: bump_({ finale: '' }) };
@@ -1555,6 +1574,7 @@ const ACTIONS_ = {
   screenCommand: { who: 'admin', run: screenCommandAction_ },
   setFinale: { who: 'admin', run: setFinaleAction_ },
   setFinaleText: { who: 'admin', run: setFinaleTextAction_ },
+  setFinaleLook: { who: 'admin', run: setFinaleLookAction_ },
   clearFinale: { who: 'admin', run: clearFinaleAction_ },
   setScreenKey: { who: 'admin', run: setScreenKeyAction_ },
   setAbsence: { who: 'admin', run: setAbsenceAction_ },
@@ -1645,6 +1665,7 @@ function doGet(e) {
       grinch: readGrinch_(settings),
       finale: readFinale_(settings),
       finaleText: settings.finaleText ? String(settings.finaleText) : null,
+      finaleLook: readFinaleLook_(settings),
       toyOfDay: readToyOverrides_(settings),
       show: readShow_(settings),
       commands: readScreenCommands_(),

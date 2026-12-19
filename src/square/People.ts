@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { ActorPose } from './actors';
-import { CELL, FINALE_ROLES, LEAD_EXTRA_POSE, LEAD_POSE, PEOPLE_POSE, type FinaleRole, type Look } from './art';
+import { CELL, FINALE_ROLES, LEAD_EXTRA_POSE, LEAD_POSE, PEOPLE_POSE, type FinaleRole } from './art';
+import { DEFAULT_LOOK, type FinaleLook } from './finale/looks';
 import type { PersonId } from './finale/picture';
 import { DEPTH, type Pt } from './layout';
 import type { Token } from './Mascot';
@@ -9,9 +10,6 @@ import { hasFrame, peopleKey, TEX, TEXEL } from './textures';
 /** Рост людей финала — как у Круэллы у прилавка. */
 export const PEOPLE_SCALE = 0.7;
 const SCALE = PEOPLE_SCALE;
-/** Образ каждого из троих (спека 14.11): по умолчанию первый. */
-export type FinaleLook = Record<FinaleRole, Look>;
-export const DEFAULT_LOOK: FinaleLook = { organizer: 1, sales: 1, product: 1 };
 /** Кадр Круэллы без второго листа: бросок — «машет», говорит — «стоит», хлопает — «радуется», поклон — наклоном. */
 const LEAD_OF: Record<ActorPose, number> = {
   stand: LEAD_POSE.stand, wave: LEAD_POSE.wave, joy: LEAD_POSE.joy, bow: LEAD_POSE.stand, throw: LEAD_POSE.wave, talk: LEAD_POSE.stand, clap: LEAD_POSE.joy,

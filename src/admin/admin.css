@@ -912,3 +912,11 @@ button.danger {
 }
 .snow-weeks { margin-top: 18px; }
 .snow-weeks .snow-week { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 0; border-bottom: 1px solid #ffffff1a; }
+
+/* Образы людей финала (спека 14.11): у роли два наряда — картинка стоящего из листа 4×3 */
+.looks { display: flex; flex-wrap: wrap; gap: 12px; }
+.look-role { display: flex; gap: 10px; border: 1px solid #d8c9b0; border-radius: 10px; padding: 6px 10px 10px; }
+.look-role legend { font-weight: 700; padding: 0 4px; }
+.look-option { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+.look-pic { width: 72px; height: 96px; background-size: 400% 300%; background-position: 0 0; background-repeat: no-repeat; border-radius: 8px; background-color: #2b2f55; }
+.look-option input:checked + .look-pic { outline: 3px solid #c8963e; }

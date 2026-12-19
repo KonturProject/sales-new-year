@@ -1,4 +1,5 @@
 import type { GroupCode } from '@/engine/types';
+import { FINALE_ROLES, type FinaleRole, type Look } from './finale/looks';
 
 /** Все картинки площади. Собирает их `tools/pack.py`; код знает только эти пути. */
 export const ART = {
@@ -24,8 +25,7 @@ export const GRINCH_POSE = { sneak: [8, 9], sack: 10, sorry: 11, sackStand: 12, 
 export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 
 /** Финал (спека 14.8, 14.11): листы людей по фото — два образа на роль; дополнительные кадры Круэллы и маскотов. */
-export type FinaleRole = 'organizer' | 'sales' | 'product';
-export type Look = 1 | 2;
+export { FINALE_ROLES, type FinaleRole, type Look };
 export const FINALE_ART = {
   people: (role: FinaleRole, look: Look) => `assets/finale/people-${role}-${look}.webp`,
   leadExtra: 'assets/finale/lead-extra.webp',
@@ -34,7 +34,6 @@ export const FINALE_ART = {
     СР5: 'assets/finale/mascot-extra-sr5.webp', СР6: 'assets/finale/mascot-extra-sr6.webp', СР9: 'assets/finale/mascot-extra-sr9.webp',
   } satisfies Record<GroupCode, string>,
 } as const;
-export const FINALE_ROLES: readonly FinaleRole[] = ['organizer', 'sales', 'product'];
 /** Лист человека 4×3: стоит, машет, радуется, поклон; шаг ×4; замах снежком, говорит, хлопает, смеётся. */
 export const PEOPLE_POSE = { stand: 0, wave: 1, joy: 2, bow: 3, walk: [4, 5, 6, 7], throw: 8, talk: 9, clap: 10, laugh: 11 } as const;
 /** Второй лист Круэллы 4×2: поклон, замах, говорит, хлопает; шаг ×4. */

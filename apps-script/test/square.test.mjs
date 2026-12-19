@@ -607,3 +607,26 @@ describe('фраза финала (сервер v8)', () => {
     expect(b.get({ k: KEY }).finaleText).toBe('С Новым годом!');
   });
 });
+
+describe('образы людей финала (сервер v8, спека 14.11)', () => {
+  test('админ выбирает образ каждого из троих: в снимке, версия двигается', () => {
+    const { b } = setup();
+    expect(b.get().finaleLook).toBeNull();
+    const v0 = b.get().version;
+    expect(admin(b, 'setFinaleLook', { look: { organizer: 2, sales: 1, product: 2 } }).ok).toBe(true);
+    expect(b.get().finaleLook).toEqual({ organizer: 2, sales: 1, product: 2 });
+    expect(b.get().version).toBeGreaterThan(v0);
+    expect(b.get({ k: KEY }).finaleLook).toEqual({ organizer: 2, sales: 1, product: 2 });
+  });
+
+  test('только 1 или 2 для трёх ролей; не объект, чужая роль, нет роли, без PIN админа — нельзя', () => {
+    const { b, rg } = setup();
+    expect(admin(b, 'setFinaleLook', { look: { organizer: 1, sales: 2, product: 1 } }).ok).toBe(true);
+    for (const look of [{ organizer: 3, sales: 1, product: 1 }, { organizer: 1, sales: 1 }, { organizer: 1, sales: 1, product: 1, lead: 2 }, { organizer: '2', sales: 1, product: 1 }, 'organizer', [1, 2, 1], null]) {
+      expect(admin(b, 'setFinaleLook', { look })).toEqual(bad);
+    }
+    expect(b.post({ action: 'setFinaleLook', look: { organizer: 2, sales: 2, product: 2 } }).ok).toBe(false);
+    expect(rg('СР1', 'setFinaleLook', { look: { organizer: 2, sales: 2, product: 2 } }).ok).toBe(false);
+    expect(b.get().finaleLook).toEqual({ organizer: 1, sales: 2, product: 1 });
+  });
+});

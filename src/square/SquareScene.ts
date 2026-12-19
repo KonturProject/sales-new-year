@@ -29,6 +29,7 @@ import { openingScene, replayScene, saluteScene } from './scenes/commands';
 import { garlandOffScene, returnScene, snowballScene, stealScene } from './scenes/grinch';
 import { allGarlands, ceremonyScene, PICTURE_CAM } from './scenes/ceremony';
 import { finalePhrase } from './finale/phrase';
+import { lookOf } from './finale/looks';
 import { finalSpots } from './finale/picture';
 import { People } from './People';
 import { morningScene } from './scenes/morning';
@@ -250,6 +251,8 @@ export class SquareScene extends Phaser.Scene {
     let garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
     // после финала горят все гирлянды (без победителя недели — во всех цветах); последняя — с шага 4 церемонии
     if (finale) garlands = allGarlands(v.facts).filter((g) => !putting || this.kit.stage.lastGarland || g.tier !== v.facts.weeks.length);
+    // образы троих людей финала (спека 14.11) — из снимка, меняются на месте
+    this.kit.people.setLook(lookOf(v.snapshot.finaleLook));
     const staffName = new Map(v.snapshot.staff.map((e) => [e.id, e.name]));
     this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
     this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
