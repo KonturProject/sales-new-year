@@ -4,16 +4,16 @@
  * поклон — приседанием-наклоном, бросок — `reach`, говорит — «стоит», хлопает — «радуется».
  */
 import * as Phaser from 'phaser';
-import { GROUPS, type GroupCode } from '@/engine/types';
+import { GROUPS } from '@/engine/types';
 import { POSE } from './art';
-import { PEOPLE, type PersonId } from './finale/picture';
+import { PEOPLE, type ActorId, type PersonId } from './finale/picture';
 import { MASCOT_SCALE, type Pt } from './layout';
 import type { Mascot, Token } from './Mascot';
 import { PEOPLE_SCALE, type People } from './People';
 import { tween, wait, type SceneKit } from './scenes/kit';
 
 export type ActorPose = 'stand' | 'wave' | 'joy' | 'bow' | 'throw' | 'talk' | 'clap';
-export type ActorId = GroupCode | PersonId;
+export type { ActorId };
 
 export interface Actor {
   readonly id: ActorId;

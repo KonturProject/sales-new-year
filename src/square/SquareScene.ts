@@ -18,6 +18,7 @@ import { houseAt } from './houseHit';
 import { roomViewShown } from '@/room/view';
 import { toyOfDayState } from '@/engine/toyOfDay';
 import { Life } from './life';
+import { Party } from './Party';
 import { Showcase } from './Showcase';
 import { Mascot } from './Mascot';
 import { openingDue } from './opening';
@@ -89,6 +90,8 @@ export class SquareScene extends Phaser.Scene {
   private grinchShown: GrinchState | null = null;
   private scrollN = 0;
   private life!: Life;
+  /** праздник на площади после финала (спека 14.6); открыт для проверок */
+  party!: Party;
   private scrollTimer: Phaser.Time.TimerEvent | null = null;
   /** когда часовой показ поставлен в очередь (ISO сервера); экран включили посреди окна показа — этот час пропускаем */
   private lastShowAt: string | null = null;
@@ -135,6 +138,7 @@ export class SquareScene extends Phaser.Scene {
     };
     // после финала площадь стоит картиной: каток, гости и снежки не начинаются
     this.life = new Life(this.kit, () => !this.director.busy && this.prev !== null && !this.snapshot?.finale);
+    this.party = new Party(this.kit, () => { const s = finalSpots(); return { ...s.mascots, ...s.people }; }, () => !this.director.busy);
     this.time.addEvent({ delay: SCROLL_EVERY_MS, loop: true, callback: () => this.showScroll() });
     this.director = new Director((p) => this.play(p), () => this.settle());
     reloadLost(this, (keys) => {
@@ -161,7 +165,7 @@ export class SquareScene extends Phaser.Scene {
   /** Новый снимок, связь или тик часов: пересчитать вид и поставить сцены разницы в очередь. */
   /** Для проверок: сцен нет, каждый маскот дома или занят жизнью площади (каток, гости, снежки). */
   get settledForChecks(): boolean {
-    return !this.director.busy && Object.values(this.kit.mascots).every((m) => this.atRest(m) || this.life.holds(m));
+    return !this.director.busy && Object.values(this.kit.mascots).every((m) => this.atRest(m) || this.life.holds(m) || this.party.holds(m.group));
   }
 
   private refresh(): void {
@@ -262,16 +266,19 @@ export class SquareScene extends Phaser.Scene {
   /** Финальная картина без сцены (перезагрузка, после церемонии, до января): четверо, фраза, кадр. */
   private picture(v: View): void {
     const { people, lead, ceremony } = this.kit;
-    people.placeAll(finalSpots().people);
+    // люди на местах один раз: дальше они ходят в празднике, каждый тик их не возвращаем
+    if (!people.visible) people.placeAll(finalSpots().people);
     lead.hide(true);
     ceremony.phrase(finalePhrase(v.snapshot.finaleText));
     ceremony.act('picture');
     if (!this.director.busy) this.rig.look(PICTURE_CAM.x, PICTURE_CAM.y, PICTURE_CAM.zoom, 2);
+    this.party.start();
   }
 
   /** Финал отменили: картина уходит, Круэлла снова у прилавка. */
   private unpicture(): void {
     const { people, lead, ceremony } = this.kit;
+    this.party.stop();
     if (!people.visible && !document.body.dataset.finaleAct) return;
     people.hideAll();
     lead.hide(false);
@@ -317,7 +324,7 @@ export class SquareScene extends Phaser.Scene {
     // страховка: очередь пуста, а кто-то не на месте (его сцену прервали) — идёт туда сам: домой, после финала — в полукруг
     for (const m of Object.values(this.kit.mascots)) {
       // за делом жизни площади (каток, гости, снежки) — не гоним: дело само вернёт его домой
-      if (this.atRest(m) || this.life?.holds(m)) continue;
+      if (this.atRest(m) || this.life?.holds(m) || this.party?.holds(m.group)) continue;
       const to = this.restOf(m);
       const face = () => { if (v.snapshot.finale) m.face(to.x < TREE.cx * K ? 1 : -1); };
       const t = m.own();

@@ -664,14 +664,45 @@ try {
     check((await acts(page)).join(',') === 'picture', `после перезагрузки шаги: ${(await acts(page)).join(',')}`);
     let p = await pictureOk(page);
     check(p.people && p.phrase && p.rest, `картина: ${JSON.stringify(p)}`);
-    const spots = () => page.evaluate(() => Object.values(window.__square.kit.mascots).map((m) => `${Math.round(m.x)},${Math.round(m.y)}`).join(' '));
-    const before = await spots();
     await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, serverNow: '2026-12-31T10:00:00+03:00' }); });
     await page.waitForTimeout(15_000);
     p = await pictureOk(page);
-    check(p.act === 'picture' && p.people && p.phrase && p.rest, `после смены дня: ${JSON.stringify(p)}`);
-    check(await spots() === before, 'после смены дня маскоты ушли с мест (каток, гости, домой)');
+    check(p.act === 'picture' && p.people && p.phrase, `после смены дня: ${JSON.stringify(p)}`);
+    // праздник идёт: маскоты на площади праздника, не дома и не на катке
+    const away = await page.evaluate(() => Object.values(window.__square.kit.mascots).filter((m) => m.atHome || !window.__square.party.inArea({ x: m.x, y: m.y })).map((m) => m.group));
+    check(away.length === 0, `после смены дня маскоты ушли с площади праздника (каток, гости, домой): ${away.join(', ')}`);
     check(await page.evaluate(() => document.querySelector('.state')?.hidden !== false), 'поверх картины надпись состояния');
+  });
+
+  await scenario('праздник после финала (спека 14.6): разговоры, снежки, догонялки; все на площади; фраза видна; без поклона после перезагрузки', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await recordActs(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
+    // 120 с игрового времени: где каждый из десяти, облачка, снежки
+    const r = await page.evaluate(async () => {
+      const sq = window.__square;
+      const bad = new Set();
+      let bubbles = 0;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 15_000) {
+        for (const m of Object.values(sq.kit.mascots)) if (!sq.party.inArea({ x: m.x, y: m.y })) bad.add(m.group);
+        for (const id of ['organizer', 'lead', 'sales', 'product']) if (!sq.party.inArea(sq.kit.people.at(id))) bad.add(id);
+        bubbles = Math.max(bubbles, sq.children.list.filter((o) => o.type === 'Text' && o.style?.backgroundColor === '#fff6e2').length);
+        await new Promise((ok) => requestAnimationFrame(ok));
+      }
+      return { bad: [...bad], stats: { ...sq.party.stats }, bubbles, objects: sq.children.list.length };
+    });
+    check(r.stats.talk >= 1 && r.stats.snowballs >= 1 && r.stats.chase >= 1, `за 2 мин: ${JSON.stringify(r.stats)}`);
+    check(r.bubbles >= 1, 'ни одного облачка благодарности');
+    check(r.bad.length === 0, `ушли с площади праздника: ${r.bad.join(', ')}`);
+    check((await acts(page)).join(',') === 'picture', `после перезагрузки шаги: ${(await acts(page)).join(',')}`);
+    const p = await pictureOk(page);
+    check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: ${JSON.stringify(p)}`);
+    // ещё 2 мин: объектов на сцене не прибавилось (облачка и снежки убираются)
+    await page.waitForTimeout(15_000);
+    const later = await page.evaluate(() => window.__square.children.list.length);
+    check(later <= r.objects + 12, `объектов на сцене: было ${r.objects}, стало ${later}`);
   });
 
   await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до трёх строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {

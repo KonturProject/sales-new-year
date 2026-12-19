@@ -9,6 +9,8 @@ import { P, type Pt } from '../layout';
 export type PersonId = 'organizer' | 'lead' | 'sales' | 'product';
 /** Порядок в ряду слева направо (решение Claude 17.12, владелец может переставить). */
 export const PEOPLE: readonly PersonId[] = ['organizer', 'lead', 'sales', 'product'];
+/** Актёр финала: маскот группы или человек. */
+export type ActorId = GroupCode | PersonId;
 
 /** Ряд людей — кадр макета: по центру ёлки, перед заборчиком. */
 const ROW = { y: 760, xs: [671, 781, 891, 1001] } as const;
