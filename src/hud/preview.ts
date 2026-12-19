@@ -4,7 +4,7 @@
  */
 const el = (tag: string, cls: string, text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
 
-/** Полоса сверху: «Предпросмотр финала — экраны ТВ его не видят» и кнопки. */
+/** Полоса сверху: «Репетиция финала — экраны ТВ её не видят» и кнопки. */
 export function previewBar(root: HTMLElement, o: { replay: () => void; fullscreen: () => void }): HTMLElement {
   const bar = el('div', 'preview-bar');
   bar.dataset.previewBar = '';
@@ -14,7 +14,7 @@ export function previewBar(root: HTMLElement, o: { replay: () => void; fullscree
   const full = el('button', 'preview-btn', 'Во весь экран') as HTMLButtonElement;
   full.type = 'button';
   full.addEventListener('click', o.fullscreen);
-  bar.append(el('span', 'preview-title', 'Предпросмотр финала — экраны ТВ его не видят'), replay, full);
+  bar.append(el('span', 'preview-title', 'Репетиция финала — экраны ТВ её не видят'), replay, full);
   root.append(bar);
   return bar;
 }
@@ -23,7 +23,7 @@ export function previewBar(root: HTMLElement, o: { replay: () => void; fullscree
 export function previewMissing(root: HTMLElement): HTMLElement {
   const box = el('div', 'state');
   box.dataset.previewMissing = '';
-  box.append(el('div', 'state-title', 'Откройте предпросмотр из админки'), el('div', 'state-sub', 'вкладка «Финал», кнопка «Посмотреть финал»'));
+  box.append(el('div', 'state-title', 'Откройте предпросмотр из админки'), el('div', 'state-sub', 'вкладка «Финал», кнопка «Репетиция финала»'));
   root.append(box);
   return box;
 }

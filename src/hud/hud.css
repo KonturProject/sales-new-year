@@ -140,7 +140,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .room-overlay.viewing { pointer-events: auto; cursor: pointer; }
 .room-hint { justify-self: center; font: 700 clamp(12px, .9vw, 17px) 'Nunito Variable', Nunito, sans-serif; color: #e9c27a; opacity: .85; }
 
-/* Окно предпросмотра финала (админка → «Посмотреть финал»): полоса с кнопками, не мешает картине */
+/* Окно репетиции финала (админка → «Репетиция финала»): полоса с кнопками, не мешает картине */
 .preview-bar {
   position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; align-items: center;
   padding: 6px 10px 6px 16px; border-radius: 12px; background: #2a1a10e6; border: 1px solid var(--gold);

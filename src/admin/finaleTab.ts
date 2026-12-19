@@ -10,7 +10,7 @@ import { PREVIEW_KEY, type PreviewData } from '@/square/finale/preview';
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
 /**
- * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза, образы троих людей, «Посмотреть финал» (церемония в
+ * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза, образы троих людей, «Репетиция финала» (церемония в
  * отдельном окне, ТВ не видят), провести (перечитать и спросить дважды) и отменить.
  */
 export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
@@ -48,7 +48,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
   }
   checkPhrase();
 
-  // образы троих (спека 14.11): по два наряда, выбор в полях; «Посмотреть финал» берёт выбор из полей, даже несохранённый
+  // образы троих (спека 14.11): по два наряда, выбор в полях; «Репетиция финала» берёт выбор из полей, даже несохранённый
   let look: FinaleLook = lookOf(snap.finaleLook);
   const lookAlert = h('p', { role: 'alert', 'data-alert': 'finale-look' });
   const lookStatus = h('p', { role: 'status', 'data-status': 'finale-look' });
@@ -75,7 +75,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
   }
   const lookBlock = () => h('section', { class: 'panel' },
     h('h2', {}, 'Образы людей в финале'),
-    h('p', { class: 'muted' }, 'Для каждого — один из двух новогодних нарядов. «Посмотреть финал» показывает выбранные, даже несохранённые.'),
+    h('p', { class: 'muted' }, 'Для каждого — один из двух новогодних нарядов. «Репетиция финала» показывает выбранные, даже несохранённые.'),
     h('div', { class: 'looks' }, ...lookChoices),
     h('div', { class: 'buttons' }, lookSave),
     lookAlert, lookStatus);
@@ -107,7 +107,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
         h('h2', {}, `Финал проведён: по ${short(cutoff)}, ${short(at)} в ${hhmm(at)}`),
         preview,
         h('div', { class: 'buttons' },
-          h('button', { type: 'button', 'data-finale-preview-open': true, onclick: () => openPreview(cutoff) }, 'Посмотреть финал'),
+          h('button', { type: 'button', 'data-finale-preview-open': true, title: 'Вся церемония и праздник в отдельном окне; экраны ТВ её не видят', onclick: () => openPreview(cutoff) }, 'Репетиция финала'),
           h('button', { type: 'button', 'data-finale-replay': true, onclick: () => void replay() }, 'Повторить церемонию на экранах'),
           h('button', { type: 'button', class: 'danger', 'data-finale-clear': true, onclick: () => void clear() }, 'Отменить финал…')),
         alert, status), phraseBlock(), lookBlock());
@@ -123,7 +123,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
       run.disabled = error !== null;
       look.disabled = error !== null;
     };
-    const look = h('button', { type: 'button', 'data-finale-preview-open': true, title: 'Церемония в отдельном окне на сегодняшних данных; экраны ТВ её не видят', onclick: () => openPreview(date.value) }, 'Посмотреть финал');
+    const look = h('button', { type: 'button', 'data-finale-preview-open': true, title: 'Вся церемония и праздник в отдельном окне на сегодняшних данных; экраны ТВ её не видят', onclick: () => openPreview(date.value) }, 'Репетиция финала');
     const run = h('button', {
       type: 'button',
       class: 'primary',

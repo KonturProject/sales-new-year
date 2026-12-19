@@ -544,7 +544,7 @@ try {
     check((await snapshotOf(mock)).finaleText === 'Спасибо за год!\nДо встречи!', 'длинная фраза ушла на сервер');
   });
 
-  await scenario('финал: «Посмотреть финал» — окно площади с черновиком фразы (несохранённым)', async ({ page, check, url, mock }) => {
+  await scenario('финал: «Репетиция финала» — окно площади с черновиком фразы (несохранённым)', async ({ page, check, url, mock }) => {
     await login(page, url);
     await openTab(page, 'finale');
     await page.fill('[data-finale-text]', 'Черновик, не сохранён');
