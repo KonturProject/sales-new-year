@@ -34,6 +34,8 @@ export const FINALE_ART = {
     СР5: 'assets/finale/mascot-extra-sr5.webp', СР6: 'assets/finale/mascot-extra-sr6.webp', СР9: 'assets/finale/mascot-extra-sr9.webp',
   } satisfies Record<GroupCode, string>,
 } as const;
+/** Листы финала хранятся в половину клетки (144×192) и рисуются ×2: видеопамять финала 7 МБ вместо 29. */
+export const FINALE_K = 2;
 /** Лист человека 4×3: стоит, машет, радуется, поклон; шаг ×4; замах снежком, говорит, хлопает, смеётся. */
 export const PEOPLE_POSE = { stand: 0, wave: 1, joy: 2, bow: 3, walk: [4, 5, 6, 7], throw: 8, talk: 9, clap: 10, laugh: 11 } as const;
 /** Второй лист Круэллы 4×2: поклон, замах, говорит, хлопает; шаг ×4. */

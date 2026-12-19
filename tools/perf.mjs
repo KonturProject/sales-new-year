@@ -13,8 +13,12 @@ const browserPath = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Ap
   .find((p) => p && existsSync(p));
 if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте CHROME_PATH');
 const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
+/** Финал (спека 11, 14.9): звезда с салютом и праздник — частота при процессоре ×4, текстуры, праздник FINALE_SOAK_MIN минут. */
+const FINALE_SOAK_MIN = Number(process.env.FINALE_SOAK_MIN ?? 3);
 /** Частота ровная: 60 (в ?quality=low — 30), в сцене при процессоре ×4 и ×6 — не ниже 25. */
 const BUDGET = { sceneFps: 25, steadyFps: 60, lowFps: 30, textureMB: 64, growth: 0.05 };
+/** Финал (два дня до января): к площади добавляются листы людей, Круэллы и маскотов — в обычном режиме до 72 МБ, в лёгком — в общих 64. */
+const FINALE_TEXTURE_MB = { normal: 72, low: 64 };
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
 const failures = [];
@@ -88,6 +92,71 @@ try {
       check(hidden <= 2, `вкладка в фоне рисует ${hidden.toFixed(1)} к/с`);
     }
     check(errors.length === 0, `ошибки страницы: ${errors.join(' | ')}`);
+    await page.close();
+  }
+
+  // ── финал: звезда и салют pixelfx, праздник; лёгкий режим тоже ──
+  for (const quality of ['', '&quality=low']) {
+    const label = quality ? 'quality=low' : 'обычное';
+    const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const cdp = await page.context().newCDPSession(page);
+    // церемония на ×2 (быстрее дойти до звезды); шаг звезды — салют pixelfx и сияние за ёлкой — при процессоре ×4
+    await page.goto(`${base}?demo=late&speed=2${quality}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
+    await settled(page);
+    await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finale: { cutoff: s.paymentsImportedThrough ?? '2026-12-23', at: s.serverNow } }); });
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'star', null, { timeout: 200_000, polling: 250 });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.waitForFunction(() => window.__square.kit.sky.active, null, { timeout: 30_000 }).catch(() => {});
+    const star = await steps(page, 4000);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    console.log(`финал, ${label}: звезда и салют при процессоре ×4 — ${star.toFixed(1)} к/с`);
+    check(star >= BUDGET.sceneFps, `финал, ${label}: звезда и салют ${star.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
+    // праздник после финала (сразу после перезагрузки), процессор ×4
+    await page.goto(`${base}?demo=finale${quality}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture' && window.__square.party.active, null, { timeout: 30_000 });
+    await page.waitForTimeout(3000);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.waitForTimeout(1500);
+    const party = await steps(page, 5000);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    console.log(`финал, ${label}: праздник при процессоре ×4 — ${party.toFixed(1)} к/с`);
+    check(party >= BUDGET.sceneFps, `финал, ${label}: праздник ${party.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
+    {
+      const mb = await page.evaluate(() => Object.values(window.__square.textures.list).reduce((s, t) => s + t.source.reduce((a, src) => a + src.width * src.height * 4, 0), 0) / 1048576);
+      const cap = quality ? FINALE_TEXTURE_MB.low : FINALE_TEXTURE_MB.normal;
+      console.log(`финал, ${label}: текстуры с листами финала ${mb.toFixed(2)} МБ`);
+      check(mb <= cap, `финал, ${label}: текстуры ${mb.toFixed(2)} МБ (> ${cap})`);
+    }
+    if (!quality && FINALE_SOAK_MIN > 0) {
+      // праздник часами: постоянные объекты, узлы DOM и твины не копятся (следы, пыль, искры, облачка, снежки — мимолётные)
+      const count = () => page.evaluate(async () => {
+        const passing = new Set(['print', 'smoke', 'spark', 'flake']);
+        const objects = () => window.__square.children.list.filter((o) => !passing.has(o.texture?.key) && o.type !== 'Arc' && !(o.type === 'Text' && o.style?.backgroundColor === '#fff6e2') && !(o.type === 'Triangle' && o.fillColor === 0xfff6e2)).length;
+        // твины мимолётных (угасание следов 14 с, пыль) — по числу шагов, не утечка
+        const tweens = () => window.__square.tweens.getTweens().filter((tw) => !passing.has(tw.targets?.[0]?.texture?.key)).length;
+        const at = () => ({ objects: objects(), dom: document.getElementsByTagName('*').length, tweens: tweens() });
+        let min = at();
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => setTimeout(r, 500));
+          const c = at();
+          min = { objects: Math.min(min.objects, c.objects), dom: Math.min(min.dom, c.dom), tweens: Math.min(min.tweens, c.tweens) };
+        }
+        return min;
+      });
+      // праздник разгоняется (после перезагрузки сценок ещё нет) — начало замера после разгона
+      await page.waitForTimeout(20_000);
+      const start = await count();
+      await page.waitForTimeout(FINALE_SOAK_MIN * 60_000);
+      const fin = await count();
+      console.log(`праздник ${FINALE_SOAK_MIN} мин: объекты ${start.objects} → ${fin.objects}, узлы DOM ${start.dom} → ${fin.dom}, твины ${start.tweens} → ${fin.tweens}`);
+      check(fin.objects <= start.objects * (1 + BUDGET.growth), `праздник: объекты сцены растут: ${start.objects} → ${fin.objects}`);
+      check(fin.dom <= start.dom * (1 + BUDGET.growth), `праздник: узлы DOM растут: ${start.dom} → ${fin.dom}`);
+      check(fin.tweens <= start.tweens + 40, `праздник: твины копятся: ${start.tweens} → ${fin.tweens}`);
+    }
+    check(errors.length === 0, `финал, ${label}: ошибки страницы: ${errors.join(' | ')}`);
     await page.close();
   }
 

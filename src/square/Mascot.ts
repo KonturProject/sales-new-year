@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import type { GroupCode } from '@/engine/types';
-import { CELL, POSE } from './art';
+import { CELL, FINALE_K, POSE } from './art';
 import { DEPTH, GROUP_STYLE, MASCOT_SCALE, P, type Pt } from './layout';
 import { hasFrame, mascotExtraKey, mascotKey, TEXEL } from './textures';
 
@@ -51,6 +51,8 @@ export class Mascot {
   own(): Token {
     this.scene.tweens.killTweensOf(this);
     this.scene.tweens.killTweensOf(this.sprite);
+    // с кадра финала (лист в половину клетки) — обратно на лист маскота
+    if (this.ready && this.sprite.texture.key !== mascotKey(this.group)) this.sprite.setTexture(mascotKey(this.group), POSE.stand);
     this.sprite.setScale(MASCOT_SCALE).setRotation(0);
     this.token = { id: this.token.id + 1 };
     return this.token;
@@ -68,7 +70,7 @@ export class Mascot {
   pose(frame: number): void {
     if (!this.ready) return;
     // после кадра финала (свой ряд) — обратно на лист маскота
-    if (this.sprite.texture.key !== mascotKey(this.group)) this.sprite.setTexture(mascotKey(this.group), frame);
+    if (this.sprite.texture.key !== mascotKey(this.group)) this.sprite.setTexture(mascotKey(this.group), frame).setScale(MASCOT_SCALE);
     else this.sprite.setFrame(frame);
   }
 
@@ -76,7 +78,8 @@ export class Mascot {
   poseFinale(frame: number): boolean {
     const key = mascotExtraKey(this.group);
     if (!this.ready || !hasFrame(this.scene, key, frame)) return false;
-    this.sprite.setTexture(key, frame);
+    // ряд финала — в половину клетки: рисуется ×FINALE_K
+    this.sprite.setTexture(key, frame).setScale(MASCOT_SCALE * FINALE_K);
     return true;
   }
   face(dir: number): void { this.sprite.setFlipX(dir < 0); }
@@ -124,6 +127,8 @@ export class Mascot {
   /** Подпрыгнуть от радости (высота в мире). */
   async hop(height: number, t: Token, times = 1): Promise<void> {
     const s = MASCOT_SCALE;
+    // прыжок — с листа маскота (масштаб приседа считается от него)
+    if (this.ready && this.sprite.texture.key !== mascotKey(this.group)) this.pose(POSE.joy);
     for (let i = 0; i < times && this.owns(t); i++) {
       // присел — плавно вверх — мягкое приземление с пружинкой (без рывков)
       await tween(this.scene, { targets: this.sprite, scaleY: s * 0.92, scaleX: s * 1.04, duration: 140, ease: 'Sine.out' });

@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import type { ActorPose } from './actors';
-import { CELL, FINALE_ROLES, LEAD_EXTRA_POSE, LEAD_POSE, PEOPLE_POSE, type FinaleRole } from './art';
+import { CELL, FINALE_K, FINALE_ROLES, LEAD_EXTRA_POSE, LEAD_POSE, PEOPLE_POSE, type FinaleRole } from './art';
 import { DEFAULT_LOOK, type FinaleLook } from './finale/looks';
 import type { PersonId } from './finale/picture';
 import { DEPTH, type Pt } from './layout';
@@ -23,6 +23,9 @@ const STUB_COLOR: Record<FinaleRole, [string, string]> = {
   product: ['#2f7a5a', '#f2c94c'],
 };
 const stubKey = (id: PersonId) => `people-stub-${id}`;
+/** Листы финала (люди по фото, второй лист Круэллы) — в половину клетки: рисуются ×FINALE_K. */
+const half = (key: string) => key === TEX.leadExtra || (key.startsWith('people-') && !key.startsWith('people-stub-'));
+const scaleOf = (key: string) => SCALE * (half(key) ? FINALE_K : 1);
 
 function drawStub(scene: Phaser.Scene, id: FinaleRole): void {
   const key = stubKey(id);
@@ -102,9 +105,12 @@ export class People {
   }
 
   private setFrame(f: Fig, [key, frame]: [string, number | undefined]): void {
-    if (f.sprite.texture.key !== key) f.sprite.setTexture(key, frame);
+    if (f.sprite.texture.key !== key) f.sprite.setTexture(key, frame).setScale(scaleOf(key));
     else if (frame !== undefined) f.sprite.setFrame(frame);
   }
+
+  /** Масштаб фигуры при её нынешнем листе (для наклона-поклона). */
+  baseScale(id: PersonId): number { return scaleOf(this.fig(id).sprite.texture.key); }
 
   /**
    * Образы троих (спека 14.11): наряд меняется на месте, в той же позе, — как только лист образа загружен (листы финала
@@ -118,7 +124,7 @@ export class People {
       if (!sheet || f.sprite.texture.key === sheet) continue;
       // с листа другого образа — тот же кадр; с заглушки — «стоит»
       const fromSheet = f.sprite.texture.key.startsWith('people-') && !f.sprite.texture.key.startsWith('people-stub-');
-      f.sprite.setTexture(sheet, fromSheet ? Number(f.sprite.frame.name) : PEOPLE_POSE.stand);
+      f.sprite.setTexture(sheet, fromSheet ? Number(f.sprite.frame.name) : PEOPLE_POSE.stand).setScale(scaleOf(sheet));
     }
   }
 
@@ -143,7 +149,7 @@ export class People {
     const f = this.fig(id);
     this.scene.tweens.killTweensOf(f);
     this.scene.tweens.killTweensOf(f.sprite);
-    f.sprite.setScale(SCALE).setAngle(0);
+    f.sprite.setScale(scaleOf(f.sprite.texture.key)).setAngle(0);
     f.lift = 0;
     this.place(f, { x: f.x, y: f.y });
     f.token = { id: f.token.id + 1 };
@@ -158,7 +164,7 @@ export class People {
     const f = this.fig(id);
     this.own(id);
     this.place(f, p);
-    f.sprite.setVisible(true).setFlipX(false).setAngle(0).setScale(SCALE);
+    f.sprite.setVisible(true).setFlipX(false).setAngle(0).setScale(scaleOf(f.sprite.texture.key));
     f.shadow.setVisible(true);
     this.pose(id, 'stand');
   }

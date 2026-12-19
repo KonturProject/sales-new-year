@@ -9,7 +9,7 @@ import { MASCOT_EXTRA_POSE, POSE } from './art';
 import { PEOPLE, type ActorId, type PersonId } from './finale/picture';
 import { MASCOT_SCALE, type Pt } from './layout';
 import type { Mascot, Token } from './Mascot';
-import { PEOPLE_SCALE, type People } from './People';
+import type { People } from './People';
 import { tween, wait, type SceneKit } from './scenes/kit';
 
 export type ActorPose = 'stand' | 'wave' | 'joy' | 'bow' | 'throw' | 'talk' | 'clap';
@@ -90,7 +90,7 @@ class PersonActor implements Actor {
       if (this.owns(t)) this.people.pose(this.id, 'stand');
       return;
     }
-    await dip(sprite.scene, sprite, PEOPLE_SCALE, () => this.owns(t));
+    await dip(sprite.scene, sprite, this.people.baseScale(this.id), () => this.owns(t));
   }
   idle(): void { this.people.pose(this.id, 'stand'); this.people.face(this.id, 1); }
   head(): Pt { const p = this.people.at(this.id); return { x: p.x, y: p.y - HEAD }; }

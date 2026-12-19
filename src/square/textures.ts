@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
-import { ART, CELL, FINALE_ART, FINALE_ROLES, type FinaleRole, type Look } from './art';
+import { ART, CELL, FINALE_ART, FINALE_K, FINALE_ROLES, type FinaleRole, type Look } from './art';
 import type { FinaleLook } from './finale/looks';
 
 /** Ключи картинок сцены. Лист маскота группы — `mascot-СР1` и т. д. */
@@ -10,7 +10,7 @@ export const mascotKey = (g: string) => `mascot-${g}`;
 export const peopleKey = (role: FinaleRole, look: Look) => `people-${role}-${look}`;
 export const mascotExtraKey = (g: string) => `mascot-extra-${g}`;
 
-type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas'; data?: string };
+type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas' | 'half'; data?: string };
 
 /** Лёгкий режим: площадь из половинной картинки (6 МБ видеопамяти вместо 25). Задаётся до `loadArt`. */
 let halfPlaza = false;
@@ -27,9 +27,9 @@ const files = (): File[] => [
 
 /** Листы финала: люди — в выбранных образах, второй лист Круэллы, ряды маскотов. */
 const finaleFiles = (look: FinaleLook): File[] => [
-  ...FINALE_ROLES.map((r): File => ({ key: peopleKey(r, look[r]), url: FINALE_ART.people(r, look[r]), kind: 'sheet' })),
-  { key: TEX.leadExtra, url: FINALE_ART.leadExtra, kind: 'sheet' },
-  ...GROUPS.map((g): File => ({ key: mascotExtraKey(g), url: FINALE_ART.mascotExtra[g], kind: 'sheet' })),
+  ...FINALE_ROLES.map((r): File => ({ key: peopleKey(r, look[r]), url: FINALE_ART.people(r, look[r]), kind: 'half' })),
+  { key: TEX.leadExtra, url: FINALE_ART.leadExtra, kind: 'half' },
+  ...GROUPS.map((g): File => ({ key: mascotExtraKey(g), url: FINALE_ART.mascotExtra[g], kind: 'half' })),
 ];
 const finalePending = new Set<string>();
 
@@ -55,6 +55,8 @@ export const LOST = { missing: new Set<string>(), recovered: new Set<string>() }
 function queue(load: Phaser.Loader.LoaderPlugin, f: File, suffix = ''): void {
   if (f.kind === 'image') load.image(f.key, f.url + suffix);
   else if (f.kind === 'sheet') load.spritesheet(f.key, f.url + suffix, { frameWidth: CELL.w, frameHeight: CELL.h });
+  // листы финала — в половину клетки (рисуются ×FINALE_K)
+  else if (f.kind === 'half') load.spritesheet(f.key, f.url + suffix, { frameWidth: CELL.w / FINALE_K, frameHeight: CELL.h / FINALE_K });
   else load.atlas(f.key, f.url + suffix, f.data! + suffix);
 }
 

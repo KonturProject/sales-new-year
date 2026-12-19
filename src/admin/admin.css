@@ -920,3 +920,6 @@ button.danger {
 .look-option { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
 .look-pic { width: 72px; height: 96px; background-size: 400% 300%; background-position: 0 0; background-repeat: no-repeat; border-radius: 8px; background-color: #2b2f55; }
 .look-option input:checked + .look-pic { outline: 3px solid #c8963e; }
+
+/* поле фразы финала (cols=60) на телефоне не шире панели */
+[data-finale-text] { max-width: 100%; box-sizing: border-box; }
