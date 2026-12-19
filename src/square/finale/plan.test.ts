@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { FinaleResult, NominationId } from '@/engine/finale';
 import { GROUPS, type GroupCode } from '@/engine/types';
-import { BEST_ORDER, bestLine, branchLine, ceremonyPlan, NOMINATION_NOTE } from './plan';
+import { BEST_ORDER, bestLine, branchLine, ceremonyPlan, GRINCH_LINE, NOMINATION_NOTE, starLines } from './plan';
 
 const NAMES: Record<string, string> = { e1: 'Иванова А.', e2: 'Петров Б.', e3: 'Сидорова В.', e5: 'Кузнецов Г.', e6: 'Орлова Д.', e9: 'Белов Е.', e22: 'Зайцева Ж.' };
 const names = (id: string) => NAMES[id] ?? id;
@@ -88,5 +88,17 @@ describe('строки церемонии', () => {
     expect(bestLine('СР1', ['Иванова А.'], 23)).toBe('СР1 · Лев — лучший результат группы: Иванова А., 23 оплаты');
     expect(bestLine('СР5', ['Кузнецов Г.', 'Орлова Д.'], 11)).toBe('СР5 · Йода — лучший результат группы: Кузнецов Г. и Орлова Д., по 11 оплат');
     expect(bestLine('СР9', ['Белов Е.', 'Иванова А.', 'Петров Б.'], 1)).toBe('СР9 · Смурфетта — лучший результат группы: Белов Е., Иванова А. и Петров Б., по 1 оплате');
+  });
+
+  test('звезда: кто надевает и почему (процент победителя), ничья, нет победителя; общая победа — всегда', () => {
+    const percents = { СР1: 98.14, СР2: 50, СР3: 104.29, СР5: 98.14, СР6: 70, СР9: 60 } as Record<GroupCode, number>;
+    const common = 'Звезда горит на нашей ёлке — это общая победа. Спасибо всем, кто старался весь декабрь!';
+    expect(starLines(['СР3'], percents)).toEqual({ who: 'Звезду надевает СР3 · Гринч — лучший процент плана: 104,2\u00a0%', common });
+    expect(starLines(['СР1', 'СР5'], percents)).toEqual({ who: 'Звезду надевают СР1 · Лев и СР5 · Йода — по\u00a098,1\u00a0% плана', common });
+    expect(starLines([], percents)).toEqual({ who: null, common });
+  });
+
+  test('Гринч без грусти: строки праздника', () => {
+    expect(GRINCH_LINE).toEqual({ returned: 'Гринч вернул игрушки — праздник!', gift: 'Гринч дарит площади праздник!' });
   });
 });

@@ -574,15 +574,16 @@ try {
    * целиком в окне (`seen`), какие показаны (`.on`), но за краем окна (`outside`).
    */
   const recordActs = (page) => page.evaluate(() => {
-    const r = { acts: [], seen: {}, outside: [] };
+    const r = { acts: [], seen: {}, outside: [], texts: new Set(), grinch: new Set() };
     window.__acts = r;
     const tick = () => {
       const a = document.body.dataset.finaleAct ?? '';
       if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, performance.now()]);
+      if (a === 'grinch') r.grinch.add(String(window.__square.kit.mascots['СР3'].sprite.frame.name));
       for (const e of document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on, .fin-credits.on')) {
         const b = e.getBoundingClientRect();
         const cls = e.classList[0];
-        if (b.height > 0 && b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth) r.seen[cls] = true;
+        if (b.height > 0 && b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth) { r.seen[cls] = true; r.texts.add(`${a}|${e.textContent}`); }
         else if (!r.outside.includes(`${cls}@${a}`)) r.outside.push(`${cls}@${a}`);
       }
       requestAnimationFrame(tick);
@@ -614,6 +615,12 @@ try {
     const hud = await page.evaluate(() => ({ seen: Object.keys(window.__acts.seen).sort().join(','), outside: window.__acts.outside }));
     for (const cls of ['fin-title', 'fin-panel', 'fin-plate', 'fin-diploma', 'fin-phrase']) check(hud.seen.includes(cls), `надпись ${cls} ни разу не видна в окне`);
     check(hud.outside.length === 0, `надписи за краем окна: ${hud.outside.join(', ')}`);
+    // звезда (спека 14.4): кто надевает и почему, потом — общая победа; Гринч без грусти (14.3)
+    const texts = await page.evaluate(() => [...window.__acts.texts]);
+    check(texts.some((t) => t.startsWith('star|Звезду надева') && t.includes('плана')), 'на шаге звезды нет плашки «Звезду надевает … процент плана»');
+    check(texts.some((t) => t.startsWith('star|') && t.includes('общая победа')), 'на шаге звезды нет плашки «общая победа»');
+    const grinch = await page.evaluate(() => [...window.__acts.grinch]);
+    check(grinch.length > 0 && !grinch.includes('11'), `Гринч грустит (кадр sorry = 11) или не записан: ${grinch.join(',')}`);
     await page.waitForTimeout(1500);
     const p = await pictureOk(page);
     check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: люди ${p.people}, фраза ${p.phrase}`);
@@ -691,8 +698,9 @@ try {
       window.__push({ ...s, version: s.version + 1, commands: [...s.commands, { id: 9100, at: s.serverNow, kind: 'finale', group: null }] });
     });
     await page.waitForFunction(() => window.__acts.acts.length > 2 && document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
-    // запись начинается после команды: повтор стартует сразу, «picture» до него не попадает
-    check((await acts(page)).join(',') === ORDER, `повтор: ${(await acts(page)).join(',')}`);
+    // запись и команда — два вызова: кадр между ними успевает записать «picture» до команды — это не шаг повтора
+    const replay = (await acts(page)).join(',').replace(/^picture,/, '');
+    check(replay === ORDER, `повтор: ${replay}`);
   });
 
   await scenario('предпросмотр финала: прямая ссылка без админки — надпись, ни одного запроса к серверу', { width: 1280, height: 720 }, async ({ page, check }) => {

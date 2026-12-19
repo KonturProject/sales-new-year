@@ -7,7 +7,7 @@ import { GRINCH_POSE, POSE } from '../art';
 import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
 import { finalSpots, PEOPLE, type PersonId } from '../finale/picture';
-import { bestLine, branchLine, ceremonyPlan, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
+import { bestLine, branchLine, ceremonyPlan, GRINCH_LINE, starLines, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
 import { salvoPlan } from '../finale/salute';
 import { DEPTH, GROUP_STYLE, H, K, P, pts, SHOP, TO_HOME, TREE, W, type Pt } from '../layout';
 import type { Mascot } from '../Mascot';
@@ -117,16 +117,21 @@ const grinch: ActFn = async (kit, plan, _act, { spots }) => {
   if (shown.stolen.length || shown.garlandOff !== null) {
     kit.showGrinch({ ...shown, stolen: [], garlandOff: null, pranks: 0 });
     weather.puff(top.x, top.y + 260, 24, 260, 160, 'spark', [0.3, 0.8]);
-    say(scene, top.x, top.y + 40, 'Гринч всё вернул — мир!', 2800);
+    say(scene, top.x, top.y + 40, GRINCH_LINE.returned, 2800);
   } else {
     sky.confetti(stand.x / W, (stand.y - 120) / H);
-    say(scene, top.x, top.y + 40, 'Гринч мирится с площадью!', 2800);
+    say(scene, top.x, top.y + 40, GRINCH_LINE.gift, 2800);
   }
-  await wait(scene, 1400);
-  g.pose(GRINCH_POSE.sorry);
-  await wait(scene, 1600);
+  // без грусти (спека 14.3): хохочет и прыгает от радости, с улыбкой крутит ручку
+  g.pose(GRINCH_POSE.giggle);
+  await wait(scene, 700);
+  if (g.owns(t)) await g.hop(46, t, 2);
+  if (!g.owns(t)) return;
+  g.pose(GRINCH_POSE.giggle);
+  await wait(scene, 500);
   g.pose(GRINCH_POSE.crank);
   await tree.pullLever();
+  if (g.owns(t)) g.pose(GRINCH_POSE.giggle);
   kit.stage.lastGarland = true;
   tree.lightGarland(plan.lastGarland.n, plan.lastGarland.colors);
   weather.puff(stand.x + 60, stand.y - 80, 10, 80, 60, 'spark', [0.3, 0.7]);
@@ -156,25 +161,29 @@ const nominations: ActFn = async (kit, plan, act, { spots }) => {
 };
 
 /** 6. Звезда: победитель надевает, гирлянды волной, салют pixelfx (полная ёлка — больше и с сиянием). */
-const star: ActFn = async (kit, plan, _act, { spots, facts }) => {
-  const { scene, rig, tree, weather, sky } = kit;
+const star: ActFn = async (kit, plan, _act, { spots, facts, result }) => {
+  const { scene, rig, tree, weather, sky, ceremony } = kit;
   const top = tree.starPoint;
+  // спека 14.4: кто надевает и почему (процент победителя), после — общая победа
+  const lines = starLines(plan.star, result.percents);
   if (!plan.star.length) {
     rig.look(top.x, top.y + 200, 1.4, 2);
     await wait(scene, 800);
     await tree.putStar();
     weather.puff(top.x, top.y, 26, 180, 140, 'spark', [0.4, 1]);
   } else {
-    say(scene, P(TREE.cx, 0).x, 240, plan.star.length > 1 ? `Звезду надевают ${plan.star.join(' и ')}!` : `Звезду надевает ${plan.star[0]}!`, 3500);
+    ceremony.plate(lines.who);
     const runners = plan.star.map((g) => kit.mascots[g]);
     const first = runners[0]!;
     const foot = { x: P(TREE.cx, 0).x, y: TREE.standY * K };
-    // звезда в руках у первого
+    // звезда в руках у первого; под ним — овал (свечения на персонажах нет)
     const held = hasFrame(scene, TEX.things, 'star') ? scene.add.image(first.x, first.y - 150, TEX.things, 'star').setDepth(DEPTH.fx).setScale(0.45) : null;
+    const ring = oval(scene, { x: first.x, y: first.y });
+    await wait(scene, 1600);
     rig.follow(first, 1.5);
     await Promise.all(runners.map((m, i) => {
       const t = m.own();
-      const tick = scene.time.addEvent({ delay: 16, loop: true, callback: () => { if (m === first) held?.setPosition(m.x + 30, m.y - m.lift - 170); } });
+      const tick = scene.time.addEvent({ delay: 16, loop: true, callback: () => { if (m === first) { held?.setPosition(m.x + 30, m.y - m.lift - 170); ring.setPosition(m.x, m.y + 2); } } });
       return m.go([{ x: foot.x + (i - (runners.length - 1) / 2) * 120, y: foot.y }], 520, t).then(() => tick.remove());
     }));
     await wait(scene, 300);
@@ -187,6 +196,7 @@ const star: ActFn = async (kit, plan, _act, { spots, facts }) => {
     await tween(scene, { targets: first, lift: peak, duration: 1100, ease: 'Cubic.out', onUpdate: () => { first.sync(); held?.setPosition(first.x + 10, first.y - first.lift - 200); } });
     held?.destroy();
     await tree.putStar();
+    ring.destroy();
     weather.puff(top.x, top.y, 30, 200, 160, 'spark', [0.4, 1]);
     rig.look(top.x, top.y + 240, 1.3, 2.4);
     await tween(scene, { targets: first, lift: 0, duration: 900, ease: 'Bounce.out', onUpdate: () => first.sync() });
@@ -197,6 +207,8 @@ const star: ActFn = async (kit, plan, _act, { spots, facts }) => {
       void m.go([spots.mascots[m.group]], RUN, t).then(() => { if (m.owns(t)) { m.idle(); m.face(spots.mascots[m.group].x < TREE.cx * K ? 1 : -1); } });
     }
   }
+  // общая победа — плашкой внизу: панель по центру закрыла бы ёлку и салют
+  ceremony.plate(lines.common);
   // все гирлянды — волной снизу вверх
   for (const g of allGarlands(facts)) {
     tree.lightGarland(g.tier, g.winners);
@@ -206,6 +218,7 @@ const star: ActFn = async (kit, plan, _act, { spots, facts }) => {
   sky.aurora(plan.bigSalute);
   const colors = GROUPS.map((g) => GROUP_STYLE[g].color);
   await sky.salute(salvoPlan({ full: plan.bigSalute, low: weather.low, seed: 2026, colors }));
+  ceremony.plate(null);
 };
 
 /** 7. С Новым годом: Круэлла из-за прилавка, трое снизу по дорожке; четверо в ряд, фраза над ними. */

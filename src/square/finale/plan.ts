@@ -59,6 +59,20 @@ export function bestLine(group: GroupCode, names: readonly string[], value: numb
   return `${head}по${NBSP}${value}${NBSP}${one ? 'оплате' : plural(value, PAYMENTS)}`;
 }
 
+/** Звезда (спека 14.4): кто надевает и почему — только процент победителя; общая победа — всем. Нет победителя — `who: null`. */
+export function starLines(star: readonly GroupCode[], percents: Record<GroupCode, number>): { who: string | null; common: string } {
+  const common = 'Звезда горит на нашей ёлке — это общая победа. Спасибо всем, кто старался весь декабрь!';
+  const label = (g: GroupCode) => `${g} · ${GROUP_STYLE[g].name}`;
+  const first = star[0];
+  if (first === undefined) return { who: null, common };
+  const p = `${pct(percents[first])}${NBSP}%`;
+  if (star.length === 1) return { who: `Звезду надевает ${label(first)} — лучший процент плана: ${p}`, common };
+  return { who: `Звезду надевают ${both(star.map(label))} — по${NBSP}${p} плана`, common };
+}
+
+/** Гринч в церемонии (спека 14.3): без грусти. */
+export const GRINCH_LINE = { returned: 'Гринч вернул игрушки — праздник!', gift: 'Гринч дарит площади праздник!' } as const;
+
 export function ceremonyPlan(r: FinaleResult, o: { names: (id: string) => string; lastWeek: { n: number; winners: readonly GroupCode[] } }): CeremonyPlan {
   const best = BEST_ORDER.filter((g) => r.best[g].value > 0 && r.best[g].employeeIds.length)
     .map((g) => ({ group: g, names: r.best[g].employeeIds.map(o.names), value: r.best[g].value }));
