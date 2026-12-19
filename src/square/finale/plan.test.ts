@@ -25,8 +25,8 @@ function result(patch: Partial<FinaleResult> = {}): FinaleResult {
 describe('ceremonyPlan: шаги церемонии', () => {
   test('семь шагов по порядку, музыка 1-1-1-1-2-3-3; при шести лучших и шести номинациях — всего 144–216 с', () => {
     const p = ceremonyPlan(result(), { names, lastWeek: { n: 5, winners: ['СР3'] } });
-    expect(p.acts.map((a) => a.id)).toEqual(['night', 'branch', 'best', 'grinch', 'nominations', 'star', 'people']);
-    expect(p.acts.map((a) => a.music)).toEqual([1, 1, 1, 1, 2, 3, 3]);
+    expect(p.acts.map((a) => a.id)).toEqual(['night', 'branch', 'best', 'grinch', 'nominations', 'star', 'people', 'bow']);
+    expect(p.acts.map((a) => a.music)).toEqual([1, 1, 1, 1, 2, 3, 3, 3]);
     const total = p.acts.reduce((s, a) => s + a.ms, 0);
     expect(total).toBeGreaterThanOrEqual(144_000);
     expect(total).toBeLessThanOrEqual(216_000);

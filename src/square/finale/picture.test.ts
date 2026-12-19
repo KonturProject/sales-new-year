@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GROUPS } from '@/engine/types';
 import { H, K, TREE, W } from '../layout';
-import { finalSpots, PEOPLE } from './picture';
+import { curtainLine, finalSpots, PEOPLE } from './picture';
 
 describe('finalSpots: финальная картина', () => {
   const s = finalSpots();
@@ -40,6 +40,33 @@ describe('finalSpots: финальная картина', () => {
       expect(p.x).toBeGreaterThan(0);
       expect(p.x).toBeLessThan(W);
       expect(p.y).toBeLessThan(H);
+    }
+  });
+});
+
+describe('curtainLine: поклон всех десятерых, как в театре (спека 14.5)', () => {
+  const line = curtainLine();
+  const all = [...GROUPS, ...PEOPLE].map((id) => ({ id, p: line[id] }));
+  const byX = [...all].sort((a, b) => a.p.x - b.p.x);
+
+  test('десять разных мест в линию, соседи не ближе 120', () => {
+    expect(all).toHaveLength(10);
+    expect(new Set(all.map((a) => `${a.p.x},${a.p.y}`)).size).toBe(10);
+    for (let i = 1; i < byX.length; i++) expect(byX[i]!.p.x - byX[i - 1]!.p.x).toBeGreaterThanOrEqual(120);
+  });
+
+  test('люди — четыре средних, в своём порядке; левые группы слева, правые справа', () => {
+    expect(byX.slice(3, 7).map((a) => a.id)).toEqual([...PEOPLE]);
+    expect(byX.slice(0, 3).map((a) => a.id).sort()).toEqual(['СР1', 'СР2', 'СР6']);
+    expect(byX.slice(7).map((a) => a.id).sort()).toEqual(['СР3', 'СР5', 'СР9']);
+  });
+
+  test('перед ёлкой и внутри площади', () => {
+    for (const { p } of all) {
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.x).toBeLessThan(W);
+      expect(p.y).toBeGreaterThan(TREE.standY * K);
+      expect(p.y).toBeLessThan(H - 80);
     }
   });
 });

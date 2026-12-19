@@ -621,7 +621,7 @@ try {
     const s = window.__square.prev.snapshot;
     window.__push({ ...s, version: s.version + 1, finale: { cutoff: s.paymentsImportedThrough ?? '2026-12-23', at: s.serverNow }, ...extra });
   }, extra);
-  const ORDER = 'night,branch,best,grinch,nominations,star,people,picture';
+  const ORDER = 'night,branch,best,grinch,nominations,star,people,bow,picture';
   const pictureOk = (page) => page.evaluate(() => {
     const sq = window.__square;
     const phrase = document.querySelector('[data-finale-phrase]');

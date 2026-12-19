@@ -6,7 +6,8 @@ import { GROUPS, type GroupCode } from '@/engine/types';
 import { GRINCH_POSE, POSE } from '../art';
 import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
-import { finalSpots, PEOPLE, type PersonId } from '../finale/picture';
+import { actorsOf } from '../actors';
+import { curtainLine, finalSpots, PEOPLE, type PersonId } from '../finale/picture';
 import { bestLine, branchLine, ceremonyPlan, GRINCH_LINE, starLines, type Act, type ActId, type CeremonyPlan } from '../finale/plan';
 import { salvoPlan } from '../finale/salute';
 import { DEPTH, GROUP_STYLE, H, K, P, pts, SHOP, TO_HOME, TREE, W, type Pt } from '../layout';
@@ -334,7 +335,33 @@ const people: ActFn = async (kit, _plan, _act, { spots, phrase }) => {
   for (const id of PEOPLE) crowd.pose(id, 'stand');
 };
 
-const ACTS: Record<ActId, ActFn> = { night, branch, best, grinch, nominations, star, people };
+/** 8. Поклон, как в театре (спека 14.5): все десять в линию, поклон — выпрямились — поклон, радость и конфетти, на места. */
+const bow: ActFn = async (kit, _plan, _act, { spots }) => {
+  const { scene, sky } = kit;
+  const line = curtainLine();
+  const cast = actorsOf(kit);
+  const token = new Map(cast.map((a) => [a.id, a.own()]));
+  await Promise.all(cast.map((a) => a.go([line[a.id]], WALK, token.get(a.id)!)));
+  for (const a of cast) if (a.owns(token.get(a.id)!)) a.idle();
+  await wait(scene, 350);
+  for (let i = 0; i < 2; i++) {
+    await Promise.all(cast.map((a) => a.bow(token.get(a.id)!)));
+    await wait(scene, 280);
+  }
+  for (const a of cast) a.pose('joy');
+  for (const x of [0.3, 0.5, 0.7]) sky.confetti(x, 0.1);
+  await Promise.all(cast.map((a, i) => wait(scene, (i % 5) * 90).then(() => a.hop(44, token.get(a.id)!, 2))));
+  const home: Record<string, Pt> = { ...spots.mascots, ...spots.people };
+  await Promise.all(cast.map(async (a) => {
+    const t = token.get(a.id)!;
+    await a.go([home[a.id]!], WALK, t);
+    if (!a.owns(t)) return;
+    a.idle();
+    if (a.id in spots.mascots) a.face(home[a.id]!.x < TREE.cx * K ? 1 : -1);
+  }));
+};
+
+const ACTS: Record<ActId, ActFn> = { night, branch, best, grinch, nominations, star, people, bow };
 
 /**
  * Церемония финала (спека финала, раздел 5, правки 14): шаги по плану, каждый — пока идёт действие; в конце —

@@ -7,7 +7,7 @@ import { plural } from '@/engine/format';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { GROUP_STYLE } from '../layout';
 
-export type ActId = 'night' | 'branch' | 'best' | 'grinch' | 'nominations' | 'star' | 'people';
+export type ActId = 'night' | 'branch' | 'best' | 'grinch' | 'nominations' | 'star' | 'people' | 'bow';
 export interface Act { id: ActId; ms: number; music: 1 | 2 | 3 }
 
 export interface CeremonyPlan {
@@ -27,7 +27,7 @@ export interface CeremonyPlan {
 export const BEST_ORDER: readonly GroupCode[] = ['СР1', 'СР2', 'СР6', 'СР9', 'СР5', 'СР3'];
 
 /** Длительности шагов, мс (спека: всего ≈ 3 мин). */
-export const ACT_MS = { night: 20_000, branch: 15_000, bestIntro: 5_000, bestEach: 5_000, grinch: 20_000, nominationEach: 7_000, star: 25_000, people: 30_000 } as const;
+export const ACT_MS = { night: 20_000, branch: 15_000, bestIntro: 5_000, bestEach: 5_000, grinch: 20_000, nominationEach: 7_000, star: 25_000, people: 30_000, bow: 12_000 } as const;
 
 export const NOMINATION_NOTE: Record<NominationId, string> = {
   plan: 'больше всех процент плана оплат',
@@ -88,6 +88,7 @@ export function ceremonyPlan(r: FinaleResult, o: { names: (id: string) => string
     { id: 'nominations', ms: ACT_MS.nominationEach * nominations.length, music: 2 },
     { id: 'star', ms: ACT_MS.star, music: 3 },
     { id: 'people', ms: ACT_MS.people, music: 3 },
+    { id: 'bow', ms: ACT_MS.bow, music: 3 },
   ];
   return {
     acts,
