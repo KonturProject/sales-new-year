@@ -3,7 +3,7 @@ import { finaleOf } from '@/data/finale';
 import type { Facts } from '@/data/facts';
 import type { FinaleResult } from '@/engine/finale';
 import { GROUPS, type GroupCode } from '@/engine/types';
-import { GRINCH_POSE, POSE } from '../art';
+import { GRINCH_POSE, MASCOT_EXTRA_POSE, POSE } from '../art';
 import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
 import { actorsOf } from '../actors';
@@ -71,8 +71,8 @@ function neighbours(groups: readonly GroupCode[]): GroupCode[] {
 }
 
 /**
- * Соседи поворачиваются к выделенному и хлопают (спека 14.2; пока нет кадра «хлопает» — радость с подскоками),
- * потом снова лицом к середине.
+ * Соседи поворачиваются к выделенному и хлопают с подскоками (спека 14.2; нет кадра «хлопает» — радость), потом снова
+ * лицом к середине.
  */
 const cheer = (kit: SceneKit, groups: readonly GroupCode[], at: Pt, spots: Ctx['spots']) =>
   Promise.all(groups.map(async (g, i) => {
@@ -81,8 +81,9 @@ const cheer = (kit: SceneKit, groups: readonly GroupCode[], at: Pt, spots: Ctx['
     await wait(kit.scene, i * 160);
     if (!m.owns(t)) return;
     m.face(at.x - m.x);
-    m.pose(POSE.joy);
     await m.hop(24, t, 3);
+    if (m.owns(t) && !m.poseFinale(MASCOT_EXTRA_POSE.clap)) m.pose(POSE.joy);
+    await wait(kit.scene, 700);
     if (m.owns(t)) { m.pose(POSE.stand); faceIn(m, spots.mascots[g]); }
   }));
 

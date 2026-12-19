@@ -1,10 +1,13 @@
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
-import { ART, CELL } from './art';
+import { ART, CELL, FINALE_ART, FINALE_ROLES, type FinaleRole, type Look } from './art';
 
 /** Ключи картинок сцены. Лист маскота группы — `mascot-СР1` и т. д. */
-export const TEX = { plaza: 'plaza', tree: 'tree', toys: 'toys', things: 'things', lead: 'lead' } as const;
+export const TEX = { plaza: 'plaza', tree: 'tree', toys: 'toys', things: 'things', lead: 'lead', leadExtra: 'lead-extra' } as const;
 export const mascotKey = (g: string) => `mascot-${g}`;
+/** Финал: лист человека по роли и образу; ряд маскота «поклон, замах, говорит, хлопает». */
+export const peopleKey = (role: FinaleRole, look: Look) => `people-${role}-${look}`;
+export const mascotExtraKey = (g: string) => `mascot-extra-${g}`;
 
 type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas'; data?: string };
 
@@ -19,6 +22,9 @@ const files = (): File[] => [
   { key: TEX.things, url: ART.things.image, kind: 'atlas', data: ART.things.frames },
   { key: TEX.lead, url: ART.lead, kind: 'sheet' },
   ...GROUPS.map((g): File => ({ key: mascotKey(g), url: ART.mascots[g], kind: 'sheet' })),
+  ...FINALE_ROLES.flatMap((r) => ([1, 2] as const).map((l): File => ({ key: peopleKey(r, l), url: FINALE_ART.people(r, l), kind: 'sheet' }))),
+  { key: TEX.leadExtra, url: FINALE_ART.leadExtra, kind: 'sheet' },
+  ...GROUPS.map((g): File => ({ key: mascotExtraKey(g), url: FINALE_ART.mascotExtra[g], kind: 'sheet' })),
 ];
 
 /** Картинки, которые не загрузились, и догрузившиеся позже (для строки `?stats=1` и проверок). */

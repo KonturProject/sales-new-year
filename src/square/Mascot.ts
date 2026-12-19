@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import type { GroupCode } from '@/engine/types';
 import { CELL, POSE } from './art';
 import { DEPTH, GROUP_STYLE, MASCOT_SCALE, P, type Pt } from './layout';
-import { hasFrame, mascotKey, TEXEL } from './textures';
+import { hasFrame, mascotExtraKey, mascotKey, TEXEL } from './textures';
 
 /** Право на движение маскота: новое движение берёт новый жетон, прежнее с чужим жетоном останавливается. */
 export interface Token { readonly id: number }
@@ -65,7 +65,20 @@ export class Mascot {
     if (this.carry) this.carry.setPosition(this.x + (this.sprite.flipX ? -40 : 40), this.y - this.lift - 80).setDepth(this.y + 1);
   }
 
-  pose(frame: number): void { if (this.ready) this.sprite.setFrame(frame); }
+  pose(frame: number): void {
+    if (!this.ready) return;
+    // после кадра финала (свой ряд) — обратно на лист маскота
+    if (this.sprite.texture.key !== mascotKey(this.group)) this.sprite.setTexture(mascotKey(this.group), frame);
+    else this.sprite.setFrame(frame);
+  }
+
+  /** Кадр ряда финала (поклон, замах, говорит, хлопает — `MASCOT_EXTRA_POSE`); ряда нет — `false`, поза прежняя. */
+  poseFinale(frame: number): boolean {
+    const key = mascotExtraKey(this.group);
+    if (!this.ready || !hasFrame(this.scene, key, frame)) return false;
+    this.sprite.setTexture(key, frame);
+    return true;
+  }
   face(dir: number): void { this.sprite.setFlipX(dir < 0); }
   idle(): void {
     this.pose(POSE.stand);

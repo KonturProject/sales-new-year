@@ -1,11 +1,11 @@
 /**
  * Актёры финала (спека финала, раздел 14): маскоты и люди одним интерфейсом — для поклона и праздника на площади.
- * Кадров «поклон, бросок, говорит, хлопает» у маскотов пока нет — запасные позы (Global Constraints плана 19.12):
+ * Кадры «поклон, бросок, говорит, хлопает» — ряд финала (`MASCOT_EXTRA_POSE`); нет ряда — запасные позы (план 19.12):
  * поклон — приседанием-наклоном, бросок — `reach`, говорит — «стоит», хлопает — «радуется».
  */
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
-import { POSE } from './art';
+import { MASCOT_EXTRA_POSE, POSE } from './art';
 import { PEOPLE, type ActorId, type PersonId } from './finale/picture';
 import { MASCOT_SCALE, type Pt } from './layout';
 import type { Mascot, Token } from './Mascot';
@@ -54,11 +54,17 @@ class MascotActor implements Actor {
   owns(t: Token): boolean { return this.m.owns(t); }
   go(path: readonly Pt[], speed: number, t: Token): Promise<void> { return this.m.go(path, speed, t); }
   pose(p: ActorPose): void {
+    if ((p === 'throw' || p === 'talk' || p === 'clap') && this.m.poseFinale(MASCOT_EXTRA_POSE[p])) return;
     this.m.pose(p === 'throw' ? POSE.reach : p === 'wave' || p === 'joy' || p === 'clap' ? POSE.joy : POSE.stand);
   }
   face(dir: number): void { this.m.face(dir); }
   hop(height: number, t: Token, times = 1): Promise<void> { return this.m.hop(height, t, times); }
   async bow(t: Token): Promise<void> {
+    if (this.m.poseFinale(MASCOT_EXTRA_POSE.bow)) {
+      await wait(this.m.sprite.scene, 1100);
+      if (this.m.owns(t)) this.m.pose(POSE.stand);
+      return;
+    }
     this.m.pose(POSE.stand);
     await dip(this.m.sprite.scene, this.m.sprite, MASCOT_SCALE, () => this.m.owns(t));
   }
@@ -78,7 +84,7 @@ class PersonActor implements Actor {
   hop(height: number, t: Token, times = 1): Promise<void> { return this.people.hop(this.id, height, t, times); }
   async bow(t: Token): Promise<void> {
     const sprite = this.people.sprite(this.id);
-    if (this.people.hasSheet(this.id)) {
+    if (this.people.hasBow(this.id)) {
       this.people.pose(this.id, 'bow');
       await wait(sprite.scene, 1100);
       if (this.owns(t)) this.people.pose(this.id, 'stand');

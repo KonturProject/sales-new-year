@@ -1,34 +1,32 @@
 import * as Phaser from 'phaser';
 import type { ActorPose } from './actors';
-import { CELL, LEAD_POSE } from './art';
+import { CELL, FINALE_ROLES, LEAD_EXTRA_POSE, LEAD_POSE, PEOPLE_POSE, type FinaleRole, type Look } from './art';
 import type { PersonId } from './finale/picture';
 import { DEPTH, type Pt } from './layout';
 import type { Token } from './Mascot';
-import { hasFrame, TEX, TEXEL } from './textures';
+import { hasFrame, peopleKey, TEX, TEXEL } from './textures';
 
 /** Рост людей финала — как у Круэллы у прилавка. */
 export const PEOPLE_SCALE = 0.7;
 const SCALE = PEOPLE_SCALE;
-/** Кадры листа человека (задача 8): стоит, машет, радуется, поклон, шаг ×4. Круэлла — её лист у прилавка. */
-export const PEOPLE_POSE = { stand: 0, wave: 1, joy: 2, bow: 3, walk: [4, 5, 6, 7] } as const;
-/** Без своего кадра: бросок — «машет», говорит — «стоит», хлопает — «радуется»; поклон — наклоном (`bow` у актёра). */
-const SHEET_OF: Record<ActorPose, number> = {
-  stand: PEOPLE_POSE.stand, wave: PEOPLE_POSE.wave, joy: PEOPLE_POSE.joy, bow: PEOPLE_POSE.bow, throw: PEOPLE_POSE.wave, talk: PEOPLE_POSE.stand, clap: PEOPLE_POSE.joy,
-};
+/** Образ каждого из троих (спека 14.11): по умолчанию первый. */
+export type FinaleLook = Record<FinaleRole, Look>;
+export const DEFAULT_LOOK: FinaleLook = { organizer: 1, sales: 1, product: 1 };
+/** Кадр Круэллы без второго листа: бросок — «машет», говорит — «стоит», хлопает — «радуется», поклон — наклоном. */
 const LEAD_OF: Record<ActorPose, number> = {
   stand: LEAD_POSE.stand, wave: LEAD_POSE.wave, joy: LEAD_POSE.joy, bow: LEAD_POSE.stand, throw: LEAD_POSE.wave, talk: LEAD_POSE.stand, clap: LEAD_POSE.joy,
 };
+const isRole = (id: PersonId): id is FinaleRole => (FINALE_ROLES as readonly string[]).includes(id);
 
-/** Заглушка, пока нет листов по фото: силуэт в цвете роли (пальто, голова, шарф) — тот же рост и опора. */
-const STUB_COLOR: Record<Exclude<PersonId, 'lead'>, [string, string]> = {
+/** Заглушка, если лист не загрузился: силуэт в цвете роли (пальто, голова, шарф) — тот же рост и опора. */
+const STUB_COLOR: Record<FinaleRole, [string, string]> = {
   organizer: ['#2f5d8a', '#e9c27a'],
   sales: ['#8a2f4a', '#f4e6d0'],
   product: ['#2f7a5a', '#f2c94c'],
 };
-const sheetKey = (id: PersonId) => `people-${id}`;
 const stubKey = (id: PersonId) => `people-stub-${id}`;
 
-function drawStub(scene: Phaser.Scene, id: Exclude<PersonId, 'lead'>): void {
+function drawStub(scene: Phaser.Scene, id: FinaleRole): void {
   const key = stubKey(id);
   if (scene.textures.exists(key)) return;
   const t = scene.textures.createCanvas(key, CELL.w, CELL.h)!;
@@ -59,37 +57,77 @@ function drawStub(scene: Phaser.Scene, id: Exclude<PersonId, 'lead'>): void {
   t.refresh();
 }
 
-interface Fig { sprite: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Image; sheet: boolean; token: Token; lift: number; x: number; y: number }
+interface Fig { sprite: Phaser.GameObjects.Sprite; shadow: Phaser.GameObjects.Image; token: Token; lift: number; x: number; y: number }
 
 /**
- * Четверо людей финала (спека финала, раздел 6): выходят в центр в шаге 7 и стоят в финальной картине. Есть лист
- * (задача 8) — его кадры; нет — заглушка (Круэлла — её лист у прилавка). Шаг без кадров шага — покачиванием.
+ * Четверо людей финала (спека финала, разделы 6, 14): трое — листы по фото, по два образа (выбор — `setLook`); Круэлла —
+ * её лист у прилавка и второй лист (поклон, замах, говорит, хлопает, шаг). Нет листа — заглушка, шаг — покачиванием.
  */
 export class People {
   private readonly figs = new Map<PersonId, Fig>();
+  private look: FinaleLook = { ...DEFAULT_LOOK };
 
   constructor(private readonly scene: Phaser.Scene) {
     for (const id of ['organizer', 'lead', 'sales', 'product'] as const) {
-      const sheet = hasFrame(scene, sheetKey(id), 0);
-      let key = sheetKey(id);
-      if (!sheet) {
-        if (id === 'lead') key = TEX.lead;
-        else { drawStub(scene, id); key = stubKey(id); }
-      }
-      const sprite = scene.add.sprite(0, 0, key, sheet || id === 'lead' ? 0 : undefined).setOrigin(0.5, CELL.foot / CELL.h).setScale(SCALE).setVisible(false);
+      const [key, frame] = this.frameOf(id, 'stand');
+      const sprite = scene.add.sprite(0, 0, key, frame).setOrigin(0.5, CELL.foot / CELL.h).setScale(SCALE).setVisible(false);
       const shadow = scene.add.image(0, 0, 'shadow').setDepth(DEPTH.pool).setAlpha(0.3).setScale(0.95 * TEXEL.shadow, 0.6 * TEXEL.shadow).setVisible(false);
-      this.figs.set(id, { sprite, shadow, sheet, token: { id: 0 }, lift: 0, x: 0, y: 0 });
+      this.figs.set(id, { sprite, shadow, token: { id: 0 }, lift: 0, x: 0, y: 0 });
     }
   }
 
   private fig(id: PersonId): Fig { return this.figs.get(id)!; }
 
+  /** Лист человека в нынешнем образе загружен. */
+  private sheet(id: PersonId): string | null {
+    if (!isRole(id)) return null;
+    const key = peopleKey(id, this.look[id]);
+    return hasFrame(this.scene, key, 0) ? key : null;
+  }
+
+  private leadExtra(): boolean { return hasFrame(this.scene, TEX.leadExtra, 0); }
+
+  /** Картинка и кадр позы: лист по фото, второй лист Круэллы или запасной кадр (заглушка). */
+  private frameOf(id: PersonId, p: ActorPose): [string, number | undefined] {
+    const sheet = this.sheet(id);
+    if (sheet) return [sheet, PEOPLE_POSE[p]];
+    if (id !== 'lead') { drawStub(this.scene, id); return [stubKey(id), undefined]; }
+    if (p !== 'stand' && p !== 'wave' && p !== 'joy' && this.leadExtra()) return [TEX.leadExtra, LEAD_EXTRA_POSE[p]];
+    return [TEX.lead, LEAD_OF[p]];
+  }
+
+  private walkFrame(id: PersonId, i: number): [string, number] | null {
+    const sheet = this.sheet(id);
+    if (sheet) return [sheet, PEOPLE_POSE.walk[i % 4]!];
+    if (id === 'lead' && this.leadExtra()) return [TEX.leadExtra, LEAD_EXTRA_POSE.walk[i % 4]!];
+    return null;
+  }
+
+  private setFrame(f: Fig, [key, frame]: [string, number | undefined]): void {
+    if (f.sprite.texture.key !== key) f.sprite.setTexture(key, frame);
+    else if (frame !== undefined) f.sprite.setFrame(frame);
+  }
+
+  /** Образы троих (спека 14.11): меняют наряд на месте, в той же позе. */
+  setLook(look: FinaleLook): void {
+    const changed = FINALE_ROLES.filter((r) => look[r] !== this.look[r]);
+    if (!changed.length) return;
+    this.look = { ...look };
+    for (const r of changed) {
+      const f = this.fig(r);
+      const frame = f.sprite.frame.name;
+      const sheet = this.sheet(r);
+      if (sheet) f.sprite.setTexture(sheet, typeof frame === 'number' || /^\d+$/.test(String(frame)) ? Number(frame) : PEOPLE_POSE.stand);
+    }
+  }
+
+  /** Есть свой кадр поклона (лист по фото или второй лист Круэллы). */
+  hasBow(id: PersonId): boolean { return this.sheet(id) !== null || (id === 'lead' && this.leadExtra()); }
+
   get visible(): boolean { return [...this.figs.values()].some((f) => f.sprite.visible); }
 
   /** Где человек сейчас — точка на земле (для проверок, камеры и праздника). */
   at(id: PersonId): Pt { const f = this.fig(id); return { x: f.x, y: f.y }; }
-  /** Лист по фото есть (кадры поклона и шага свои). */
-  hasSheet(id: PersonId): boolean { return this.fig(id).sheet; }
   sprite(id: PersonId): Phaser.GameObjects.Sprite { return this.fig(id).sprite; }
 
   private place(f: Fig, p: Pt): void {
@@ -137,9 +175,7 @@ export class People {
   }
 
   pose(id: PersonId, p: ActorPose): void {
-    const f = this.fig(id);
-    if (f.sheet) f.sprite.setFrame(SHEET_OF[p]);
-    else if (id === 'lead') f.sprite.setFrame(LEAD_OF[p]);
+    this.setFrame(this.fig(id), this.frameOf(id, p));
   }
 
   /** Идти по точкам мира со скоростью `speed` (px/с); без кадров шага — покачивание. */
@@ -165,9 +201,10 @@ export class People {
           const x = from.x + (to.x - from.x) * o.t;
           const y = from.y + (to.y - from.y) * o.t;
           run += Math.hypot(x - f.x, y - f.y);
-          f.lift = f.sheet ? 0 : (Math.floor(run / 50) % 2 ? 8 : 0);
+          const step = this.walkFrame(id, Math.floor(run / 50));
+          f.lift = step ? 0 : (Math.floor(run / 50) % 2 ? 8 : 0);
           this.place(f, { x, y });
-          if (f.sheet) f.sprite.setFrame(PEOPLE_POSE.walk[Math.floor(run / 50) % 4]!);
+          if (step) this.setFrame(f, step);
         },
       }));
       if (this.owns(id, t)) { f.lift = 0; this.place(f, to); }

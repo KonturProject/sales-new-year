@@ -23,6 +23,25 @@ export const POSE = { run: [0, 1, 2, 3], stand: 4, box: 5, reach: 6, joy: 7 } as
 export const GRINCH_POSE = { sneak: [8, 9], sack: 10, sorry: 11, sackStand: 12, crank: 13, blaster: 14, giggle: 15 } as const;
 export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 
+/** Финал (спека 14.8, 14.11): листы людей по фото — два образа на роль; дополнительные кадры Круэллы и маскотов. */
+export type FinaleRole = 'organizer' | 'sales' | 'product';
+export type Look = 1 | 2;
+export const FINALE_ART = {
+  people: (role: FinaleRole, look: Look) => `assets/finale/people-${role}-${look}.webp`,
+  leadExtra: 'assets/finale/lead-extra.webp',
+  mascotExtra: {
+    СР1: 'assets/finale/mascot-extra-sr1.webp', СР2: 'assets/finale/mascot-extra-sr2.webp', СР3: 'assets/finale/mascot-extra-sr3.webp',
+    СР5: 'assets/finale/mascot-extra-sr5.webp', СР6: 'assets/finale/mascot-extra-sr6.webp', СР9: 'assets/finale/mascot-extra-sr9.webp',
+  } satisfies Record<GroupCode, string>,
+} as const;
+export const FINALE_ROLES: readonly FinaleRole[] = ['organizer', 'sales', 'product'];
+/** Лист человека 4×3: стоит, машет, радуется, поклон; шаг ×4; замах снежком, говорит, хлопает, смеётся. */
+export const PEOPLE_POSE = { stand: 0, wave: 1, joy: 2, bow: 3, walk: [4, 5, 6, 7], throw: 8, talk: 9, clap: 10, laugh: 11 } as const;
+/** Второй лист Круэллы 4×2: поклон, замах, говорит, хлопает; шаг ×4. */
+export const LEAD_EXTRA_POSE = { bow: 0, throw: 1, talk: 2, clap: 3, walk: [4, 5, 6, 7] } as const;
+/** Ряд маскота для финала: поклон, замах, говорит, хлопает. */
+export const MASCOT_EXTRA_POSE = { bow: 0, throw: 1, talk: 2, clap: 3 } as const;
+
 export const iconPath = (art: string) => `assets/icons/${art}.webp`;
 
 /** Комнаты домиков (волна 2б) — картинки страницы (оверлей ТВ и страница РГ), не текстуры Phaser. */
@@ -38,4 +57,5 @@ export const SCROLL_ART = { paper: 'assets/scroll-paper.webp', rod: 'assets/scro
 
 export const artPaths = (): string[] => [
   ART.plaza, ART.plazaHalf, ART.tree, ART.toys.image, ART.toys.frames, ART.things.image, ART.things.frames, ART.lead, ...Object.values(ART.mascots),
+  ...FINALE_ROLES.flatMap((r) => [FINALE_ART.people(r, 1), FINALE_ART.people(r, 2)]), FINALE_ART.leadExtra, ...Object.values(FINALE_ART.mascotExtra),
 ];
