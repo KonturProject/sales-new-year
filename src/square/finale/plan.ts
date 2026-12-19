@@ -47,16 +47,16 @@ const both = (list: readonly string[]) => (list.length < 2 ? list.join('') : `${
 const PAYMENTS: [string, string, string] = ['оплата', 'оплаты', 'оплат'];
 
 export function branchLine(b: FinaleResult['branch']): string {
-  return `Вместе за декабрь — ${thousands(b.paid)} ${plural(b.paid, PAYMENTS)} · ${pct(b.percent)} % плана · ${b.toys} ${plural(b.toys, ['игрушка', 'игрушки', 'игрушек'])} на ёлке`;
+  return `Вместе за декабрь — ${thousands(b.paid)}${NBSP}${plural(b.paid, PAYMENTS)} · ${pct(b.percent)}${NBSP}%${NBSP}плана · ${b.toys}${NBSP}${plural(b.toys, ['игрушка', 'игрушки', 'игрушек'])} на ёлке`;
 }
 
-/** «СР1 · Лев — лучший результат группы: Иванова А., 23 оплаты»; ничья — «… и …, по 11 оплат». */
+/** «СР1 · Лев — лучший результат группы: Иванова А., 23 оплаты»; ничья — «… и …, по 11 оплат». Число со словом — через неразрывный пробел. */
 export function bestLine(group: GroupCode, names: readonly string[], value: number): string {
   const head = `${group} · ${GROUP_STYLE[group].name} — лучший результат группы: ${both(names)}, `;
-  if (names.length < 2) return `${head}${value} ${plural(value, PAYMENTS)}`;
+  if (names.length < 2) return `${head}${value}${NBSP}${plural(value, PAYMENTS)}`;
   // «по» + число: по 1 оплате (21, 31…), по 2 оплаты, по 11 оплат
   const one = value % 10 === 1 && value % 100 !== 11;
-  return `${head}по ${value} ${one ? 'оплате' : plural(value, PAYMENTS)}`;
+  return `${head}по${NBSP}${value}${NBSP}${one ? 'оплате' : plural(value, PAYMENTS)}`;
 }
 
 export function ceremonyPlan(r: FinaleResult, o: { names: (id: string) => string; lastWeek: { n: number; winners: readonly GroupCode[] } }): CeremonyPlan {
