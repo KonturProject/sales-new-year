@@ -569,13 +569,22 @@ try {
   });
 
   // ── церемония финала (спека финала, раздел 5): всё — при ?speed=8 ──
-  /** Записывать шаги церемонии (`data-finale-act`) по кадрам: [шаг, время мс]. */
+  /**
+   * Записывать шаги церемонии (`data-finale-act`) по кадрам: [шаг, время мс]; и надписи церемонии: какие были видны
+   * целиком в окне (`seen`), какие показаны (`.on`), но за краем окна (`outside`).
+   */
   const recordActs = (page) => page.evaluate(() => {
-    const r = { acts: [] };
+    const r = { acts: [], seen: {}, outside: [] };
     window.__acts = r;
     const tick = () => {
       const a = document.body.dataset.finaleAct ?? '';
       if (r.acts.at(-1)?.[0] !== a) r.acts.push([a, performance.now()]);
+      for (const e of document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on, .fin-credits.on')) {
+        const b = e.getBoundingClientRect();
+        const cls = e.classList[0];
+        if (b.height > 0 && b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth) r.seen[cls] = true;
+        else if (!r.outside.includes(`${cls}@${a}`)) r.outside.push(`${cls}@${a}`);
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -602,6 +611,9 @@ try {
     check((await acts(page)).join(',') === ORDER, `шаги: ${(await acts(page)).join(',')}`);
     const ms = await page.evaluate(() => { const a = window.__acts.acts.filter((x) => x[0]); return (a.at(-1)[1] - a[0][1]) * 8; });
     check(ms >= 120_000 && ms <= 260_000, `длина церемонии ≈ ${Math.round(ms / 1000)} с`);
+    const hud = await page.evaluate(() => ({ seen: Object.keys(window.__acts.seen).sort().join(','), outside: window.__acts.outside }));
+    for (const cls of ['fin-title', 'fin-panel', 'fin-plate', 'fin-diploma', 'fin-phrase']) check(hud.seen.includes(cls), `надпись ${cls} ни разу не видна в окне`);
+    check(hud.outside.length === 0, `надписи за краем окна: ${hud.outside.join(', ')}`);
     await page.waitForTimeout(1500);
     const p = await pictureOk(page);
     check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: люди ${p.people}, фраза ${p.phrase}`);

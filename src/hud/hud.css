@@ -169,8 +169,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
   color: #fff3dc; max-width: min(90vw, 1100px);
 }
 .fin-panel { top: 40%; padding: 18px 34px; font-family: Marmelad, 'Nunito Variable', serif; font-size: clamp(22px, 2.3vw, 44px); line-height: 1.25; }
-.fin-plate { bottom: calc(100vh - var(--pic-bottom, 100vh) + 7vh); padding: 12px 26px; font-size: clamp(18px, 1.7vw, 32px); font-weight: 800; }
-.fin-diploma { bottom: calc(100vh - var(--pic-bottom, 100vh) + 6vh); padding: 14px 34px 16px; }
+.fin-plate { bottom: calc(var(--pic-bottom, 0px) + 7vh); padding: 12px 26px; font-size: clamp(18px, 1.7vw, 32px); font-weight: 800; }
+.fin-diploma { bottom: calc(var(--pic-bottom, 0px) + 6vh); padding: 14px 34px 16px; }
 .fin-diploma-title { font-family: Marmelad, 'Nunito Variable', serif; font-size: clamp(26px, 2.8vw, 54px); color: #ffe27a; }
 .fin-diploma-groups { font-size: clamp(20px, 1.9vw, 36px); font-weight: 900; margin-top: 4px; }
 .fin-diploma-note { font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; color: #f0d9b0; margin-top: 4px; }
@@ -180,6 +180,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
   background: linear-gradient(#5a3723f2, #3a2416f2); border: 3px solid var(--gold); border-radius: 22px; box-shadow: 0 8px 0 #1c1009;
 }
 .fin-credits {
-  bottom: calc(100vh - var(--pic-bottom, 100vh) + 6px); font-size: clamp(10px, 0.7vw, 13px); font-weight: 700; color: #fff3dc99;
+  bottom: calc(var(--pic-bottom, 0px) + 6px); font-size: clamp(10px, 0.7vw, 13px); font-weight: 700; color: #fff3dc99;
   text-shadow: 0 1px 3px #141a3a;
 }
