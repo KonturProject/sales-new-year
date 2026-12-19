@@ -174,11 +174,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night)
 .fin-diploma-title { font-family: Marmelad, 'Nunito Variable', serif; font-size: clamp(26px, 2.8vw, 54px); color: #ffe27a; }
 .fin-diploma-groups { font-size: clamp(20px, 1.9vw, 36px); font-weight: 900; margin-top: 4px; }
 .fin-diploma-note { font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; color: #f0d9b0; margin-top: 4px; }
+/* фраза — табличка слева сверху: посередине звезда, справа вывеска (спека 14.6) */
 .fin-phrase {
-  top: calc(var(--pic-top, 0px) + 3vh); width: min(86vw, 1400px); padding: 16px 30px 18px; white-space: pre-line;
-  font-family: Marmelad, 'Nunito Variable', serif; font-size: clamp(22px, 2.6vw, 52px); line-height: 1.22; color: #fff3dc;
+  top: calc(var(--pic-top, 0px) + 3vh); left: calc(var(--pic-left, 0px) + 2vw); width: min(34vw, 660px); padding: 14px 24px 16px;
+  white-space: pre-line; transform: translate(0, 14px);
+  font-family: Marmelad, 'Nunito Variable', serif; font-size: clamp(18px, 1.9vw, 40px); line-height: 1.22; color: #fff3dc;
   background: linear-gradient(#5a3723f2, #3a2416f2); border: 3px solid var(--gold); border-radius: 22px; box-shadow: 0 8px 0 #1c1009;
 }
+/* табличка фразы: без сдвига к середине (общее правило .on сдвигает на −50 %) */
+.fin-phrase.on { transform: translate(0, 0); }
 .fin-credits {
   bottom: calc(var(--pic-bottom, 0px) + 6px); font-size: clamp(10px, 0.7vw, 13px); font-weight: 700; color: #fff3dc99;
   text-shadow: 0 1px 3px #141a3a;

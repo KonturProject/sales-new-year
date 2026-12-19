@@ -30,7 +30,7 @@ export function finalSpots(): { mascots: Record<GroupCode, Pt>; people: Record<P
  * Поклон, как в театре (спека 14.5): все десять в линию перед ёлкой — левые группы, четверо людей в середине, правые
  * группы (кадр макета, по центру ёлки; шаг 80 = 160 px мира).
  */
-const CURTAIN = { y: 800, x0: 476, step: 80 } as const;
+const CURTAIN = { y: 760, x0: 476, step: 80 } as const;
 const CURTAIN_ORDER: readonly (GroupCode | PersonId)[] = ['СР1', 'СР2', 'СР6', ...PEOPLE, 'СР9', 'СР5', 'СР3'];
 
 export function curtainLine(): Record<GroupCode | PersonId, Pt> {

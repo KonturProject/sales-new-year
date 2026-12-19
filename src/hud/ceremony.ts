@@ -19,8 +19,11 @@ export interface CeremonyHud {
 
 const el = (cls: string) => Object.assign(document.createElement('div'), { className: cls });
 
-/** Фраза — не больше трёх строк на экране: длинная — мельче шрифт (до 12 px: 220 знаков в одной строке). */
-const PHRASE_LINES = 3;
+/**
+ * Фраза — табличка слева сверху (спека 14.6: не закрывает звезду и вывеску), не больше семи строк: длинная — мельче
+ * шрифт (до 12 px).
+ */
+const PHRASE_LINES = 7;
 function fitLines(e: HTMLElement): void {
   e.style.fontSize = '';
   const lines = () => {
@@ -48,7 +51,7 @@ export function createCeremonyHud(root: HTMLElement): CeremonyHud {
   phrase.dataset.finalePhrase = '';
   const credits = el('fin-credits');
   for (const e of [title, panel, plate, diploma, phrase, credits]) root.append(e);
-  // окно поменяло размер — фраза снова по трём строкам
+  // окно поменяло размер — фраза снова по своим строкам
   addEventListener('resize', () => { if (phrase.classList.contains('on')) fitLines(phrase); });
 
   const show = (e: HTMLElement, on: boolean) => e.classList.toggle('on', on);

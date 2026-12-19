@@ -679,19 +679,35 @@ try {
     await ready(page);
     await recordActs(page);
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
+    // объекты сцены: постоянные (без следов и снежной пыли погоды — они гаснут сами) и мимолётные праздника (облачка, снежки)
+    await page.evaluate(() => {
+      window.__census = () => {
+        let keep = 0;
+        let fleeting = 0;
+        for (const o of window.__square.children.list) {
+          const key = o.texture?.key;
+          if (o.type === 'Arc' || (o.type === 'Text' && o.style?.backgroundColor === '#fff6e2') || (o.type === 'Triangle' && o.fillColor === 0xfff6e2)) fleeting++;
+          else if (!['print', 'flake', 'spark'].includes(key)) keep++;
+        }
+        return { keep, fleeting };
+      };
+    });
     // 120 с игрового времени: где каждый из десяти, облачка, снежки
     const r = await page.evaluate(async () => {
       const sq = window.__square;
       const bad = new Set();
       let bubbles = 0;
+      let least = Infinity;
       const t0 = performance.now();
       while (performance.now() - t0 < 15_000) {
         for (const m of Object.values(sq.kit.mascots)) if (!sq.party.inArea({ x: m.x, y: m.y })) bad.add(m.group);
         for (const id of ['organizer', 'lead', 'sales', 'product']) if (!sq.party.inArea(sq.kit.people.at(id))) bad.add(id);
         bubbles = Math.max(bubbles, sq.children.list.filter((o) => o.type === 'Text' && o.style?.backgroundColor === '#fff6e2').length);
+        const c = window.__census();
+        least = Math.min(least, c.fleeting);
         await new Promise((ok) => requestAnimationFrame(ok));
       }
-      return { bad: [...bad], stats: { ...sq.party.stats }, bubbles, objects: sq.children.list.length };
+      return { bad: [...bad], stats: { ...sq.party.stats }, bubbles, fleeting: least, keep: window.__census().keep };
     });
     check(r.stats.talk >= 1 && r.stats.snowballs >= 1 && r.stats.chase >= 1, `за 2 мин: ${JSON.stringify(r.stats)}`);
     check(r.bubbles >= 1, 'ни одного облачка благодарности');
@@ -699,13 +715,42 @@ try {
     check((await acts(page)).join(',') === 'picture', `после перезагрузки шаги: ${(await acts(page)).join(',')}`);
     const p = await pictureOk(page);
     check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: ${JSON.stringify(p)}`);
-    // ещё 2 мин: объектов на сцене не прибавилось (облачка и снежки убираются)
-    await page.waitForTimeout(15_000);
-    const later = await page.evaluate(() => window.__square.children.list.length);
-    check(later <= r.objects + 12, `объектов на сцене: было ${r.objects}, стало ${later}`);
+    // ещё 2 мин: постоянных объектов столько же, облачка и снежки убираются (наименьшее их число не растёт)
+    const later = await page.evaluate(async () => {
+      let least = Infinity;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 15_000) { least = Math.min(least, window.__census().fleeting); await new Promise((ok) => requestAnimationFrame(ok)); }
+      return { fleeting: least, keep: window.__census().keep };
+    });
+    check(later.keep <= r.keep + 2, `постоянных объектов на сцене: было ${r.keep}, стало ${later.keep}`);
+    check(later.fleeting <= r.fleeting + 2, `облачка и снежки копятся: наименьшее было ${r.fleeting}, стало ${later.fleeting}`);
   });
 
-  await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до трёх строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {
+  await scenario('финальная картина: звезда в кадре, фраза не закрывает звезду и вывеску; «Герои дня» после финала не выезжают', { width: 1280, height: 720 }, async ({ page, check }) => {
+    for (const [w, h, q] of [[1280, 720, ''], [1920, 1080, ''], [1366, 768, '&quality=low']]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto(`${base}?demo=finale&speed=8${q}`, { waitUntil: 'load' });
+      await ready(page);
+      await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 20_000 });
+      await page.waitForTimeout(2500);
+      const r = await page.evaluate(() => {
+        const sq = window.__square;
+        const star = sq.toScreen(sq.kit.tree.starPoint);
+        const box = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+        sq.showScroll();
+        return { star, phrase: box('[data-finale-phrase]'), sign: box('.sign'), scroll: document.querySelector('.scroll')?.hidden !== false };
+      });
+      const near = (b, p, m) => p.x > b.l - m && p.x < b.r + m && p.y > b.t - m && p.y < b.b + m;
+      const cross = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      const tag = `${w}×${h}${q}`;
+      check(r.star.x > 40 && r.star.x < w - 40 && r.star.y > 40 && r.star.y < h - 40, `${tag}: звезда вне кадра (${Math.round(r.star.x)}, ${Math.round(r.star.y)})`);
+      check(!near(r.phrase, r.star, 40), `${tag}: фраза закрывает звезду (звезда ${Math.round(r.star.x)},${Math.round(r.star.y)}; фраза ${JSON.stringify(r.phrase)})`);
+      check(!cross(r.phrase, r.sign), `${tag}: фраза налезает на вывеску`);
+      check(r.scroll, `${tag}: после финала выехал свиток «Герои дня»`);
+    }
+  });
+
+  await scenario('финальная картина: фраза 220 знаков с переносами и разметкой — текстом, до семи строк, целиком в окне', { width: 1280, height: 720 }, async ({ page, check }) => {
     const text = `Спасибо <b>всем</b> & "каждому"!\n${'Отличный год. '.repeat(9).trim()}\nДо встречи!\nЛишняя строка`.slice(0, 220);
     for (const [w, h, q] of [[1280, 720, ''], [1920, 1080, ''], [1366, 768, '&quality=low']]) {
       await page.setViewportSize({ width: w, height: h });
@@ -718,11 +763,11 @@ try {
         const b = e.getBoundingClientRect();
         const lh = parseFloat(getComputedStyle(e).lineHeight);
         const pad = parseFloat(getComputedStyle(e).paddingTop) + parseFloat(getComputedStyle(e).paddingBottom);
-        return { text: e.textContent, html: e.innerHTML.includes('<b>'), lines: Math.round((b.height - pad) / lh), inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight };
+        return { box: [b.left, b.top, b.right, b.bottom].map(Math.round), text: e.textContent, html: e.innerHTML.includes("<b>"), lines: Math.round((b.height - pad) / lh), inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight };
       });
       check(r.text.includes('<b>всем</b>') && !r.html, `${w}×${h}${q}: фраза не текстом`);
-      check(r.lines <= 3, `${w}×${h}${q}: строк ${r.lines}`);
-      check(r.inside, `${w}×${h}${q}: фраза за краем окна`);
+      check(r.lines <= 7, `${w}×${h}${q}: строк ${r.lines}`);
+      check(r.inside, `${w}×${h}${q}: фраза за краем окна ${JSON.stringify(r.box)}`);
     }
   });
 

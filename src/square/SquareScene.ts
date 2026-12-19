@@ -259,6 +259,7 @@ export class SquareScene extends Phaser.Scene {
     const now = this.feed.now() ?? v.snapshot.serverNow;
     // финал — ночь до января; церемония сама уводит небо в ночь
     this.kit.weather.setSky(finale || this.kind === 'rest' ? SKY.ночь : skyAt(now.slice(11, 16)));
+    if (finale) this.hideScroll();
     if (finale && !putting) this.picture(v);
     else if (!finale) this.unpicture();
   }
@@ -406,7 +407,8 @@ export class SquareScene extends Phaser.Scene {
   /** Свиток на 15 с: в покое и когда есть данные; событие его убирает. */
   showScroll(): void {
     const v = this.prev;
-    if (!v || this.director.busy || this.kind === 'loading' || this.kind === 'key') return;
+    // после финала — праздник без свитка «Герои дня» (часового показа после финала нет, спека 10)
+    if (!v || this.director.busy || this.kind === 'loading' || this.kind === 'key' || v.snapshot.finale) return;
     this.hud.scroll.show(scrollPage(this.scrollN++, v.snapshot, v.facts));
     this.scrollTimer?.remove();
     this.scrollTimer = this.time.delayedCall(SCROLL_SHOW_MS, () => this.hideScroll());
