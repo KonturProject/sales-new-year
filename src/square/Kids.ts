@@ -128,6 +128,7 @@ export class Kids {
 
   /** Паровозик: у начала круга — по одному через равные промежутки, в конце — по местам. */
   private train(own: Kid[], ring: readonly Pt[], delay: number): void {
+    if (!own.length) return;
     const start = ring[0]!;
     const reach = own.map((k) => (Math.hypot(k.x - start.x, k.y - start.y) / RUN) * 1000);
     const order = own.map((_, i) => i).sort((a, b) => reach[a]! - reach[b]!);

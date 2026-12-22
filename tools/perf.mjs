@@ -17,10 +17,15 @@ const SOAK_MIN = Number(process.env.SOAK_MIN ?? 10);
 const FINALE_SOAK_MIN = Number(process.env.FINALE_SOAK_MIN ?? 3);
 /** Частота ровная: 60 (в ?quality=low — 30), в сцене при процессоре ×4 и ×6 — не ниже 25. */
 const BUDGET = { sceneFps: 25, steadyFps: 60, lowFps: 30, textureMB: 64, growth: 0.05 };
-/** Финал (два дня до января): к площади добавляются листы людей, Круэллы и маскотов — в обычном режиме до 72 МБ, в лёгком — в общих 64. */
-const FINALE_TEXTURE_MB = { normal: 72, low: 64 };
+/**
+ * Финал (два дня до января): к площади добавляются листы семерых людей, маскотов и малышей (спека 15.4) — в обычном режиме
+ * до 78 МБ, в лёгком — в общий предел 64 МБ. Меряется и на выходе малышей: там открыты двери.
+ */
+const FINALE_TEXTURE_MB = { normal: 78, low: 64 };
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2' };
+/** PART=square — только площадь, PART=finale — только финал (при работе над одним) */
+const PART = process.env.PART;
 const failures = [];
 const check = (ok, m) => { if (!ok) failures.push(m); };
 
@@ -53,7 +58,7 @@ const replay = (page) => page.evaluate(() => {
 });
 
 try {
-  for (const quality of (process.env.ORDER === 'low' ? ['&quality=low', ''] : ['', '&quality=low'])) {
+  if (PART !== 'finale') for (const quality of (process.env.ORDER === 'low' ? ['&quality=low', ''] : ['', '&quality=low'])) {
     const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -96,7 +101,7 @@ try {
   }
 
   // ── финал: звезда и салют pixelfx, праздник; лёгкий режим тоже ──
-  for (const quality of ['', '&quality=low']) {
+  if (PART !== 'square') for (const quality of ['', '&quality=low']) {
     const label = quality ? 'quality=low' : 'обычное';
     const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const errors = [];
@@ -107,6 +112,17 @@ try {
     await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
     await settled(page);
     await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finale: { cutoff: s.paymentsImportedThrough ?? '2026-12-23', at: s.serverNow } }); });
+    const texturesMB = () => page.evaluate(() => Object.values(window.__square.textures.list).reduce((s, t) => s + t.source.reduce((a, src) => a + src.width * src.height * 4, 0), 0) / 1048576);
+    const cap = quality ? FINALE_TEXTURE_MB.low : FINALE_TEXTURE_MB.normal;
+    // ночь: двери открыты, малыши бегут, маскоты и камера тоже
+    await page.waitForFunction(() => window.__square.kit.kids.doors.openNow.length > 0, null, { timeout: 30_000, polling: 50 });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    const kids = await steps(page, 2500);
+    const peak = await texturesMB();
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    console.log(`финал, ${label}: малыши выбегают, процессор ×4 — ${kids.toFixed(1)} к/с, текстуры ${peak.toFixed(2)} МБ`);
+    check(kids >= BUDGET.sceneFps, `финал, ${label}: выход малышей ${kids.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
+    check(peak <= cap, `финал, ${label}: текстуры на выходе малышей ${peak.toFixed(2)} МБ (> ${cap})`);
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'star', null, { timeout: 200_000, polling: 250 });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await page.waitForFunction(() => window.__square.kit.sky.active, null, { timeout: 30_000 }).catch(() => {});
@@ -125,8 +141,7 @@ try {
     console.log(`финал, ${label}: праздник при процессоре ×4 — ${party.toFixed(1)} к/с`);
     check(party >= BUDGET.sceneFps, `финал, ${label}: праздник ${party.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
     {
-      const mb = await page.evaluate(() => Object.values(window.__square.textures.list).reduce((s, t) => s + t.source.reduce((a, src) => a + src.width * src.height * 4, 0), 0) / 1048576);
-      const cap = quality ? FINALE_TEXTURE_MB.low : FINALE_TEXTURE_MB.normal;
+      const mb = await texturesMB();
       console.log(`финал, ${label}: текстуры с листами финала ${mb.toFixed(2)} МБ`);
       check(mb <= cap, `финал, ${label}: текстуры ${mb.toFixed(2)} МБ (> ${cap})`);
     }
@@ -160,7 +175,7 @@ try {
     await page.close();
   }
 
-  if (SOAK_MIN > 0) {
+  if (SOAK_MIN > 0 && PART !== 'finale') {
     const page = await (await browser.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     await page.goto(`${base}?demo=middle`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
