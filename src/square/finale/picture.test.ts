@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GROUPS } from '@/engine/types';
-import { H, K, TREE, W } from '../layout';
-import { curtainLine, finalSpots, PEOPLE } from './picture';
+import { H, K, LAMPS, TREE, W } from '../layout';
+import { curtainLine, finalSpots, isPerson, PEOPLE } from './picture';
 
 describe('finalSpots: финальная картина', () => {
   const s = finalSpots();
@@ -9,8 +9,10 @@ describe('finalSpots: финальная картина', () => {
   const mascots = GROUPS.map((g) => s.mascots[g]);
   const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-  test('четверо в ряд перед ёлкой, по центру', () => {
-    expect(PEOPLE).toEqual(['organizer', 'lead', 'sales', 'product']);
+  test('семеро в ряд перед ёлкой, по центру: первые четверо в середине (спека 15.1)', () => {
+    expect(PEOPLE).toEqual(['training', 'organizer', 'lead', 'sales', 'product', 'trainer', 'recruiter']);
+    expect((people[0]!.x + people.at(-1)!.x) / 2).toBe(TREE.cx * K);
+    for (let i = 1; i < people.length; i++) expect(people[i]!.x - people[i - 1]!.x).toBeGreaterThanOrEqual(140);
     const y = people[0]!.y;
     for (const p of people) {
       expect(p.y).toBe(y);
@@ -44,21 +46,35 @@ describe('finalSpots: финальная картина', () => {
   });
 });
 
-describe('curtainLine: поклон всех десятерых, как в театре (спека 14.5)', () => {
+describe('curtainLine: поклон всех тринадцати, как в театре (спека 14.5, 15.1)', () => {
   const line = curtainLine();
   const all = [...GROUPS, ...PEOPLE].map((id) => ({ id, p: line[id] }));
   const byX = [...all].sort((a, b) => a.p.x - b.p.x);
 
-  test('десять разных мест в линию, соседи не ближе 120', () => {
-    expect(all).toHaveLength(10);
-    expect(new Set(all.map((a) => `${a.p.x},${a.p.y}`)).size).toBe(10);
+  test('тринадцать разных мест в линию, люди — ровно по центру ёлки, соседи не ближе 120', () => {
+    expect(all).toHaveLength(13);
+    expect(new Set(all.map((a) => `${a.p.x},${a.p.y}`)).size).toBe(13);
+    expect((line[PEOPLE[0]!].x + line[PEOPLE.at(-1)!].x) / 2).toBe(TREE.cx * K);
     for (let i = 1; i < byX.length; i++) expect(byX[i]!.p.x - byX[i - 1]!.p.x).toBeGreaterThanOrEqual(120);
   });
 
-  test('люди — четыре средних, в своём порядке; левые группы слева, правые справа', () => {
-    expect(byX.slice(3, 7).map((a) => a.id)).toEqual([...PEOPLE]);
+  test('люди — семь средних, в своём порядке; левые группы слева, правые справа', () => {
+    expect(byX.slice(3, 10).map((a) => a.id)).toEqual([...PEOPLE]);
     expect(byX.slice(0, 3).map((a) => a.id).sort()).toEqual(['СР1', 'СР2', 'СР6']);
-    expect(byX.slice(7).map((a) => a.id).sort()).toEqual(['СР3', 'СР5', 'СР9']);
+    expect(byX.slice(10).map((a) => a.id).sort()).toEqual(['СР3', 'СР5', 'СР9']);
+  });
+
+  test('никто не стоит у фонаря: его свет ложится поверх персонажа (на персонажах свечения нет)', () => {
+    const spots = finalSpots();
+    for (const p of [...all.map((a) => a.p), ...Object.values(spots.mascots), ...Object.values(spots.people)]) {
+      // свет фонаря — у середины фигуры: 60 точек кадра выше ног
+      for (const [x, y] of LAMPS) expect(Math.hypot(p.x / K - x, p.y / K - 60 - y)).toBeGreaterThanOrEqual(50);
+    }
+  });
+
+  test('вся линия с запасом на фигуру — в кадре картины (наезд 1,15, экран 16:9)', () => {
+    const half = W / 1.15 / 2;
+    for (const { p } of all) expect(Math.abs(p.x - TREE.cx * K)).toBeLessThanOrEqual(half - 120);
   });
 
   test('перед ёлкой и внутри площади', () => {
@@ -69,4 +85,9 @@ describe('curtainLine: поклон всех десятерых, как в те�
       expect(p.y).toBeLessThan(H - 80);
     }
   });
+});
+
+test('isPerson: люди — все семеро, маскоты — нет', () => {
+  for (const id of PEOPLE) expect(isPerson(id)).toBe(true);
+  for (const g of GROUPS) expect(isPerson(g)).toBe(false);
 });

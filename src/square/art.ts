@@ -26,8 +26,14 @@ export const LEAD_POSE = { stand: 0, wave: 1, give: 2, joy: 3 } as const;
 
 /** Финал (спека 14.8, 14.11): листы людей по фото — два образа на роль; дополнительные кадры Круэллы и маскотов. */
 export { FINALE_ROLES, type FinaleRole, type Look };
+/** Ещё трое людей (спека 15.1): менеджер по обучению, тренинг-менеджер, подборщик — один наряд, без выбора в админке. */
+export type StaffRole = 'training' | 'trainer' | 'recruiter';
+export const STAFF_ROLES: readonly StaffRole[] = ['training', 'trainer', 'recruiter'];
 export const FINALE_ART = {
   people: (role: FinaleRole, look: Look) => `assets/finale/people-${role}-${look}.webp`,
+  staff: (role: StaffRole) => `assets/finale/people-${role}.webp`,
+  /** малыши шести групп (спека 15.2): ряд — группа в порядке GROUPS, 8 кадров `KID_POSE` */
+  kids: 'assets/finale/kids.webp',
   leadExtra: 'assets/finale/lead-extra.webp',
   mascotExtra: {
     СР1: 'assets/finale/mascot-extra-sr1.webp', СР2: 'assets/finale/mascot-extra-sr2.webp', СР3: 'assets/finale/mascot-extra-sr3.webp',
@@ -58,5 +64,5 @@ export const SCROLL_ART = { paper: 'assets/scroll-paper.webp', rod: 'assets/scro
 
 export const artPaths = (): string[] => [
   ART.plaza, ART.plazaHalf, ART.tree, ART.toys.image, ART.toys.frames, ART.things.image, ART.things.frames, ART.lead, ...Object.values(ART.mascots),
-  ...FINALE_ROLES.flatMap((r) => [FINALE_ART.people(r, 1), FINALE_ART.people(r, 2)]), FINALE_ART.leadExtra, ...Object.values(FINALE_ART.mascotExtra),
+  ...FINALE_ROLES.flatMap((r) => [FINALE_ART.people(r, 1), FINALE_ART.people(r, 2)]), ...STAFF_ROLES.map(FINALE_ART.staff), FINALE_ART.kids, FINALE_ART.leadExtra, ...Object.values(FINALE_ART.mascotExtra),
 ];

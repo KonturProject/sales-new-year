@@ -32,6 +32,21 @@ export const GROUP_STYLE: Record<GroupCode, GroupStyle> = {
   СР9: { name: 'Смурфетта', color: '#3f7fc4', home: [1418, 740], door: [1492, 705] },
 };
 
+/**
+ * Проём двери домика (кадр макета, выверено по картинке площади): слева сверху `x`,`y`, ширина и высота; `arch` — высота
+ * скругления (0 — прямой верх), `skew` — насколько правый нижний угол ниже левого (домики в перспективе), `seam` — где
+ * створки сходятся. Финал: створки распахиваются, выбегают малыши (спека 15.2).
+ */
+export interface DoorLeaf { x: number; y: number; w: number; h: number; arch: number; skew: number; seam: number }
+export const DOOR_LEAF: Record<GroupCode, DoorLeaf> = {
+  СР1: { x: 304, y: 211, w: 34, h: 66, arch: 20, skew: -3, seam: 319 },
+  СР2: { x: 221, y: 431, w: 36, h: 51, arch: 0, skew: -4, seam: 239 },
+  СР3: { x: 1143, y: 189, w: 39, h: 66, arch: 24, skew: 5, seam: 1162 },
+  СР5: { x: 1426, y: 352, w: 50, h: 70, arch: 24, skew: 3, seam: 1452 },
+  СР6: { x: 269, y: 737, w: 65, h: 116, arch: 34, skew: -10, seam: 303 },
+  СР9: { x: 1464, y: 630, w: 54, h: 83, arch: 26, skew: 3, seam: 1493 },
+};
+
 /** От домика до прилавка: по дорожкам, мимо фонарей и скамеек. */
 export const TO_SHOP: Record<GroupCode, readonly XY[]> = {
   СР1: [[430, 345], [530, 330], [592, 300]],

@@ -14,6 +14,7 @@ import type { Mascot } from '../Mascot';
 import type { Rig } from '../rig';
 import type { Showcase } from '../Showcase';
 import type { SkyFx } from '../SkyFx';
+import type { Kids } from '../Kids';
 import type { People } from '../People';
 import type { CeremonyHud } from '@/hud/ceremony';
 import { hasFrame, TEX, TEXEL } from '../textures';
@@ -28,14 +29,16 @@ export interface SceneKit {
   weather: Weather;
   /** салют, сияние и конфетти финала (pixelfx) */
   sky: SkyFx;
-  /** четверо людей финала */
+  /** семеро людей финала */
   people: People;
+  /** малыши групп: по одному на сотрудника, только в финале (спека 15.2) */
+  kids: Kids;
   /** музыка церемонии финала (кнопка «Звук»; выключена — молчит) */
   music: FinaleMusic;
   /** надписи церемонии финала поверх площади */
   ceremony: CeremonyHud;
-  /** что церемония уже показала: гирлянда последней недели загорается в шаге 4 */
-  stage: { lastGarland: boolean };
+  /** что церемония уже показала: гирлянда последней недели загорается в шаге 4, звезду надевают в шаге 6 */
+  stage: { lastGarland: boolean; star: boolean };
   lead: Lead;
   /** витрина Круэллы с игрушкой дня (волна 2а) */
   showcase: Showcase;

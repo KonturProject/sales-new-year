@@ -22,7 +22,7 @@ describe('праздник на площади (спека 14.6)', () => {
     expect(THANKS).toHaveLength(16);
     expect(THANKS).toContain('Спасибо за этот год!');
     expect(REPLIES).toEqual(['И тебе спасибо!', 'Взаимно!', 'Ура!', 'С праздником!']);
-    expect(PEOPLE_LINES).toEqual(['Горжусь вами!', 'Спасибо, команда!', 'Вы — лучшие!']);
+    expect(PEOPLE_LINES).toEqual(['Горжусь вами!', 'Спасибо, команда!', 'Вы — лучшие!', 'Так держать!', 'Вот это команда!', 'Вы — молодцы!']);
     for (const line of [...THANKS, ...REPLIES, ...PEOPLE_LINES]) {
       expect(line.length).toBeLessThanOrEqual(28);
       expect(line).not.toMatch(/\d/);

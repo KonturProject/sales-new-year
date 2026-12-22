@@ -3,7 +3,7 @@
  * границы. Чистые функции, случайность — снаружи (`rnd`).
  */
 import { P, type Pt } from '../layout';
-import { PEOPLE, type ActorId } from './picture';
+import { isPerson, type ActorId } from './picture';
 
 /** Благодарности (предложение Claude 19.12, владелец правит): короткие, без имён и чисел, не по роду. */
 export const THANKS: readonly string[] = [
@@ -13,8 +13,8 @@ export const THANKS: readonly string[] = [
   'Ёлка — просто чудо!', 'Тёплых праздников!', 'Отдохнём — и снова в бой!', 'До встречи в январе!',
 ];
 export const REPLIES: readonly string[] = ['И тебе спасибо!', 'Взаимно!', 'Ура!', 'С праздником!'];
-/** Люди (четверо) говорят и это. */
-export const PEOPLE_LINES: readonly string[] = ['Горжусь вами!', 'Спасибо, команда!', 'Вы — лучшие!'];
+/** Люди (не маскоты) говорят и это; в церемонии — каждый по слову. */
+export const PEOPLE_LINES: readonly string[] = ['Горжусь вами!', 'Спасибо, команда!', 'Вы — лучшие!', 'Так держать!', 'Вот это команда!', 'Вы — молодцы!'];
 
 export type PartyScene =
   | { kind: 'talk'; a: ActorId; b: ActorId; lines: string[] }
@@ -26,7 +26,6 @@ export type PartyScene =
 const WEIGHTS: [PartyScene['kind'], number][] = [['talk', 4], ['snowballs', 3], ['chase', 2], ['rest', 1]];
 
 const pick = <T>(rnd: () => number, list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(rnd() * list.length))]!;
-const isPerson = (id: ActorId) => (PEOPLE as readonly string[]).includes(id);
 
 /** Следующая сценка из свободных актёров; никого — `null`; один — отдых. */
 export function nextScene(rnd: () => number, free: readonly ActorId[]): PartyScene | null {

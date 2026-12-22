@@ -1,5 +1,5 @@
 /**
- * Праздник на площади после финала (спека 14.6): под фразой десять актёров живут праздником до января — разговоры
+ * Праздник на площади после финала (спека 14.6): под фразой тринадцать актёров живут праздником до января — разговоры
  * облачками благодарности, снежки, догонялки вокруг ёлки, отдых с приветом зрителю. Две-три сценки сразу (в лёгком
  * режиме — одна-две), у каждой срок; в конце сценки актёры возвращаются на места картины. Сцена очереди забирает
  * актёров жетоном (`own()`), праздник в это время новых сценок не начинает.
@@ -7,6 +7,7 @@
 import * as Phaser from 'phaser';
 import { actorsOf, type Actor, type ActorId } from './actors';
 import { beside, chaseLoop, inPartyArea, nextScene, partyLimit, type PartyScene } from './finale/party';
+import { isPerson } from './finale/picture';
 import { DEPTH, K, TREE, type Pt } from './layout';
 import type { Token } from './Mascot';
 import { bubble, tween, wait, type SceneKit } from './scenes/kit';
@@ -104,7 +105,7 @@ export class Party {
     await x.go([to], WALK, t);
     if (!x.owns(t)) return;
     x.idle();
-    if (!['organizer', 'lead', 'sales', 'product'].includes(x.id)) x.face(to.x < TREE.cx * K ? 1 : -1);
+    if (!isPerson(x.id)) x.face(to.x < TREE.cx * K ? 1 : -1);
   }
 
   private say(x: Actor, text: string, ms: number): void {
@@ -176,6 +177,8 @@ export class Party {
     const loop = chaseLoop();
     const start = loop.reduce((best, p, i) => (Math.hypot(p.x - a.x, p.y - a.y) < Math.hypot(loop[best]!.x - a.x, loop[best]!.y - a.y) ? i : best), 0);
     const ring = [...loop.slice(start), ...loop.slice(0, start), loop[start]!];
+    // за своим маскотом увязываются малыши группы
+    if (!isPerson(a.id)) this.kit.kids.follow(a.id, ring, 1300);
     await Promise.all([a.go(ring, RUN, ta), wait(this.kit.scene, 650).then(() => b.go(ring, RUN, tb))]);
     if (!a.owns(ta) || !b.owns(tb)) return;
     const back = [...ring].reverse();

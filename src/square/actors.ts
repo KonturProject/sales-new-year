@@ -96,7 +96,7 @@ class PersonActor implements Actor {
   head(): Pt { const p = this.people.at(this.id); return { x: p.x, y: p.y - HEAD }; }
 }
 
-/** Все десять: шесть маскотов, потом четверо людей. */
+/** Все тринадцать: шесть маскотов, потом семеро людей. */
 export function actorsOf(kit: Pick<SceneKit, 'mascots' | 'people'>): Actor[] {
   return [...GROUPS.map((g) => new MascotActor(kit.mascots[g])), ...PEOPLE.map((id) => new PersonActor(kit.people, id))];
 }

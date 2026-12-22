@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { CATALOG, COLORS } from '@/engine/catalog';
 import { GROUPS } from '@/engine/types';
-import { ART, artPaths, FINALE_ART, iconPath, LEAD_EXTRA_POSE, MASCOT_EXTRA_POSE, PEOPLE_POSE, ROOM_ART, thingArt } from './art';
+import { ART, artPaths, FINALE_ART, iconPath, LEAD_EXTRA_POSE, MASCOT_EXTRA_POSE, PEOPLE_POSE, ROOM_ART, STAFF_ROLES, thingArt } from './art';
 
 test('все картинки манифеста лежат в public', () => {
   for (const p of artPaths()) expect(existsSync(`public/${p}`), p).toBe(true);
@@ -32,6 +32,11 @@ test('финал (спека 14.8, 14.11): листы людей — два об
     for (const look of [1, 2] as const) expect(paths).toContain(FINALE_ART.people(role, look));
   }
   expect(FINALE_ART.people('sales', 2)).toBe('assets/finale/people-sales-2.webp');
+  // спека 15.1: новые трое — один наряд, без выбора в админке
+  expect(STAFF_ROLES).toEqual(['training', 'trainer', 'recruiter']);
+  expect(FINALE_ART.staff('trainer')).toBe('assets/finale/people-trainer.webp');
+  for (const role of STAFF_ROLES) expect(paths).toContain(FINALE_ART.staff(role));
+  expect(paths).toContain(FINALE_ART.kids);
   expect(paths).toContain(FINALE_ART.leadExtra);
   for (const g of GROUPS) expect(paths).toContain(FINALE_ART.mascotExtra[g]);
   expect(new Set(GROUPS.map((g) => FINALE_ART.mascotExtra[g])).size).toBe(6);

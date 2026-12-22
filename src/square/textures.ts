@@ -1,16 +1,20 @@
 import * as Phaser from 'phaser';
 import { GROUPS } from '@/engine/types';
-import { ART, CELL, FINALE_ART, FINALE_K, FINALE_ROLES, type FinaleRole, type Look } from './art';
+import { ART, CELL, FINALE_ART, FINALE_K, FINALE_ROLES, STAFF_ROLES, type FinaleRole, type Look, type StaffRole } from './art';
 import type { FinaleLook } from './finale/looks';
 
 /** Ключи картинок сцены. Лист маскота группы — `mascot-СР1` и т. д. */
-export const TEX = { plaza: 'plaza', tree: 'tree', toys: 'toys', things: 'things', lead: 'lead', leadExtra: 'lead-extra' } as const;
+export const TEX = { plaza: 'plaza', tree: 'tree', toys: 'toys', things: 'things', lead: 'lead', leadExtra: 'lead-extra', kids: 'kids' } as const;
+/** Клетка малыша на листе: рисуется один к одному, рост стоящего 107 — чуть меньше половины маскота. */
+export const KID_CELL = { w: 96, h: 128, foot: 125, cols: 8 } as const;
 export const mascotKey = (g: string) => `mascot-${g}`;
 /** Финал: лист человека по роли и образу; ряд маскота «поклон, замах, говорит, хлопает». */
 export const peopleKey = (role: FinaleRole, look: Look) => `people-${role}-${look}`;
+/** Лист человека без выбора наряда (спека 15.1). */
+export const staffKey = (role: StaffRole) => `people-${role}`;
 export const mascotExtraKey = (g: string) => `mascot-extra-${g}`;
 
-type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas' | 'half'; data?: string };
+type File = { key: string; url: string; kind: 'image' | 'sheet' | 'atlas' | 'half' | 'kids'; data?: string };
 
 /** Лёгкий режим: площадь из половинной картинки (6 МБ видеопамяти вместо 25). Задаётся до `loadArt`. */
 let halfPlaza = false;
@@ -28,7 +32,9 @@ const files = (): File[] => [
 /** Листы финала: люди — в выбранных образах, второй лист Круэллы, ряды маскотов. */
 const finaleFiles = (look: FinaleLook): File[] => [
   ...FINALE_ROLES.map((r): File => ({ key: peopleKey(r, look[r]), url: FINALE_ART.people(r, look[r]), kind: 'half' })),
+  ...STAFF_ROLES.map((r): File => ({ key: staffKey(r), url: FINALE_ART.staff(r), kind: 'half' })),
   { key: TEX.leadExtra, url: FINALE_ART.leadExtra, kind: 'half' },
+  { key: TEX.kids, url: FINALE_ART.kids, kind: 'kids' },
   ...GROUPS.map((g): File => ({ key: mascotExtraKey(g), url: FINALE_ART.mascotExtra[g], kind: 'half' })),
 ];
 const finalePending = new Set<string>();
@@ -57,6 +63,7 @@ function queue(load: Phaser.Loader.LoaderPlugin, f: File, suffix = ''): void {
   else if (f.kind === 'sheet') load.spritesheet(f.key, f.url + suffix, { frameWidth: CELL.w, frameHeight: CELL.h });
   // листы финала — в половину клетки (рисуются ×FINALE_K)
   else if (f.kind === 'half') load.spritesheet(f.key, f.url + suffix, { frameWidth: CELL.w / FINALE_K, frameHeight: CELL.h / FINALE_K });
+  else if (f.kind === 'kids') load.spritesheet(f.key, f.url + suffix, { frameWidth: KID_CELL.w, frameHeight: KID_CELL.h });
   else load.atlas(f.key, f.url + suffix, f.data! + suffix);
 }
 

@@ -659,6 +659,110 @@ try {
     check(p.people && p.phrase?.startsWith('Спасибо вам за этот год!'), `картина: люди ${p.people}, фраза ${p.phrase}`);
   });
 
+  await scenario('малыши групп (спека 15.2): из домиков по числу сотрудников, болеют, на салюте стоят, повтор и отмена; звезда не пропадает от новых данных', { width: 1280, height: 720 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    check(await page.evaluate(() => window.__square.kit.kids.list.length === 0 && !window.__square.textures.exists('kids')), 'до финала малыши или их лист уже есть');
+    await page.evaluate(() => {
+      const sq = window.__square;
+      const r = { maxDoors: 0, cheered: new Set(), salute: { frames: 0, moved: 0 }, starLost: [], glide: 0, prints: 0 };
+      window.__kids = r;
+      let salute = null;
+      const tick = () => {
+        const act = document.body.dataset.finaleAct ?? '';
+        const { kids, tree, sky } = sq.kit;
+        r.maxDoors = Math.max(r.maxDoors, kids.doors.openNow.length);
+        for (const k of kids.list) if (k.act && k.lift > 0) r.cheered.add(`${act}:${k.group}`);
+        // первые полсекунды салюта малыши ещё опускаются на снег
+        if (act === 'star' && sky.active && tree.starOn) {
+          const now = kids.list.map((k) => `${Math.round(k.x)},${Math.round(k.y - k.lift)},${k.pose}`).join('|');
+          if (salute !== null) { r.salute.frames++; if (now !== salute) r.salute.moved++; }
+          salute = now;
+        }
+        if (['people', 'bow'].includes(act) && !tree.starOn) r.starLost.push(act);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await pushFinale(page);
+    for (const act of ['people', 'bow']) {
+      await page.waitForFunction((a) => document.body.dataset.finaleAct === a, act, { timeout: 90_000 });
+      // новые данные посреди церемонии: звезду уже надели — она остаётся
+      await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1 }); });
+    }
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    const state = () => page.evaluate(() => {
+      const sq = window.__square;
+      const { kids } = sq.kit;
+      const by = {};
+      for (const k of kids.list) if (k.out) by[k.group] = (by[k.group] ?? 0) + 1;
+      const staff = {};
+      for (const e of sq.prev.snapshot.staff) staff[e.group] = (staff[e.group] ?? 0) + 1;
+      const doors = sq.textures.getTextureKeys().filter((k) => k.startsWith('door-')).length;
+      const sprites = sq.children.list.filter((o) => o.texture?.key === 'kids');
+      return { by, staff, doors, sprites: sprites.length, shown: sprites.filter((s) => s.visible).length, opened: kids.doors.opened };
+    });
+    const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+    let s = await state();
+    const all = Object.values(s.staff).reduce((a, b) => a + b, 0);
+    check(same(s.by, s.staff), `малышей ${JSON.stringify(s.by)}, сотрудников ${JSON.stringify(s.staff)}`);
+    check(s.sprites === all && s.shown === all, `фигур малышей ${s.sprites}, видно ${s.shown}, нужно ${all}`);
+    check(s.opened === 6 && s.doors === 0, `двери: открывались ${s.opened}, осталось картинок ${s.doors}`);
+    const r = await page.evaluate(() => ({ ...window.__kids, cheered: [...window.__kids.cheered] }));
+    check(r.maxDoors >= 3, `открытых дверей сразу: ${r.maxDoors}`);
+    for (const g of ['СР1', 'СР2', 'СР3', 'СР5', 'СР6', 'СР9']) check(r.cheered.includes(`best:${g}`), `малыши ${g} не болели за своего лучшего`);
+    check(r.salute.frames > 20 && r.salute.moved <= 2, `на салюте малыши двигались: ${r.salute.moved} из ${r.salute.frames} кадров`);
+    check(r.starLost.length <= 2, `звезда пропадала с ёлки: ${r.starLost.length} кадров (${[...new Set(r.starLost)].join(', ')})`);
+    // повтор с пульта — снова из домиков, без двойников; отмена посреди выхода — никого и двери закрыты
+    await page.evaluate(() => {
+      const snap = window.__square.prev.snapshot;
+      window.__push({ ...snap, version: snap.version + 1, commands: [...snap.commands, { id: 9200, at: snap.serverNow, kind: 'finale', group: null }] });
+    });
+    await page.waitForFunction(() => window.__square.kit.kids.doors.openNow.length > 0, null, { timeout: 30_000 });
+    s = await state();
+    check(s.sprites === all, `повтор: фигур малышей ${s.sprites}, нужно ${all}`);
+    await page.evaluate(() => { const snap = window.__square.prev.snapshot; window.__push({ ...snap, version: snap.version + 1, finale: null }); });
+    await page.waitForTimeout(2500);
+    s = await state();
+    check(s.sprites === 0 && s.doors === 0 && !Object.keys(s.by).length, `после отмены: ${JSON.stringify(s)}`);
+  });
+
+  await scenario('малыши после перезагрузки ТВ: сразу на площади, двери закрыты, живут праздником; уволенный пропадает; лёгкий режим', { width: 1366, height: 768 }, async ({ page, check }) => {
+    for (const q of ['', '&quality=low']) {
+      await page.goto(`${base}?demo=finale&speed=8${q}`, { waitUntil: 'load' });
+      await ready(page);
+      await page.waitForFunction(() => window.__square.kit.kids.visible && window.__square.children.list.some((o) => o.texture?.key === 'kids'), null, { timeout: 20_000 });
+      const r = await page.evaluate(async () => {
+        const sq = window.__square;
+        const { kids } = sq.kit;
+        const n = kids.list.length;
+        const bad = new Set();
+        const t0 = performance.now();
+        while (performance.now() - t0 < 8000) {
+          for (const k of kids.list) {
+            // добежал — стоит на брусчатке: не в ёлке, не поверх людей, не на строке авторов
+            if (!k.path.length && !kids.inArea(k)) bad.add(`${k.group} ${Math.round(k.x)},${Math.round(k.y)}`);
+          }
+          await new Promise((ok) => requestAnimationFrame(ok));
+        }
+        return { n, staff: sq.prev.snapshot.staff.length, opened: kids.doors.opened, stats: { ...kids.stats }, bad: [...bad].slice(0, 5) };
+      });
+      check(r.n === r.staff, `${q || 'обычный'}: малышей ${r.n}, сотрудников ${r.staff}`);
+      check(r.opened === 0, `${q || 'обычный'}: после перезагрузки двери открывались`);
+      check(r.stats.roam > 0 && r.stats.snowball > 0 && r.stats.wave > 0, `${q || 'обычный'}: малыши стоят без дела: ${JSON.stringify(r.stats)}`);
+      check(r.bad.length === 0, `${q || 'обычный'}: малыш не на площади: ${r.bad.join('; ')}`);
+      if (q) continue;
+      await page.evaluate(() => {
+        const s = window.__square.prev.snapshot;
+        window.__push({ ...s, version: s.version + 1, staff: s.staff.map((e, i) => (i ? e : { ...e, fireDate: '2026-12-02' })) });
+      });
+      await page.waitForTimeout(500);
+      const n = await page.evaluate(() => window.__square.kit.kids.list.length);
+      check(n === r.staff - 1, `уволили одного: малышей ${n}, нужно ${r.staff - 1}`);
+    }
+  });
+
   await scenario('финальная картина: перезагрузка — сразу картина, церемония сама не играет; смена дня и 31.12 — картина та же', { width: 1280, height: 720 }, async ({ page, check }) => {
     await page.goto(`${base}?demo=finale&speed=8`, { waitUntil: 'load' });
     await ready(page);
@@ -696,7 +800,7 @@ try {
         return { keep, fleeting };
       };
     });
-    // 120 с игрового времени: где каждый из десяти, облачка, снежки
+    // 120 с игрового времени: где каждый из тринадцати, облачка, снежки
     const r = await page.evaluate(async () => {
       const sq = window.__square;
       const bad = new Set();
@@ -705,7 +809,7 @@ try {
       const t0 = performance.now();
       while (performance.now() - t0 < 15_000) {
         for (const m of Object.values(sq.kit.mascots)) if (!sq.party.inArea({ x: m.x, y: m.y })) bad.add(m.group);
-        for (const id of ['organizer', 'lead', 'sales', 'product']) if (!sq.party.inArea(sq.kit.people.at(id))) bad.add(id);
+        for (const id of ['training', 'organizer', 'lead', 'sales', 'product', 'trainer', 'recruiter']) if (!sq.party.inArea(sq.kit.people.at(id))) bad.add(id);
         bubbles = Math.max(bubbles, sq.children.list.filter((o) => o.type === 'Text' && o.style?.backgroundColor === '#fff6e2').length);
         const c = window.__census();
         least = Math.min(least, c.fleeting);

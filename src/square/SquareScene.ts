@@ -33,6 +33,9 @@ import { allGarlands, ceremonyScene, PICTURE_CAM } from './scenes/ceremony';
 import { finalePhrase } from './finale/phrase';
 import { lookOf } from './finale/looks';
 import { finalSpots } from './finale/picture';
+import { headcount } from './finale/kids';
+import { Doors } from './Doors';
+import { Kids } from './Kids';
 import { People } from './People';
 import { morningScene } from './scenes/morning';
 import { paymentScene } from './scenes/payment';
@@ -126,7 +129,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig.snap();
     this.kit = {
       scene: this, rig: this.rig, tree, weather, sky: new SkyFx(this, this.feed.low, tree.image), lead: new Lead(this), showcase: new Showcase(this), mascots, houses,
-      people: new People(this), music: this.music, ceremony: this.hud.ceremony, stage: { lastGarland: false },
+      people: new People(this), kids: new Kids(this, weather, new Doors(this, this.feed.low)), music: this.music, ceremony: this.hud.ceremony, stage: { lastGarland: false, star: false },
       latest: () => ({ snapshot: this.prev!.snapshot, facts: this.prev!.facts }),
       markSeen: (id) => { if ((this.feed.seen.get() ?? 0) < id) this.feed.seen.set(id); },
       showGrinch: (g) => { this.grinchShown = g; this.syncWorld(null); },
@@ -247,7 +250,7 @@ export class SquareScene extends Phaser.Scene {
     if (played !== null) pending.delete(played);
     // гирлянда недели, чья сцена впереди, загорится в сцене
     const waiting = new Set(this.director.upcoming().flatMap((e) => (e.kind === 'week' ? [e.n] : [])));
-    // звезда — после финала, когда её надели (сцена впереди или идёт — пока без звезды)
+    // звезда — после финала, когда её надели (сцена впереди или идёт — без звезды до шага 6: `stage.star`)
     const putting = [this.director.playing(), ...this.director.upcoming()].some((e) => e?.kind === 'finale' || (e?.kind === 'command' && e.command === 'finale'));
     const finale = !!v.snapshot.finale;
     let garlands = v.facts.weeks.filter((w) => w.decided && w.winners.length && !waiting.has(w.n)).map((w) => ({ tier: w.n, winners: w.winners }));
@@ -255,11 +258,11 @@ export class SquareScene extends Phaser.Scene {
     if (finale) garlands = allGarlands(v.facts).filter((g) => !putting || this.kit.stage.lastGarland || g.tier !== v.facts.weeks.length);
     // образы троих людей финала (спека 14.11) — из снимка, меняются на месте; листы финала — только после финала
     const look = lookOf(v.snapshot.finaleLook);
-    if (v.snapshot.finale) loadFinaleArt(this, look, () => this.kit.people.setLook(lookOf(this.prev?.snapshot.finaleLook)));
+    if (v.snapshot.finale) loadFinaleArt(this, look, () => { this.kit.people.setLook(lookOf(this.prev?.snapshot.finaleLook)); this.kit.kids.attach(); });
     this.kit.people.setLook(look);
     const staffName = new Map(v.snapshot.staff.map((e) => [e.id, e.name]));
     this.kit.tree.nameOf = (id) => staffName.get(id) ?? null;
-    this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, !!v.snapshot.finale && !putting);
+    this.kit.tree.sync(v.facts.tree, this.grinchShown ?? v.grinch, garlands, pending, finale && (!putting || this.kit.stage.star));
     this.syncShowcase(pending);
     this.hud.sign(v.today, TIER_SIZES.map((n, i) => (v.facts.tree.filled[i] ?? 0) / n));
     this.hud.fresh(freshLine({ at: this.feed.receivedAt(), funnelThrough: v.snapshot.funnelThrough, paymentsThrough: v.snapshot.paymentsImportedThrough }));
@@ -271,11 +274,12 @@ export class SquareScene extends Phaser.Scene {
     else if (!finale) this.unpicture();
   }
 
-  /** Финальная картина без сцены (перезагрузка, после церемонии, до января): четверо, фраза, кадр. */
+  /** Финальная картина без сцены (перезагрузка, после церемонии, до января): люди, малыши, фраза, кадр. */
   private picture(v: View): void {
-    const { people, lead, ceremony } = this.kit;
+    const { people, kids, lead, ceremony } = this.kit;
     // люди на местах один раз: дальше они ходят в празднике, каждый тик их не возвращаем
     if (!people.visible) people.placeAll(finalSpots().people);
+    kids.placeAll(headcount(v.snapshot.staff, v.snapshot.finale!.cutoff));
     lead.hide(true);
     ceremony.phrase(finalePhrase(v.snapshot.finaleText));
     ceremony.credits(FINALE_CREDITS);
@@ -286,11 +290,15 @@ export class SquareScene extends Phaser.Scene {
 
   /** Финал отменили: картина уходит, Круэлла снова у прилавка. */
   private unpicture(): void {
-    const { people, lead, ceremony } = this.kit;
+    const { people, kids, lead, ceremony } = this.kit;
     this.party.stop();
     this.kit.music.stop(800);
+    // финал отменили: следующая церемония снова начнёт без звезды и последней гирлянды
+    this.kit.stage.star = false;
+    this.kit.stage.lastGarland = false;
     if (!people.visible && !document.body.dataset.finaleAct) return;
     people.hideAll();
+    kids.hideAll();
     lead.hide(false);
     ceremony.clear();
     this.rig.wide();
@@ -443,6 +451,7 @@ export class SquareScene extends Phaser.Scene {
     this.rig.update(dt * k);
     this.kit.weather.update(dt * k);
     this.kit.sky.update(dt * k);
+    this.kit.kids.update(dt * k, this.party.active && !this.director.busy);
     const loop = this.game.loop as unknown as { fpsLimit: number; _limitRate: number };
     const fps = this.feed.low ? FPS.low : FPS.normal;
     if (loop.fpsLimit !== fps) { loop.fpsLimit = fps; loop._limitRate = 1000 / fps; }
