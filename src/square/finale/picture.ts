@@ -3,7 +3,7 @@
  * группы слева, правые справа, как домики на площади. Координаты — мир площади.
  */
 import type { GroupCode } from '@/engine/types';
-import { P, type Pt } from '../layout';
+import { K, P, TREE, type Pt } from '../layout';
 
 /**
  * Люди финала по ролям (без имён): организатор игры, Круэлла (руководитель филиала), директор по продажам, продукт;
@@ -20,8 +20,8 @@ export const isPerson = (id: ActorId): id is PersonId => (PEOPLE as readonly str
 const ROW = { y: 760, x0: 620, step: 72 } as const;
 /** Полукруг маскотов (кадр макета): верхний домик — дальше от зрителя, нижний — ближе к людям. */
 const ARC: Record<GroupCode, readonly [number, number]> = {
-  СР1: [434, 586], СР2: [500, 640], СР6: [574, 692],
-  СР3: [1238, 586], СР5: [1172, 640], СР9: [1098, 692],
+  СР1: [446, 590], СР2: [510, 634], СР6: [576, 692],
+  СР3: [1226, 590], СР5: [1162, 634], СР9: [1096, 692],
 };
 
 export function finalSpots(): { mascots: Record<GroupCode, Pt>; people: Record<PersonId, Pt> } {
@@ -31,16 +31,30 @@ export function finalSpots(): { mascots: Record<GroupCode, Pt>; people: Record<P
 }
 
 /**
- * Поклон, как в театре (спека 14.5, 15.1): все тринадцать в линию перед ёлкой — левые группы, люди по центру, правые
- * группы (кадр макета). Слева между СР2 и СР6 — фонарь: у него не стоит никто, иначе его свет ложится на персонажа.
+ * Поклон, как в театре (спека 14.5, 15.1): люди в ряд перед ёлкой, маскоты по краям полумесяцем (кадр макета). Прямой ряд
+ * из тринадцати не помещается: слева дом СР6 и фонарь, справа скамейка (`freeGround`). Крайние четверо кланяются со своих мест
+ * картины, СР6 и СР9 встают рядом с людьми.
  */
-const CURTAIN_Y = 760;
-const CURTAIN: readonly (readonly [GroupCode | PersonId, number])[] = [
-  ['СР1', 418], ['СР2', 480], ['СР6', 585],
-  ...PEOPLE.map((id, i) => [id, 650 + i * 62] as const),
-  ['СР9', 1087], ['СР5', 1152], ['СР3', 1217],
+const CURTAIN_Y = 736;
+const CURTAIN: readonly (readonly [ActorId, number, number])[] = [
+  ['СР1', ...ARC.СР1], ['СР2', ...ARC.СР2], ['СР6', 588, CURTAIN_Y],
+  ...PEOPLE.map((id, i) => [id, 650 + i * 62, CURTAIN_Y] as const),
+  ['СР9', 1084, CURTAIN_Y], ['СР5', ...ARC.СР5], ['СР3', ...ARC.СР3],
 ];
 
 export function curtainLine(): Record<GroupCode | PersonId, Pt> {
-  return Object.fromEntries(CURTAIN.map(([id, x]) => [id, P(x, CURTAIN_Y)])) as Record<GroupCode | PersonId, Pt>;
+  return Object.fromEntries(CURTAIN.map(([id, x, y]) => [id, P(x, y)])) as Record<GroupCode | PersonId, Pt>;
+}
+
+/** «Лучший», номинация: маскот выходит на шаг вперёд, на овал. */
+export function ovalFront(g: GroupCode): Pt {
+  const p = finalSpots().mascots[g];
+  return { x: p.x, y: p.y + 50 };
+}
+
+/** Поклон по одному: шаг вперёд, к зрителю; с краёв полумесяца — ещё и к середине. */
+export function bowFront(id: ActorId): Pt {
+  const p = curtainLine()[id];
+  if (p.y === CURTAIN_Y * K) return { x: p.x, y: p.y + 48 };
+  return { x: p.x + (p.x < TREE.cx * K ? 24 : -24), y: p.y + 44 };
 }

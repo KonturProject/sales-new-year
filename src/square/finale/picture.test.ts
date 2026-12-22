@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { GROUPS } from '@/engine/types';
-import { H, K, LAMPS, TREE, W } from '../layout';
-import { curtainLine, finalSpots, isPerson, PEOPLE } from './picture';
+import { freeGround, H, K, LAMPS, P, TREE, W } from '../layout';
+import { bowFront, curtainLine, finalSpots, isPerson, ovalFront, PEOPLE } from './picture';
 
 describe('finalSpots: финальная картина', () => {
   const s = finalSpots();
@@ -51,7 +51,7 @@ describe('curtainLine: поклон всех тринадцати, как в т�
   const all = [...GROUPS, ...PEOPLE].map((id) => ({ id, p: line[id] }));
   const byX = [...all].sort((a, b) => a.p.x - b.p.x);
 
-  test('тринадцать разных мест в линию, люди — ровно по центру ёлки, соседи не ближе 120', () => {
+  test('тринадцать разных мест: люди в ряд по центру ёлки, маскоты по краям полумесяцем; соседи не ближе 120', () => {
     expect(all).toHaveLength(13);
     expect(new Set(all.map((a) => `${a.p.x},${a.p.y}`)).size).toBe(13);
     expect((line[PEOPLE[0]!].x + line[PEOPLE.at(-1)!].x) / 2).toBe(TREE.cx * K);
@@ -72,16 +72,35 @@ describe('curtainLine: поклон всех тринадцати, как в т�
     }
   });
 
+  test('никто не стоит на доме, скамейке, кусте — ни на месте, ни когда вышел на поклон или на овал', () => {
+    // сама карта занятой земли: крыша и окно дома СР6, фонарь, скамейки — заняты; брусчатка — свободна
+    for (const [x, y] of [[400, 624], [407, 755], [500, 760], [590, 800], [1200, 730], [1300, 640]] as const) expect(freeGround(P(x, y))).toBe(false);
+    for (const [x, y] of [[480, 600], [836, 760], [600, 700], [1200, 660]] as const) expect(freeGround(P(x, y))).toBe(true);
+    const spots = finalSpots();
+    for (const { id, p } of all) {
+      expect(freeGround(p, 18), `поклон ${id}`).toBe(true);
+      expect(freeGround(bowFront(id), 18), `шаг на поклон ${id}`).toBe(true);
+    }
+    for (const id of PEOPLE) expect(freeGround(spots.people[id], 14), id).toBe(true);
+    for (const g of GROUPS) {
+      expect(freeGround(spots.mascots[g], 18), g).toBe(true);
+      expect(freeGround(ovalFront(g), 18), `овал ${g}`).toBe(true);
+    }
+  });
+
   test('вся линия с запасом на фигуру — в кадре картины (наезд 1,15, экран 16:9)', () => {
     const half = W / 1.15 / 2;
     for (const { p } of all) expect(Math.abs(p.x - TREE.cx * K)).toBeLessThanOrEqual(half - 120);
   });
 
-  test('перед ёлкой и внутри площади', () => {
+  test('люди в одну линию перед ёлкой, маскоты не ниже их; все внутри площади', () => {
+    const y = line[PEOPLE[0]!].y;
+    for (const id of PEOPLE) expect(line[id].y).toBe(y);
+    expect(y).toBeGreaterThan(TREE.standY * K);
     for (const { p } of all) {
+      expect(p.y).toBeLessThanOrEqual(y);
       expect(p.x).toBeGreaterThan(0);
       expect(p.x).toBeLessThan(W);
-      expect(p.y).toBeGreaterThan(TREE.standY * K);
       expect(p.y).toBeLessThan(H - 80);
     }
   });

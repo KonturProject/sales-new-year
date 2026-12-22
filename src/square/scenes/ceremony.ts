@@ -7,7 +7,7 @@ import { GRINCH_POSE, MASCOT_EXTRA_POSE, POSE } from '../art';
 import { SKY } from '../daytime';
 import { finalePhrase } from '../finale/phrase';
 import { actorsOf } from '../actors';
-import { curtainLine, finalSpots, PEOPLE, type PersonId } from '../finale/picture';
+import { bowFront, curtainLine, finalSpots, ovalFront, PEOPLE, type PersonId } from '../finale/picture';
 import { headcount } from '../finale/kids';
 import { FINALE_CREDITS } from '../finale/music';
 import { PEOPLE_LINES } from '../finale/party';
@@ -172,7 +172,7 @@ const best: ActFn = async (kit, plan, _act, { spots }) => {
   for (const b of plan.best) {
     const m = kit.mascots[b.group];
     const spot = spots.mascots[b.group];
-    const front = { x: spot.x, y: spot.y + 50 };
+    const front = ovalFront(b.group);
     rig.look(spot.x, spot.y - 220, 1.45, 2.4);
     const t = m.own();
     await m.go([front], RUN, t);
@@ -242,7 +242,7 @@ const nominations: ActFn = async (kit, plan, _act, { spots }) => {
   await hopAll(kit, GROUPS, 30, 1);
   ceremony.title(null);
   for (const n of plan.nominations) {
-    const fronts = n.groups.map((g) => ({ x: spots.mascots[g].x, y: spots.mascots[g].y + 50 }));
+    const fronts = n.groups.map(ovalFront);
     const cx = fronts.reduce((s, p) => s + p.x, 0) / fronts.length;
     const cy = fronts.reduce((s, p) => s + p.y, 0) / fronts.length;
     const zoom = n.groups.length > 2 ? 1.05 : 1.4;
@@ -383,7 +383,7 @@ const people: ActFn = async (kit, _plan, _act, { spots, phrase }) => {
   for (const id of PEOPLE) crowd.pose(id, 'stand');
 };
 
-/** 8. Поклон, как в театре (спека 14.5): все тринадцать в линию, поклон — выпрямились — поклон, радость и конфетти, на места. */
+/** 8. Поклон, как в театре (спека 14.5): люди в ряд, маскоты по краям полумесяцем, поклон — выпрямились — поклон, радость и конфетти, на места. */
 const bow: ActFn = async (kit, _plan, _act, { spots }) => {
   const { scene, sky } = kit;
   const line = curtainLine();
@@ -397,7 +397,7 @@ const bow: ActFn = async (kit, _plan, _act, { spots }) => {
   for (const a of order) {
     const t = token.get(a.id)!;
     const spot = line[a.id];
-    await a.go([{ x: spot.x, y: spot.y + 60 }], WALK, t);
+    await a.go([bowFront(a.id)], WALK, t);
     if (a.owns(t)) a.idle();
     for (const o of order) if (o !== a && o.owns(token.get(o.id)!)) o.pose('clap');
     // малыши: своему маскоту — его группа, человеку — все

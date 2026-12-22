@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Employee } from '@/engine/staff';
 import { GROUPS, type GroupCode } from '@/engine/types';
-import { DOOR_LEAF, K, TREE, type Pt } from '../layout';
+import { DOOR_LEAF, freeGround, K, P, TREE, type Pt } from '../layout';
 import { cheerKid, headcount, inKidArea, KID_MAX, KID_POSE, kidPath, kidSpots, makeKids, nextDeed, placeKid, poseKid, sendKid, stepKid, stillKid } from './kids';
 import { finalSpots } from './picture';
 
@@ -58,6 +58,7 @@ describe('kidSpots: места малышей', () => {
         expect(s[g]).toHaveLength(c[g]);
         for (const p of s[g]) {
           expect(inKidArea(p)).toBe(true);
+          expect(freeGround(p), `${g} ${p.x / K},${p.y / K}`).toBe(true);
           expect(p.x < TREE.cx * K).toBe(['СР1', 'СР2', 'СР6'].includes(g));
           // выше ряда людей и линии поклона: головы актёров там — с 640
           expect(p.y).toBeLessThanOrEqual(648 * K);
@@ -68,6 +69,11 @@ describe('kidSpots: места малышей', () => {
       for (const p of all) for (const m of actors) expect(Math.abs(p.x - m.x) < 34 * K && p.y > m.y - 108 * K && p.y < m.y + 50 * K).toBe(false);
     });
   }
+  test('на крыше СР6, у фонаря, на скамейке и в кустах малышам не место', () => {
+    for (const [x, y] of [[400, 624], [440, 670], [520, 680], [1230, 688], [1285, 640], [390, 440]] as const) expect(inKidArea(P(x, y)), `${x},${y}`).toBe(false);
+    expect(inKidArea(P(600, 600))).toBe(true);
+  });
+
   test('ноль людей — ноль мест; места не скачут от вызова к вызову', () => {
     expect(kidSpots(counts(0))).toEqual(Object.fromEntries(GROUPS.map((g) => [g, []])));
     expect(kidSpots(NOW)).toEqual(kidSpots(NOW));
@@ -173,7 +179,7 @@ describe('праздник: чем заняты малыши', () => {
       expect(new Set(used).size).toBe(used.length);
       expect(used).not.toContain(3);
       if (d.kind === 'train') { expect(used.length).toBeGreaterThanOrEqual(3); expect(used.length).toBeLessThanOrEqual(5); expect(new Set(used.map((j) => kids[j]!.group)).size).toBe(1); }
-      if (d.kind === 'roam') expect(inKidArea(d.to)).toBe(true);
+      if (d.kind === 'roam') { expect(inKidArea(d.to)).toBe(true); expect(freeGround(d.to)).toBe(true); }
       if (d.kind === 'snowball') expect(dist(kids[d.a]!, kids[d.b]!)).toBeLessThanOrEqual(260 * K);
     }
     expect([...kinds].sort()).toEqual(['roam', 'snowball', 'train']);

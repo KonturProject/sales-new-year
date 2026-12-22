@@ -4,7 +4,7 @@
  */
 import { groupOn, isPresent, isVacancy, type Employee } from '@/engine/staff';
 import { GROUPS, type DateStr, type GroupCode } from '@/engine/types';
-import { DOOR_LEAF, K, P, TREE, type Pt } from '../layout';
+import { DOOR_LEAF, freeGround, K, P, TREE, type Pt } from '../layout';
 import { finalSpots } from './picture';
 
 /** Больше малышей на группу не выпускаем: на площади им не хватит места. */
@@ -21,8 +21,8 @@ export function headcount(staff: readonly Employee[], date: DateStr): Record<Gro
 }
 
 /**
- * Где малышам можно быть (кадр макета): брусчатка по бокам ёлки — не под ветками и не в заборчике; выше ряда людей и
- * строки авторов.
+ * Где малышам можно быть (кадр макета): брусчатка по бокам ёлки — не под ветками, не в заборчике, не на крыше СР6 и не на
+ * скамейке (`freeGround`); выше ряда людей и строки авторов.
  */
 const AREA = { x0: 380, x1: 1292, y0: 436, y1: 690 } as const;
 /** Половина ширины ёлки у веток (выше `BRANCH_Y`) и у заборчика. */
@@ -32,7 +32,7 @@ export function inKidArea(p: Pt): boolean {
   const x = p.x / K;
   const y = p.y / K;
   if (x < AREA.x0 || x > AREA.x1 || y < AREA.y0 || y > AREA.y1) return false;
-  return Math.abs(x - TREE.cx) >= (y < BRANCH_Y ? CLEAR.branches : CLEAR.fence);
+  return Math.abs(x - TREE.cx) >= (y < BRANCH_Y ? CLEAR.branches : CLEAR.fence) && freeGround(p);
 }
 
 const LEFT: readonly GroupCode[] = ['СР1', 'СР2', 'СР6'];
