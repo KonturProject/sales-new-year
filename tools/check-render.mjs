@@ -44,7 +44,9 @@ async function scenario(name, viewport, fn) {
   } finally {
     await context.close();
   }
-  console.log(`${failures.some((f) => f.startsWith(`${name}:`)) ? '✗' : '✓'} ${name}`);
+  // причина — сразу под строкой сценария: прогон долгий, до общего списка в конце ждать незачем
+  const mine = failures.filter((f) => f.startsWith(`${name}:`));
+  console.log([`${mine.length ? '✗' : '✓'} ${name}`, ...mine.map((f) => `    ${f.slice(name.length + 2)}`)].join('\n'));
 }
 
 const ready = (page) => page.waitForFunction(() => window.__square?.prev, null, { timeout: 30_000 });
