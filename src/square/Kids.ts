@@ -16,6 +16,8 @@ const RUN = 430;
 const ROAM = 270;
 /** Из двери — друг за другом. */
 const GAP_MS = 210;
+/** Лист качается с сайта, когда финал уже начался: двери ждут его, но не дольше — ночь идёт дальше и без малышей. */
+const SHEET_MS = 4000;
 /** Праздник: как часто малыш придумывает себе дело. */
 const DEED_MS = { normal: 420, low: 800 };
 const BALLS = 4;
@@ -88,6 +90,11 @@ export class Kids {
     if (!sum(count)) return;
     const gen = this.gen;
     const here = new Promise<void>((r) => { this.arrived = r; });
+    for (let t = 0; t < SHEET_MS && this.figs.length < this.kids.length; t += 100) {
+      await wait(this.scene, 100);
+      if (gen !== this.gen) return;
+      this.attach();
+    }
     await Promise.all(GROUPS.map(async (g, i) => {
       const own = this.kids.filter((k) => k.group === g);
       if (!own.length) return;

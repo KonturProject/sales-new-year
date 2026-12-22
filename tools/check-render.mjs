@@ -29,14 +29,15 @@ await server.listen();
 const base = `http://localhost:${server.httpServer.address().port}/`;
 const browser = await chromium.launch({ executablePath: browserPath });
 
-async function scenario(name, viewport, fn) {
+/** `allow` — ожидаемые сообщения консоли (сценарий сам портит сеть). */
+async function scenario(name, viewport, fn, allow = null) {
   if (ONLY && !name.includes(ONLY)) return;
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const fail = (m) => failures.push(`${name}: ${m}`);
   const check = (ok, m) => { if (!ok) fail(m); };
   page.on('pageerror', (e) => fail(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') fail(`${m.type()}: ${m.text().slice(0, 160)}`); });
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !allow?.test(m.text())) fail(`${m.type()}: ${m.text().slice(0, 160)}`); });
   try {
     await fn({ page, check, fail });
   } catch (e) {
@@ -728,6 +729,82 @@ try {
     await page.waitForTimeout(2500);
     s = await state();
     check(s.sprites === 0 && s.doors === 0 && !Object.keys(s.by).length, `после отмены: ${JSON.stringify(s)}`);
+  });
+
+  // 30.12 листы финала качаются с сайта в тот миг, когда церемония началась; у проверок сервер свой, картинки приходят мгновенно
+  await scenario('малыши на плохой сети: листы финала опоздали — появятся на своих местах; листа нет совсем — церемония идёт без них, потом догрузится', { width: 1366, height: 768 }, async ({ page, check }) => {
+    for (const lost of [false, true]) {
+      const tag = lost ? 'лист не пришёл' : 'листы опоздали';
+      let asked = 0;
+      await page.route(/\/assets\/finale\/.*\.webp/, async (route) => {
+        if (lost && /kids/.test(route.request().url())) { asked++; await route.abort(); return; }
+        if (!lost) await new Promise((r) => setTimeout(r, 5000));
+        await route.continue().catch(() => {});
+      });
+      await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+      await ready(page);
+      await settled(page);
+      await page.evaluate(() => {
+        const sq = window.__square;
+        const r = { missing: 0, early: 0, maxDoors: 0, shownAt: null };
+        window.__net = r;
+        const tick = () => {
+          const list = sq.children.list;
+          if (list.some((o) => o.texture?.key === '__MISSING')) r.missing++;
+          const n = list.filter((o) => o.texture?.key === 'kids').length;
+          if (n && !r.shownAt) r.shownAt = document.body.dataset.finaleAct;
+          if (!n && sq.kit.kids.visible) r.early++;
+          r.maxDoors = Math.max(r.maxDoors, sq.kit.kids.doors.openNow.length);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      await pushFinale(page);
+      const end = await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 }).then(() => true, () => false);
+      check(end, `${tag}: церемония не дошла до картины`);
+      const state = () => page.evaluate(() => {
+        const sq = window.__square;
+        const sprites = sq.children.list.filter((o) => o.texture?.key === 'kids');
+        return { ...window.__net, staff: sq.prev.snapshot.staff.length, sprites: sprites.length, shown: sprites.filter((s) => s.visible).length, doors: sq.textures.getTextureKeys().filter((k) => k.startsWith('door-')).length, off: sq.kit.kids.list.filter((k) => !k.path.length && !sq.kit.kids.inArea(k)).length };
+      });
+      let s = await state();
+      check(s.missing === 0, `${tag}: квадраты вместо картинок ${s.missing} кадров`);
+      check(s.maxDoors >= 3 && s.doors === 0, `${tag}: двери открывались ${s.maxDoors}, осталось картинок ${s.doors}`);
+      check(s.early > 0, `${tag}: сценарий не поймал малышей без листа`);
+      if (lost) {
+        check(asked > 0 && s.sprites === 0, `${tag}: запросов листа ${asked}, фигур ${s.sprites}`);
+        await page.unroute(/\/assets\/finale\/.*\.webp/);
+        await page.evaluate(() => { const snap = window.__square.prev.snapshot; window.__push({ ...snap, version: snap.version + 1 }); });
+        await page.waitForFunction(() => window.__square.children.list.some((o) => o.texture?.key === 'kids'), null, { timeout: 15_000 }).catch(() => {});
+        s = await state();
+      } else await page.unroute(/\/assets\/finale\/.*\.webp/);
+      check(s.sprites === s.staff && s.shown === s.staff && s.off === 0, `${tag}: фигур ${s.sprites}, видно ${s.shown}, нужно ${s.staff}, не на площади ${s.off}`);
+      console.log(`  ${tag}: малыши видны с шага «${s.shownAt}»`);
+    }
+  }, /ERR_FAILED|Failed to process file/);
+
+  await scenario('малыши на обычной сети: листы пришли через две секунды — двери ждут, никто не выбегает невидимым', { width: 1366, height: 768 }, async ({ page, check }) => {
+    // ×4: задержка 0,5 с — это 2 с церемонии
+    await page.route(/\/assets\/finale\/.*\.webp/, async (route) => { await new Promise((r) => setTimeout(r, 500)); await route.continue().catch(() => {}); });
+    await page.goto(`${base}?demo=late&speed=4`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await page.evaluate(() => {
+      const r = { doors: 0, unseen: 0 };
+      window.__net = r;
+      const tick = () => {
+        const { kids } = window.__square.kit;
+        const figures = window.__square.children.list.filter((o) => o.texture?.key === 'kids').length;
+        if (kids.doors.openNow.length && !figures) r.doors++;
+        if (kids.visible && !figures) r.unseen++;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await pushFinale(page);
+    await page.waitForFunction(() => window.__square.kit.kids.doors.opened === 6 && window.__square.kit.kids.doors.openNow.length === 0, null, { timeout: 30_000 });
+    const r = await page.evaluate(() => ({ ...window.__net }));
+    check(r.doors === 0 && r.unseen === 0, `двери открыты без малышей ${r.doors} кадров, малыши бежали невидимыми ${r.unseen} кадров`);
   });
 
   await scenario('малыши после перезагрузки ТВ: сразу на площади, двери закрыты, живут праздником; уволенный пропадает; лёгкий режим', { width: 1366, height: 768 }, async ({ page, check }) => {
