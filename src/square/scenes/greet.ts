@@ -74,6 +74,7 @@ export async function greet(kit: SceneKit, said: DirectorSaid, spots: ReturnType
 
   g.step('leave');
   g.say(null);
-  await grow(0, 480, 'Back.in');
+  // подскок перед уходом небольшой: выше виден ровный низ картинки
+  await tween(scene, { targets: at, k: 0, duration: 480, ease: 'Back.in', easeParams: [0.8], onUpdate: draw });
   g.step(null);
 }

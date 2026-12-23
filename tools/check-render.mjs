@@ -739,7 +739,7 @@ try {
 
   // поздравление генерального директора (спека 16): после гирлянд, до салюта; слой страницы поверх площади
   const recordGreeting = (page) => page.evaluate(() => {
-    const r = { steps: [], texts: new Set(), files: new Set(), early: 0, plate: 0, noStar: 0, cover: 0, outside: 0, after: 0, frames: 0, salute: false, font: 99, top: 9999 };
+    const r = { steps: [], texts: new Set(), files: new Set(), early: 0, plate: 0, noStar: 0, cover: 0, cut: 0, outside: 0, after: 0, frames: 0, salute: false, font: 99, top: 9999 };
     window.__greet = r;
     const box = (e) => e.getBoundingClientRect();
     // непрозрачна ли картинка в точке окна
@@ -779,6 +779,10 @@ try {
         const p = sq.kit.tree.starPoint;
         const star = { x: c.left + (p.x - cam.worldView.x) * cam.zoom * k, y: c.top + (p.y - cam.worldView.y) * cam.zoom * k };
         for (const down of [0, 0.15, 0.3, 0.45]) if (solid(pic, { x: star.x, y: star.y + down * innerHeight })) r.cover++;
+        // ровный низ картинки не показывается над краем экрана
+        const pb = box(pic);
+        const foot = { x: pb.left + pb.width / 2, y: box(layer).bottom - 2 };
+        if (foot.y > pb.top + pb.height / 2 && !solid(pic, foot)) r.cut++;
         if (step === 'say') {
           r.texts.add(bubble.textContent);
           const b = box(bubble);
@@ -817,6 +821,7 @@ try {
       check(r.plate === 0, `плашка поверх него: ${r.plate} кадров`);
       check(r.outside === 0, `облачко за краем окна или на лице: ${r.outside} кадров`);
       check(r.cover === 0, `закрыта звезда или середина ёлки: ${r.cover} кадров`);
+      check(r.cut === 0, `виден срез низа картинки: ${r.cut} кадров`);
       check(r.top > size.height * 0.18 && r.top < size.height * 0.28, `верх холста фигуры на ${Math.round(r.top)} px из ${size.height}`);
       check(r.font >= 16, `шрифт облачка ${r.font} px`);
       check(r.after === 0, `остался на экране после ухода: ${r.after} кадров`);
