@@ -5,6 +5,7 @@
  */
 import type { Snapshot } from '@/data/api';
 import type { DateStr } from '@/engine/types';
+import type { DirectorSaid } from './director';
 import { lookOf, type FinaleLook } from './looks';
 
 export interface PreviewData {
@@ -15,6 +16,8 @@ export interface PreviewData {
   phrase: string;
   /** образы троих из полей вкладки (могут быть не сохранены); нет — как в снимке */
   look?: FinaleLook;
+  /** фраза и наряд генерального директора из полей вкладки (могут быть не сохранены); нет — как в снимке */
+  director?: DirectorSaid;
 }
 
 /** Окно админки кладёт данные сюда, окно предпросмотра читает. */
@@ -38,10 +41,11 @@ export function readPreview(w: Window): PreviewData | null {
 
 /**
  * Два снимка для ленты окна: `base` — площадь до финала (финала и команд экрана нет), `final` — тот же снимок с финалом
- * «сейчас» и черновиком фразы; образы людей — из полей админки. Сначала `base` (базовая линия), потом `final` — и площадь играет церемонию.
+ * «сейчас» и черновиком фразы; образы людей и генеральный директор — из полей админки. Сначала `base` (базовая линия), потом `final` — и площадь играет церемонию.
  */
 export function previewSnapshots(d: PreviewData, nowIso: string): { base: Snapshot; final: Snapshot } {
   const finaleLook = d.look ? lookOf(d.look) : d.snapshot.finaleLook ?? null;
-  const base: Snapshot = { ...d.snapshot, serverNow: nowIso, finale: null, commands: [], finaleLook };
+  const finaleDirector = d.director ?? d.snapshot.finaleDirector ?? null;
+  const base: Snapshot = { ...d.snapshot, serverNow: nowIso, finale: null, commands: [], finaleLook, finaleDirector };
   return { base, final: { ...base, finale: { cutoff: d.cutoff, at: nowIso }, finaleText: d.phrase } };
 }

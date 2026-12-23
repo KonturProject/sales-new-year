@@ -630,3 +630,41 @@ describe('образы людей финала (сервер v8, спека 14.1
     expect(b.get().finaleLook).toEqual({ organizer: 1, sales: 2, product: 1 });
   });
 });
+
+describe('поздравление генерального директора (сервер v9, спека 16)', () => {
+  test('админ сохраняет фразу и наряд вместе: в снимке без пробелов по краям, версия двигается, экран видит', () => {
+    const { b } = setup();
+    expect(b.get().finaleDirector).toBeNull();
+    const v0 = b.get().version;
+    expect(admin(b, 'setFinaleDirector', { text: '  Поздравляю!\nВы молодцы!  ', look: 2 }).ok).toBe(true);
+    expect(b.get().finaleDirector).toEqual({ text: 'Поздравляю!\nВы молодцы!', look: 2 });
+    expect(b.get().version).toBeGreaterThan(v0);
+    expect(b.get({ k: KEY }).finaleDirector).toEqual({ text: 'Поздравляю!\nВы молодцы!', look: 2 });
+  });
+
+  test('пустая фраза — сохраняется пустой (экран берёт свою), наряд остаётся', () => {
+    const { b } = setup();
+    expect(admin(b, 'setFinaleDirector', { text: '   ', look: 2 }).ok).toBe(true);
+    expect(b.get().finaleDirector).toEqual({ text: '', look: 2 });
+  });
+
+  test('длиннее 160 знаков, не строка, наряд не 1 и не 2, без PIN админа и с PIN группы — нельзя', () => {
+    const { b, rg } = setup();
+    expect(admin(b, 'setFinaleDirector', { text: 'я'.repeat(160), look: 1 }).ok).toBe(true);
+    expect(admin(b, 'setFinaleDirector', { text: 'я'.repeat(161), look: 1 })).toEqual(bad);
+    for (const body of [{ text: 42, look: 1 }, { look: 1 }, { text: 'Ура' }, { text: 'Ура', look: 3 }, { text: 'Ура', look: '2' }, { text: 'Ура', look: null }]) {
+      expect(admin(b, 'setFinaleDirector', body)).toEqual(bad);
+    }
+    expect(b.post({ action: 'setFinaleDirector', text: 'Ура', look: 2 }).ok).toBe(false);
+    expect(rg('СР1', 'setFinaleDirector', { text: 'Ура', look: 2 }).ok).toBe(false);
+    expect(b.get().finaleDirector).toEqual({ text: 'я'.repeat(160), look: 1 });
+  });
+
+  test('фраза финала и образы троих живут отдельно', () => {
+    const { b } = setup();
+    admin(b, 'setFinaleText', { text: 'С Новым годом!' });
+    admin(b, 'setFinaleDirector', { text: 'Ура', look: 2 });
+    expect(b.get().finaleText).toBe('С Новым годом!');
+    expect(b.get().finaleLook).toBeNull();
+  });
+});

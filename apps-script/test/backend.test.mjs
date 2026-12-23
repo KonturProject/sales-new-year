@@ -186,6 +186,7 @@ describe('GET', () => {
       finale: null,
       finaleText: null,
       finaleLook: null,
+      finaleDirector: null,
       toyOfDay: {},
       show: { on: true, rooms: true, shop: true, tour: true, from: 10, to: 18, roomSec: 58, shopSec: 58 },
       commands: [],

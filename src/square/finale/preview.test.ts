@@ -29,6 +29,14 @@ describe('previewSnapshots: финал на окне предпросмотра'
     const saved = { ...data(), snapshot: { ...data().snapshot, finaleLook: { organizer: 1, sales: 2, product: 1 } as const } };
     expect(previewSnapshots(saved, NOW).final.finaleLook).toEqual({ organizer: 1, sales: 2, product: 1 });
   });
+
+  test('генеральный директор (спека 16): черновик фразы и наряд из полей; не передали — как в снимке', () => {
+    const d = { ...data(), director: { text: 'Черновик директора', look: 2 } as const };
+    expect(previewSnapshots(d, NOW).final.finaleDirector).toEqual({ text: 'Черновик директора', look: 2 });
+    expect(previewSnapshots(d, NOW).base.finaleDirector).toEqual({ text: 'Черновик директора', look: 2 });
+    const saved = { ...data(), snapshot: { ...data().snapshot, finaleDirector: { text: 'С сервера', look: 1 } as const } };
+    expect(previewSnapshots(saved, NOW).final.finaleDirector).toEqual({ text: 'С сервера', look: 1 });
+  });
 });
 
 describe('readPreview: данные от окна админки', () => {

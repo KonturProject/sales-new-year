@@ -60,7 +60,7 @@ export function demoSnapshot(name: DemoName): Snapshot {
     version: 1, serverNow: now, funnelThrough: null, paymentsImportedThrough: null, config: {}, configChanges: [],
     staff: [], absences: [], payments: [], provisional: [], funnel: [], corrections: [], purchases: [], grants: [],
     lastPaymentAt: null, grinch: { auto: true, quietMin: 120, commands: [] }, finale: null, finaleText: null,
-    finaleLook: null, commands: [],
+    finaleLook: null, finaleDirector: null, commands: [],
   };
   if (name === 'empty') return base;
 

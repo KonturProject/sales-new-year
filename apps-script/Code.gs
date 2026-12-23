@@ -1429,6 +1429,22 @@ function readFinaleLook_(settings) {
   return finaleLookOf_(parseJson_(settings.finaleLook, null));
 }
 
+/** Поздравление генерального директора перед салютом (сервер v9, спека 16): фраза до 160 знаков (пусто — экран берёт свою) и наряд 1 или 2. */
+const FINALE_DIRECTOR_MAX = 160;
+function finaleDirectorOf_(v) {
+  if (!v || typeof v !== 'object' || typeof v.text !== 'string' || (v.look !== 1 && v.look !== 2)) return null;
+  const text = v.text.trim();
+  return text.length > FINALE_DIRECTOR_MAX ? null : { text: text, look: v.look };
+}
+function setFinaleDirectorAction_(body) {
+  const said = finaleDirectorOf_({ text: body.text, look: body.look });
+  if (!said) fail_();
+  return { ok: true, version: bump_({ finaleDirector: JSON.stringify(said) }) };
+}
+function readFinaleDirector_(settings) {
+  return finaleDirectorOf_(parseJson_(settings.finaleDirector, null));
+}
+
 function clearFinaleAction_() {
   if (!readFinale_(readSettings_())) fail_();
   return { ok: true, version: bump_({ finale: '' }) };
@@ -1575,6 +1591,7 @@ const ACTIONS_ = {
   setFinale: { who: 'admin', run: setFinaleAction_ },
   setFinaleText: { who: 'admin', run: setFinaleTextAction_ },
   setFinaleLook: { who: 'admin', run: setFinaleLookAction_ },
+  setFinaleDirector: { who: 'admin', run: setFinaleDirectorAction_ },
   clearFinale: { who: 'admin', run: clearFinaleAction_ },
   setScreenKey: { who: 'admin', run: setScreenKeyAction_ },
   setAbsence: { who: 'admin', run: setAbsenceAction_ },
@@ -1666,6 +1683,7 @@ function doGet(e) {
       finale: readFinale_(settings),
       finaleText: settings.finaleText ? String(settings.finaleText) : null,
       finaleLook: readFinaleLook_(settings),
+      finaleDirector: readFinaleDirector_(settings),
       toyOfDay: readToyOverrides_(settings),
       show: readShow_(settings),
       commands: readScreenCommands_(),
