@@ -579,6 +579,41 @@ try {
     check(JSON.stringify(await popup.evaluate(() => window.__square.prev.snapshot.finaleLook)) === JSON.stringify({ organizer: 2, sales: 2, product: 2 }), 'в окне не выбор из полей');
     check((await snapshotOf(mock)).finaleLook.product === 1, 'несохранённый выбор ушёл на сервер');
   });
+
+  await scenario('финал: генеральный директор — фраза и наряд сохраняются; подсказка о плане; 161 знак — ошибка; репетиция — с черновиком', async ({ page, check, url, mock }) => {
+    await login(page, url);
+    await openTab(page, 'finale');
+    const hint = () => textOf(page, '[data-director-hint]');
+    const saved = async () => JSON.stringify((await snapshotOf(mock)).finaleDirector);
+    check(await page.getAttribute('[data-director-text]', 'placeholder') === 'Поздравляю с выполнением плана, ребята!\nВы большие молодцы!', 'подсказка — не фраза по умолчанию');
+    check(await page.isChecked('[data-director-look="1"]'), 'по умолчанию не первый наряд');
+    check((await textOf(page, '[data-director]')).includes('Шуба') && (await textOf(page, '[data-director]')).includes('Худи'), 'наряды без подписей');
+    // пустое поле — на экране фраза по умолчанию, она о плане: у мока план филиала меньше 100 %
+    check(/План филиала сейчас [\d,]+ %/.test(await hint()), `нет подсказки о плане: «${await hint()}»`);
+    await page.fill('[data-director-text]', 'Вы большие молодцы!');
+    check(await hint() === '', `лишняя подсказка: «${await hint()}»`);
+    await page.check('[data-director-look="2"]');
+    if (OUT) await page.locator('[data-director]').screenshot({ path: `${OUT}/admin-finale-director.png` });
+    await page.click('[data-director-save]');
+    await waitForText(page, '[data-status="director"]', 'сохранено');
+    check(await saved() === JSON.stringify({ text: 'Вы большие молодцы!', look: 2 }), `в снимке: ${await saved()}`);
+    await page.fill('[data-director-text]', 'я'.repeat(161));
+    check((await textOf(page, '[data-alert="director"]')).includes('Не длиннее 160 знаков'), 'нет ошибки длины');
+    check(await page.isDisabled('[data-director-save]'), 'кнопка сохранения активна при длинной фразе');
+    // черновик — в окно репетиции, на сервер не уходит
+    await page.fill('[data-director-text]', 'Черновик директора');
+    await page.check('[data-director-look="1"]');
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), page.click('[data-finale-preview-open]')]);
+    await popup.waitForLoadState('load');
+    await popup.waitForFunction(() => window.__square?.prev?.snapshot.finale, null, { timeout: 30_000 });
+    check(JSON.stringify(await popup.evaluate(() => window.__square.prev.snapshot.finaleDirector)) === JSON.stringify({ text: 'Черновик директора', look: 1 }), 'в окне не черновик');
+    check(await saved() === JSON.stringify({ text: 'Вы большие молодцы!', look: 2 }), 'черновик ушёл на сервер');
+    // после перезагрузки страницы — то, что сохранено
+    await page.reload();
+    await login(page, url);
+    await openTab(page, 'finale');
+    check(await page.inputValue('[data-director-text]') === 'Вы большие молодцы!' && await page.isChecked('[data-director-look="2"]'), 'после перезагрузки поля не те');
+  });
 } finally {
   await browser.close();
   await server.close();

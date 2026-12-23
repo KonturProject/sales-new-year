@@ -1,6 +1,7 @@
 import type { Snapshot } from '@/data/api';
 import { finaleOf } from '@/data/finale';
 import type { AdminCtx } from './ctx';
+import { directorBlock } from './directorBlock';
 import { ask, errorText, h, hhmm } from './dom';
 import { cutoffDefault, cutoffError, finaleLines } from './finale';
 import { FINALE_TEXT_DEFAULT, FINALE_TEXT_MAX, finalePhrase, phraseError } from '@/square/finale/phrase';
@@ -10,7 +11,7 @@ import { PREVIEW_KEY, type PreviewData } from '@/square/finale/preview';
 const short = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
 /**
- * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза, образы троих людей, «Репетиция финала» (церемония в
+ * Вкладка «Финал»: «Считать по», предпросмотр списком, фраза, поздравление генерального директора, образы троих людей, «Репетиция финала» (церемония в
  * отдельном окне, ТВ не видят), провести (перечитать и спросить дважды) и отменить.
  */
 export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
@@ -80,9 +81,11 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
     h('div', { class: 'buttons' }, lookSave),
     lookAlert, lookStatus);
 
-  /** Церемония в отдельном окне: сегодняшние данные, дата «Считать по», черновик фразы и образы. ТВ ничего не видят. */
+  const director = directorBlock(ctx, snap.finaleDirector, async () => { snap = await ctx.snapshot(); });
+
+  /** Церемония в отдельном окне: сегодняшние данные, дата «Считать по», черновики фраз и образы. ТВ ничего не видят. */
   function openPreview(cutoff: string): void {
-    const data: PreviewData = { snapshot: snap, cutoff, phrase: finalePhrase(phrase.value), look };
+    const data: PreviewData = { snapshot: snap, cutoff, phrase: finalePhrase(phrase.value), look, director: director.draft() };
     (window as unknown as Record<string, unknown>)[PREVIEW_KEY] = data;
     window.open('index.html?preview=finale', 'finale-preview');
   }
@@ -103,6 +106,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
     if (snap.finale) {
       const { cutoff, at } = snap.finale;
       showLines(lines(cutoff));
+      director.percent(finaleOf(snap, cutoff).branch.percent);
       root.replaceChildren(h('section', { class: 'panel' },
         h('h2', {}, `Финал проведён: по ${short(cutoff)}, ${short(at)} в ${hhmm(at)}`),
         preview,
@@ -110,7 +114,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
           h('button', { type: 'button', 'data-finale-preview-open': true, title: 'Вся церемония и праздник в отдельном окне; экраны ТВ её не видят', onclick: () => openPreview(cutoff) }, 'Репетиция финала'),
           h('button', { type: 'button', 'data-finale-replay': true, onclick: () => void replay() }, 'Повторить церемонию на экранах'),
           h('button', { type: 'button', class: 'danger', 'data-finale-clear': true, onclick: () => void clear() }, 'Отменить финал…')),
-        alert, status), phraseBlock(), lookBlock());
+        alert, status), phraseBlock(), director.el, lookBlock());
       return;
     }
     const date = h('input', { type: 'date', 'data-finale-cutoff': true, value: cutoffDefault(snap) ?? '', oninput: () => update() });
@@ -118,6 +122,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
     const update = () => {
       const error = cutoffError(snap, date.value);
       shown = error ? [] : lines(date.value);
+      director.percent(error ? null : finaleOf(snap, date.value).branch.percent);
       if (error) preview.replaceChildren(h('p', { role: 'alert' }, error));
       else showLines(shown);
       run.disabled = error !== null;
@@ -164,7 +169,7 @@ export async function finaleTab(ctx: AdminCtx): Promise<HTMLElement> {
       h('label', {}, 'Считать по ', date),
       preview,
       h('div', { class: 'buttons' }, look, run),
-      alert, status), phraseBlock(), lookBlock());
+      alert, status), phraseBlock(), director.el, lookBlock());
   }
 
   async function replay(): Promise<void> {

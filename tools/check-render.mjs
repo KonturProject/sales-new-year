@@ -593,7 +593,8 @@ try {
         ...[...sq.kit.people.figs.values()].map((f) => fig(f.sprite)),
         `${Math.round(cam.scrollX)},${Math.round(cam.scrollY)},${cam.zoom.toFixed(3)}`,
         sq.kit.sky.active ? String(performance.now()) : '',
-        ...[...document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on')].map((e) => e.textContent),
+        ...[...document.querySelectorAll('.fin-title.on, .fin-panel.on, .fin-plate.on, .fin-diploma.on, .fin-phrase.on, .fin-bubble.on')].map((e) => e.textContent),
+        document.querySelector('.fin-greet-fig')?.style.transform ?? '',
       ].join('|');
     };
     window.__acts = r;
@@ -730,6 +731,112 @@ try {
     s = await state();
     check(s.sprites === 0 && s.doors === 0 && !Object.keys(s.by).length, `после отмены: ${JSON.stringify(s)}`);
   });
+
+  // поздравление генерального директора (спека 16): после гирлянд, до салюта; слой страницы поверх площади
+  const recordGreeting = (page) => page.evaluate(() => {
+    const r = { steps: [], texts: new Set(), files: new Set(), early: 0, plate: 0, noStar: 0, cover: 0, outside: 0, after: 0, frames: 0, salute: false, font: 99, top: 9999 };
+    window.__greet = r;
+    const box = (e) => e.getBoundingClientRect();
+    const tick = () => {
+      const sq = window.__square;
+      const step = document.body.dataset.greeting ?? '';
+      if (r.steps.at(-1) !== step) r.steps.push(step);
+      if (sq.kit.sky.active && document.body.dataset.finaleAct === 'star') r.salute = true;
+      const layer = document.querySelector('.fin-greet');
+      const fig = document.querySelector('.fin-greet-fig');
+      const bubble = document.querySelector('.fin-bubble');
+      const shown = layer && getComputedStyle(layer).visibility === 'visible';
+      if (step) {
+        r.frames++;
+        if (sq.kit.sky.active) r.early++;
+        if (!sq.kit.tree.starOn) r.noStar++;
+        if (document.querySelector('.fin-plate.on')) r.plate++;
+        for (const i of fig.querySelectorAll('img')) if (getComputedStyle(i).opacity !== '0') r.files.add(i.src.split('/').at(-1));
+        // звезда и ствол ёлки не закрыты
+        const cam = sq.cameras.main;
+        const c = sq.game.canvas.getBoundingClientRect();
+        const k = c.width / sq.scale.width;
+        const p = sq.kit.tree.starPoint;
+        const star = { x: c.left + (p.x - cam.worldView.x) * cam.zoom * k, y: c.top + (p.y - cam.worldView.y) * cam.zoom * k };
+        if (step === 'say') {
+          r.texts.add(bubble.textContent);
+          const b = box(bubble);
+          const f = box(fig);
+          r.top = Math.min(r.top, f.top);
+          r.font = Math.min(r.font, parseFloat(getComputedStyle(bubble).fontSize));
+          if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > f.top + f.height * 0.12) r.outside++;
+          for (const e of [b, f]) if (star.x > e.left - 20 && star.x < e.right + 20) r.cover++;
+        }
+      } else if (shown) r.after++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const greeting = (page) => page.evaluate(() => { const r = window.__greet; return { ...r, texts: [...r.texts], files: [...r.files], steps: r.steps.filter(Boolean).join(',') }; });
+
+  for (const [size, text] of [[{ width: 1366, height: 768 }, 'Поздравляю всех с общим большим делом и с наступающим Новым годом! Вы сильная команда, мы вместе прошли длинный декабрь. Отдохните как следует и до встречи!!!'], [{ width: 1920, height: 1080 }, null]]) {
+    await scenario(`генеральный директор перед салютом, ${size.width}×${size.height}: ${text ? 'длинная своя фраза, худи' : 'фраза и наряд по умолчанию'}`, size, async ({ page, check }) => {
+      await page.goto(`${base}?demo=late&speed=4`, { waitUntil: 'load' });
+      await ready(page);
+      await settled(page);
+      await recordGreeting(page);
+      await pushFinale(page, { finaleDirector: text ? { text, look: 2 } : null });
+      await page.waitForFunction(() => document.body.dataset.greeting === 'say', null, { timeout: 90_000 });
+      await page.waitForTimeout(500);
+      if (OUT) await page.screenshot({ path: `${OUT}/greeting-${size.width}.png` });
+      await page.waitForFunction(() => window.__greet.salute, null, { timeout: 20_000 });
+      await page.waitForTimeout(300);
+      const r = await greeting(page);
+      const look = text ? 2 : 1;
+      check(r.steps === 'peek,rise,say,cheer,leave', `шаги: ${r.steps}`);
+      check(r.texts.join('|') === (text ?? 'Поздравляю с выполнением плана, ребята!\nВы большие молодцы!'), `в облачке: ${r.texts.join('|')}`);
+      check(r.files.sort().join(',') === `director-${look}-cheer.webp,director-${look}-wave.webp`, `картинки: ${r.files.join(',')}`);
+      check(r.early === 0, `салют начался при нём: ${r.early} кадров`);
+      check(r.noStar === 0, `звезды ещё нет: ${r.noStar} кадров`);
+      check(r.plate === 0, `плашка поверх него: ${r.plate} кадров`);
+      check(r.outside === 0, `облачко за краем окна или на лице: ${r.outside} кадров`);
+      check(r.cover === 0, `закрыта звезда или середина ёлки: ${r.cover} кадров`);
+      check(r.top > size.height * 0.2 && r.top < size.height * 0.45, `верх фигуры на ${Math.round(r.top)} px из ${size.height}`);
+      check(r.font >= 16, `шрифт облачка ${r.font} px`);
+      check(r.after === 0, `остался на экране после ухода: ${r.after} кадров`);
+      check(await page.evaluate(() => document.querySelector('.fin-plate.on')?.textContent.includes('общая победа') ?? false), 'на салюте нет плашки «общая победа»');
+    });
+  }
+
+  await scenario('генеральный директор: отмена финала посреди фразы — исчез и не вернулся; повтор — снова выходит', { width: 1366, height: 768 }, async ({ page, check }) => {
+    await page.goto(`${base}?demo=late&speed=4`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.greeting === 'say', null, { timeout: 90_000 });
+    await page.evaluate(() => { const s = window.__square.prev.snapshot; window.__push({ ...s, version: s.version + 1, finale: null }); });
+    await page.waitForTimeout(300);
+    const seen = () => page.evaluate(() => [document.body.dataset.greeting ?? '', getComputedStyle(document.querySelector('.fin-greet')).visibility, String(document.querySelector('.fin-bubble').classList.contains('on'))].join('|'));
+    for (let i = 0; i < 10; i++) {
+      check(await seen() === '|hidden|false', `после отмены: ${await seen()}`);
+      await page.waitForTimeout(250);
+    }
+    await settled(page, 60_000);
+    await recordGreeting(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => window.__greet.salute, null, { timeout: 90_000 });
+    check((await greeting(page)).steps === 'peek,rise,say,cheer,leave', `второй раз: ${(await greeting(page)).steps}`);
+  });
+
+  await scenario('генеральный директор: картинка не пришла — фраза плашкой, церемония идёт до картины', { width: 1366, height: 768 }, async ({ page, check }) => {
+    await page.route(/\/director-\d-\w+\.webp/, (route) => route.abort());
+    await page.goto(`${base}?demo=late&speed=8`, { waitUntil: 'load' });
+    await ready(page);
+    await settled(page);
+    await recordActs(page);
+    await recordGreeting(page);
+    await pushFinale(page);
+    await page.waitForFunction(() => document.body.dataset.finaleAct === 'picture', null, { timeout: 90_000 });
+    const texts = await page.evaluate(() => [...window.__acts.texts]);
+    check(texts.includes('star|Поздравляю с выполнением плана, ребята!\nВы большие молодцы!'), 'нет плашки с фразой');
+    check((await greeting(page)).steps === '', `пустая фигура: ${(await greeting(page)).steps}`);
+    check((await acts(page)).join(',') === ORDER, `шаги: ${(await acts(page)).join(',')}`);
+  }, /ERR_FAILED/);
 
   // 30.12 листы финала качаются с сайта в тот миг, когда церемония началась; у проверок сервер свой, картинки приходят мгновенно
   await scenario('малыши на плохой сети: листы финала опоздали — появятся на своих местах; листа нет совсем — церемония идёт без них, потом догрузится', { width: 1366, height: 768 }, async ({ page, check }) => {

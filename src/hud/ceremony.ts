@@ -3,6 +3,8 @@
  * номинации, фраза над четверыми, строка авторов музыки. Рисует страница: текст чёткий на любом ТВ. Только `textContent`.
  * Шаг церемонии — в `document.body.dataset.finaleAct` (для проверок).
  */
+import { createGreetingHud, type GreetingHud } from './greeting';
+
 export interface Diploma { title: string; note: string; groups: string }
 
 export interface CeremonyHud {
@@ -13,6 +15,8 @@ export interface CeremonyHud {
   diploma(d: Diploma | null): void;
   phrase(text: string | null): void;
   credits(text: string | null): void;
+  /** генеральный директор перед салютом (спека 16) */
+  greeting: GreetingHud;
   /** всё убрать (отмена финала) */
   clear(): void;
 }
@@ -51,6 +55,7 @@ export function createCeremonyHud(root: HTMLElement): CeremonyHud {
   phrase.dataset.finalePhrase = '';
   const credits = el('fin-credits');
   for (const e of [title, panel, plate, diploma, phrase, credits]) root.append(e);
+  const greeting = createGreetingHud(root);
   // окно поменяло размер — фраза снова по своим строкам
   addEventListener('resize', () => { if (phrase.classList.contains('on')) fitLines(phrase); });
 
@@ -76,8 +81,10 @@ export function createCeremonyHud(root: HTMLElement): CeremonyHud {
       if (t !== null) fitLines(phrase);
     },
     credits: (t) => text(credits, t),
+    greeting,
     clear() {
       for (const e of [title, panel, plate, diploma, phrase, credits]) show(e, false);
+      greeting.step(null);
       hud.act('');
     },
   };

@@ -5,6 +5,7 @@ import type { FinaleResult } from '@/engine/finale';
 import { GROUPS, type GroupCode } from '@/engine/types';
 import { GRINCH_POSE, MASCOT_EXTRA_POSE, POSE } from '../art';
 import { SKY } from '../daytime';
+import { directorOf, type DirectorSaid } from '../finale/director';
 import { finalePhrase } from '../finale/phrase';
 import { actorsOf } from '../actors';
 import { bowFront, curtainLine, finalSpots, ovalFront, PEOPLE, type PersonId } from '../finale/picture';
@@ -16,6 +17,7 @@ import { salvoPlan } from '../finale/salute';
 import { DEPTH, GROUP_STYLE, H, K, P, pts, SHOP, TO_HOME, TREE, W, type Pt } from '../layout';
 import type { Mascot } from '../Mascot';
 import { hasFrame, TEX } from '../textures';
+import { greet } from './greet';
 import { bubble, say, tween, wait, type SceneKit } from './kit';
 
 const GRINCH: GroupCode = 'СР3';
@@ -99,7 +101,7 @@ const rejoice = (m: Mascot, t: ReturnType<Mascot['own']>, times: number) => { m.
 const confettiAt = (kit: SceneKit, p: Pt) => kit.sky.confetti(p.x / W, Math.max(0.05, (p.y - 320) / H));
 
 type ActFn = (kit: SceneKit, plan: CeremonyPlan, act: Act, ctx: Ctx) => Promise<void>;
-interface Ctx { spots: ReturnType<typeof finalSpots>; facts: Facts; phrase: string; result: FinaleResult }
+interface Ctx { spots: ReturnType<typeof finalSpots>; facts: Facts; phrase: string; director: DirectorSaid; result: FinaleResult }
 
 /**
  * 1. Ночь: небо темнеет, маскоты выбегают к ёлке все сразу, следом из домиков высыпают малыши, камера едет к ёлке,
@@ -273,14 +275,15 @@ const nominations: ActFn = async (kit, plan, _act, { spots }) => {
   rig.wide(2);
 };
 
-/** 6. Звезда: победитель надевает, гирлянды волной, салют pixelfx (полная ёлка — больше и с сиянием). */
-const star: ActFn = async (kit, plan, _act, { spots, facts, result }) => {
+/** 6. Звезда: победитель надевает, гирлянды волной, поздравление генерального директора, салют pixelfx (полная ёлка — больше и с сиянием). */
+const star: ActFn = async (kit, plan, _act, { spots, facts, result, director }) => {
   const { scene, rig, tree, weather, sky, ceremony } = kit;
   const top = tree.starPoint;
   // надели — звезда остаётся, что бы ни пришло с сервера до картины (обновление площади сверяет её с `stage`)
   const putStar = () => { kit.stage.star = true; return tree.putStar(); };
   // спека 14.4: кто надевает и почему (процент победителя), после — общая победа
   const lines = starLines(plan.star, result.percents);
+  let home: Promise<unknown> = Promise.resolve();
   if (!plan.star.length) {
     rig.look(top.x, top.y + 200, 1.4, 2);
     await wait(scene, 800);
@@ -322,13 +325,12 @@ const star: ActFn = async (kit, plan, _act, { spots, facts, result }) => {
     await tween(scene, { targets: first, lift: 0, duration: 900, ease: 'Bounce.out', onUpdate: () => first.sync() });
     await Promise.all(others);
     first.depthOverride = null;
-    for (const m of runners) {
+    home = Promise.all(runners.map((m) => {
       const t = m.own();
-      void m.go([spots.mascots[m.group]], RUN, t).then(() => { if (m.owns(t)) { m.idle(); m.face(spots.mascots[m.group].x < TREE.cx * K ? 1 : -1); } });
-    }
+      return m.go([spots.mascots[m.group]], RUN, t).then(() => { if (m.owns(t)) { m.idle(); m.face(spots.mascots[m.group].x < TREE.cx * K ? 1 : -1); } });
+    }));
   }
-  // общая победа — плашкой внизу: панель по центру закрыла бы ёлку и салют
-  ceremony.plate(lines.common);
+  ceremony.plate(null);
   kit.kids.cheer(GROUPS, 1500);
   // все гирлянды — волной снизу вверх
   for (const g of allGarlands(facts)) {
@@ -336,6 +338,11 @@ const star: ActFn = async (kit, plan, _act, { spots, facts, result }) => {
     await wait(scene, 380);
   }
   rig.wide(2);
+  // победитель добежал до места — и все смотрят на гостя
+  await Promise.race([home, wait(scene, 4000)]);
+  await greet(kit, director, spots);
+  // общая победа — плашкой внизу: панель по центру закрыла бы ёлку и салют
+  ceremony.plate(lines.common);
   // салют — самый тяжёлый шаг: малыши стоят и смотрят в небо
   kit.kids.still();
   sky.aurora(plan.bigSalute);
@@ -440,7 +447,9 @@ export async function ceremonyScene(kit: SceneKit, replay: boolean): Promise<voi
   const names = new Map(snapshot.staff.map((e) => [e.id, e.shortName || e.name]));
   const last = facts.weeks.at(-1);
   const plan = ceremonyPlan(r, { names: (id) => names.get(id) ?? '—', lastWeek: { n: last?.n ?? 5, winners: last?.winners ?? [] } });
-  const ctx: Ctx = { spots: finalSpots(), facts, phrase: finalePhrase(snapshot.finaleText), result: r };
+  const ctx: Ctx = { spots: finalSpots(), facts, phrase: finalePhrase(snapshot.finaleText), director: directorOf(snapshot.finaleDirector), result: r };
+  // наряд директора качаем сразу: понадобится через полторы минуты
+  ceremony.greeting.load(ctx.director.look);
   if (replay) {
     tree.takeStar();
     kit.people.hideAll();

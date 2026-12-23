@@ -7,7 +7,7 @@ import type { Look } from './looks';
 export interface DirectorSaid { text: string; look: Look }
 
 export const DIRECTOR_TEXT_MAX = 160;
-export const DIRECTOR_TEXT_DEFAULT = 'Поздравляю с выполнением плана, ребята! Вы большие молодцы!';
+export const DIRECTOR_TEXT_DEFAULT = 'Поздравляю с выполнением плана, ребята!\nВы большие молодцы!';
 export const DIRECTOR_LOOK_TITLE: Record<Look, string> = { 1: 'Шуба', 2: 'Худи' };
 const MAX_LINES = 4;
 
