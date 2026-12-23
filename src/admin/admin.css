@@ -924,4 +924,4 @@ button.danger {
 .plan-hint:empty { display: none; }
 
 /* поле фразы финала (cols=60) на телефоне не шире панели */
-[data-finale-text] { max-width: 100%; box-sizing: border-box; }
+[data-finale-text], [data-director-text] { max-width: 100%; box-sizing: border-box; }
