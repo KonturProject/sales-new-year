@@ -29,6 +29,9 @@ export async function greet(kit: SceneKit, said: DirectorSaid, spots: ReturnType
   const joy = (height: number, hops: number) => {
     GROUPS.forEach((group, i) => void (async () => {
       const m = mascots[group];
+      const spot = spots.mascots[group];
+      // ещё бежит на место — не отвлекаем
+      if (Math.hypot(m.x - spot.x, m.y - spot.y) > 8) return;
       const t = m.own();
       await wait(scene, i * 90);
       if (!m.owns(t)) return;
@@ -38,14 +41,15 @@ export async function greet(kit: SceneKit, said: DirectorSaid, spots: ReturnType
       await m.hop(height, t, hops);
       if (!m.owns(t)) return;
       m.pose(POSE.stand);
-      m.face(spots.mascots[group].x < TREE.cx * K ? 1 : -1);
+      m.face(spot.x < TREE.cx * K ? 1 : -1);
     })());
     kids.cheer(GROUPS, hops * 900);
   };
 
   g.place(0, 0);
   g.step('peek');
-  await grow(0.42, 520, 'Back.out');
+  // макушка, глаза и ладонь
+  await grow(0.4, 520, 'Back.out');
   if (!live()) return;
   joy(34, 2);
   await wait(scene, 750);

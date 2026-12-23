@@ -20,7 +20,7 @@ export interface GreetingHud {
 
 const POSES = ['wave', 'cheer'] as const;
 /** Сдвиг вниз, при котором фигура целиком под краем, % её роста (низ и так утоплен под край, см. hud.css). */
-const HIDDEN = 95;
+const HIDDEN = 90;
 const MIN_FONT = 16;
 
 export function createGreetingHud(root: HTMLElement): GreetingHud {
@@ -48,6 +48,7 @@ export function createGreetingHud(root: HTMLElement): GreetingHud {
       bubble.style.fontSize = `${size}px`;
     }
   };
+  addEventListener('resize', () => { if (bubble.classList.contains('on')) fit(); });
   return {
     load(want) {
       if (want === look) return;

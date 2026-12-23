@@ -25,7 +25,8 @@ const PETS_ALLOWED = /снимок «Питомцев»/gi;
 const TABS = ['results', 'payments', 'snow', 'import', 'staff', 'norms', 'purchases', 'grinch', 'screen', 'finale', 'pins'];
 const failures = [];
 
-const server = await createServer({ logLevel: 'error', server: { port: 0 } });
+// за файлами не следим: любая запись в папку проекта (хоть в work/) перезагружала бы страницу посреди сценария
+const server = await createServer({ logLevel: 'error', server: { port: 0, watch: null } });
 await server.listen();
 const { port } = server.httpServer.address();
 const base = `http://localhost:${port}/`;

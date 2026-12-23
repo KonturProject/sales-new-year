@@ -85,7 +85,7 @@
 - `SquareScene.ts` — сцена Phaser 60 к/с. `layout.ts` — кадр, места, пути, `GROUP_STYLE` (дома групп). `art.ts` — пути картинок, клетка листа `CELL` 288×384, позы `POSE`.
 - `events.ts` (`diff` снимков → события), `queue.ts`, `Director.ts` — очередь сцен.
 - `scenes/*` — покупка, платёжка, ярус, домик, неделя, утро, Гринч, команды, часовой показ, облёт; `scenes/ceremony.ts` — церемония финала 30.12 (ночь, итог, лучшие, Гринч, номинации, звезда, выход людей, поклон).
-- Финал ёлки: `finale/plan.ts` (шаги и строки церемонии), `finale/picture.ts` (места картины и поклона), `finale/party.ts` + `Party.ts` (праздник после финала: разговоры, снежки, догонялки), `finale/looks.ts` (образы людей), `finale/phrase.ts`, `finale/preview.ts` (репетиция из админки), `finale/salute.ts` + `SkyFx.ts` (салют и сияние pixelfx, `src/vendor/pixelfx`), `People.ts` (семеро людей), `actors.ts` (маскоты и люди одним интерфейсом), `finale/kids.ts` + `Kids.ts` (малыши групп: по одному на сотрудника, места, бег, чем заняты в праздник), `Doors.ts` (двери домиков распахиваются; створки вырезаны из картинки площади, проёмы — `DOOR_LEAF` в `layout.ts`; где стоять нельзя — `freeGround` там же). Листы финала — `tools/pack_finale.py` → `public/assets/finale` (в половину клетки, грузятся только после финала).
+- Финал ёлки: `finale/plan.ts` (шаги и строки церемонии), `finale/picture.ts` (места картины и поклона), `finale/party.ts` + `Party.ts` (праздник после финала: разговоры, снежки, догонялки), `finale/looks.ts` (образы людей), `finale/phrase.ts`, `finale/preview.ts` (репетиция из админки), `finale/director.ts` + `scenes/greet.ts` + `src/hud/greeting.ts` (генеральный директор снизу экрана перед салютом: фраза и наряд, сцена, слой страницы; картинки — `tools/pack_director.py`), `finale/salute.ts` + `SkyFx.ts` (салют и сияние pixelfx, `src/vendor/pixelfx`), `People.ts` (семеро людей), `actors.ts` (маскоты и люди одним интерфейсом), `finale/kids.ts` + `Kids.ts` (малыши групп: по одному на сотрудника, места, бег, чем заняты в праздник), `Doors.ts` (двери домиков распахиваются; створки вырезаны из картинки площади, проёмы — `DOOR_LEAF` в `layout.ts`; где стоять нельзя — `freeGround` там же). Листы финала — `tools/pack_finale.py` → `public/assets/finale` (в половину клетки, грузятся только после финала).
 - `Mascot.ts`, `House.ts`, `Tree.ts`, `garland.ts` (гирлянда), `slots.ts` (места на ёлке), `gifts.ts`, `Weather.ts`, `daytime.ts` (сутки), `opening.ts` (открытие 01.12), `life.ts` (жизнь в покое), `celebrate.ts`, `dialog.ts`, `Showcase.ts` (лавка Круэллы), `show.ts` (часовой показ), `tour.ts` (облёт), `houseHit.ts` (нажатие на домик → комната), `textures.ts` (бюджет текстур, догрузка при сбое), `rig.ts` (камера).
 - `src/hud`:
   - `hud.ts` — вывеска и свежесть данных;
@@ -132,7 +132,7 @@
 | Покупки, выдача, игрушка дня | `purchasesTab.ts`, `purchases.ts`, `toyOfDay.ts` |
 | Гринч | `grinchTab.ts`, `grinch.ts` |
 | Экран: ссылка и ключ экрана, сцены, пульт часового показа | `screenTab.ts`, `screen.ts` (`screenLink`), `show.ts` |
-| Финал | `finaleTab.ts`, `finale.ts` |
+| Финал | `finaleTab.ts`, `finale.ts`, `directorBlock.ts` (поздравление генерального директора) |
 | PIN-коды | `pins.ts`, `pinForm.ts` |
 
 Проверка: `npm run check:admin`.

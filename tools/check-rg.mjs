@@ -21,7 +21,8 @@ const PHONE = { width: 390, height: 844 };
 const LAPTOP = { width: 1366, height: 768 };
 const failures = [];
 
-const server = await createServer({ logLevel: 'error', server: { port: 0 } });
+// за файлами не следим: любая запись в папку проекта (хоть в work/) перезагружала бы страницу посреди сценария
+const server = await createServer({ logLevel: 'error', server: { port: 0, watch: null } });
 await server.listen();
 const { port } = server.httpServer.address();
 const base = `http://localhost:${port}/`;

@@ -19,12 +19,16 @@ if (!browserPath) throw new Error('Не найден Chrome/Edge: задайте
 const OUT = process.env.OUT;
 /** ONLY=часть названия — прогнать только эти сценарии (при работе над одним) */
 const ONLY = process.env.ONLY;
+/** SHARD=1/3 — каждый третий сценарий, начиная с первого: три части можно гнать рядом (вместе — все сценарии) */
+const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+let turn = 0;
 if (OUT) mkdirSync(OUT, { recursive: true });
 const DEMOS = ['start', 'early', 'middle', 'late', 'full', 'weekend', 'grinch', 'finale', 'empty'];
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }];
 const failures = [];
 
-const server = await createServer({ logLevel: 'error', server: { port: 0 } });
+// за файлами не следим: любая запись в папку проекта (хоть в work/) перезагружала бы страницу посреди сценария
+const server = await createServer({ logLevel: 'error', server: { port: 0, watch: null } });
 await server.listen();
 const base = `http://localhost:${server.httpServer.address().port}/`;
 const browser = await chromium.launch({ executablePath: browserPath });
@@ -32,6 +36,7 @@ const browser = await chromium.launch({ executablePath: browserPath });
 /** `allow` — ожидаемые сообщения консоли (сценарий сам портит сеть). */
 async function scenario(name, viewport, fn, allow = null) {
   if (ONLY && !name.includes(ONLY)) return;
+  if (turn++ % shards !== shard - 1) return;
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const fail = (m) => failures.push(`${name}: ${m}`);
@@ -737,6 +742,20 @@ try {
     const r = { steps: [], texts: new Set(), files: new Set(), early: 0, plate: 0, noStar: 0, cover: 0, outside: 0, after: 0, frames: 0, salute: false, font: 99, top: 9999 };
     window.__greet = r;
     const box = (e) => e.getBoundingClientRect();
+    // непрозрачна ли картинка в точке окна
+    const small = new Map();
+    const solid = (img, p) => {
+      if (!small.has(img.src)) {
+        const c = Object.assign(document.createElement('canvas'), { width: 260, height: 200 });
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, 260, 200);
+        small.set(img.src, g.getImageData(0, 0, 260, 200).data);
+      }
+      const b = box(img);
+      const x = Math.floor((p.x - b.left) / b.width * 260);
+      const y = Math.floor((p.y - b.top) / b.height * 200);
+      return x >= 0 && y >= 0 && x < 260 && y < 200 && small.get(img.src)[(y * 260 + x) * 4 + 3] > 20;
+    };
     const tick = () => {
       const sq = window.__square;
       const step = document.body.dataset.greeting ?? '';
@@ -751,13 +770,15 @@ try {
         if (sq.kit.sky.active) r.early++;
         if (!sq.kit.tree.starOn) r.noStar++;
         if (document.querySelector('.fin-plate.on')) r.plate++;
-        for (const i of fig.querySelectorAll('img')) if (getComputedStyle(i).opacity !== '0') r.files.add(i.src.split('/').at(-1));
-        // звезда и ствол ёлки не закрыты
+        const pic = [...fig.querySelectorAll('img')].find((i) => getComputedStyle(i).opacity !== '0');
+        r.files.add(pic.src.split('/').at(-1));
+        // звезда и середина ёлки не закрыты
         const cam = sq.cameras.main;
         const c = sq.game.canvas.getBoundingClientRect();
         const k = c.width / sq.scale.width;
         const p = sq.kit.tree.starPoint;
         const star = { x: c.left + (p.x - cam.worldView.x) * cam.zoom * k, y: c.top + (p.y - cam.worldView.y) * cam.zoom * k };
+        for (const down of [0, 0.15, 0.3, 0.45]) if (solid(pic, { x: star.x, y: star.y + down * innerHeight })) r.cover++;
         if (step === 'say') {
           r.texts.add(bubble.textContent);
           const b = box(bubble);
@@ -765,7 +786,7 @@ try {
           r.top = Math.min(r.top, f.top);
           r.font = Math.min(r.font, parseFloat(getComputedStyle(bubble).fontSize));
           if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > f.top + f.height * 0.12) r.outside++;
-          for (const e of [b, f]) if (star.x > e.left - 20 && star.x < e.right + 20) r.cover++;
+          if (star.x > b.left - 20 && star.x < b.right + 20) r.cover++;
         }
       } else if (shown) r.after++;
       requestAnimationFrame(tick);
@@ -796,7 +817,7 @@ try {
       check(r.plate === 0, `плашка поверх него: ${r.plate} кадров`);
       check(r.outside === 0, `облачко за краем окна или на лице: ${r.outside} кадров`);
       check(r.cover === 0, `закрыта звезда или середина ёлки: ${r.cover} кадров`);
-      check(r.top > size.height * 0.2 && r.top < size.height * 0.45, `верх фигуры на ${Math.round(r.top)} px из ${size.height}`);
+      check(r.top > size.height * 0.18 && r.top < size.height * 0.28, `верх холста фигуры на ${Math.round(r.top)} px из ${size.height}`);
       check(r.font >= 16, `шрифт облачка ${r.font} px`);
       check(r.after === 0, `остался на экране после ухода: ${r.after} кадров`);
       check(await page.evaluate(() => document.querySelector('.fin-plate.on')?.textContent.includes('общая победа') ?? false), 'на салюте нет плашки «общая победа»');

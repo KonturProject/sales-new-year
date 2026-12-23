@@ -125,7 +125,13 @@ try {
     check(peak <= cap, `финал, ${label}: текстуры на выходе малышей ${peak.toFixed(2)} МБ (> ${cap})`);
     await page.waitForFunction(() => document.body.dataset.finaleAct === 'star', null, { timeout: 200_000, polling: 250 });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await page.waitForFunction(() => window.__square.kit.sky.active, null, { timeout: 30_000 }).catch(() => {});
+    // генеральный директор снизу экрана (спека 16): вырастает и говорит — слой страницы поверх площади
+    await page.waitForFunction(() => document.body.dataset.greeting === 'rise', null, { timeout: 60_000, polling: 50 });
+    const greet = await steps(page, 3000);
+    console.log(`финал, ${label}: генеральный директор при процессоре ×4 — ${greet.toFixed(1)} к/с`);
+    check(greet >= BUDGET.sceneFps, `финал, ${label}: генеральный директор ${greet.toFixed(1)} к/с (< ${BUDGET.sceneFps})`);
+    // салют после него; не начался — провал, а не замер чего-то другого
+    await page.waitForFunction(() => window.__square.kit.sky.active, null, { timeout: 30_000, polling: 50 });
     const star = await steps(page, 4000);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     console.log(`финал, ${label}: звезда и салют при процессоре ×4 — ${star.toFixed(1)} к/с`);
